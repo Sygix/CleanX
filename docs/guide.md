@@ -38,7 +38,7 @@ Tick files or folders, then press **Vérifier et nettoyer**. **Nettoyage** lists
 
 **Mettre à la corbeille** moves the items to your desktop's trash, where you can restore them. The space is freed only when you empty the trash; **Ouvrir la corbeille** opens it afterwards.
 
-**Supprimer définitivement…** erases for good. CleanX first reads the selected folders again, tells you if something changed since the scan, and asks you to tick a box. Files added after that confirmation opens are erased with their folder.
+**Supprimer définitivement…** erases for good. CleanX first reads the selected folders again, tells you if something changed since the scan, and asks you to tick a box. When you confirm, it reads them once more: if something changed meanwhile, nothing is erased and it asks again with the new figures. A folder that holds something you may not erase stays whole; you can still move it to the trash.
 
 If a disk has no usable trash, CleanX says so and leaves the item in place. It never replaces the trash with a deletion.
 

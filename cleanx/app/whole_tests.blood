@@ -61,3 +61,106 @@ test "nothing of a folder that cannot be erased whole is touched, and the others
         }
     }
 }
+
+priv fn reviewed(mut rig: Rig, root: str, names: [str])
+    needs {
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+    }
+{
+    scan_of(mut rig, std.bytes.of_str(root))
+    settle(mut rig)
+    for name in names { send(mut rig, .Mark { id: node_at(rig.state, "$root/$name") }) }
+    send(mut rig, .Go { screen: .Cleanup })
+    settle(mut rig)
+}
+
+test "what arrives while the question is open is announced before anything goes" {
+    provide { Everything } {
+        let tmp = std.r#test.TempDir.with_prefix("whole")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        std.sys.Fs.make_dir_all(tmp.join("data/old")?)?
+        std.sys.Fs.write(tmp.join("data/old/f")?, b"abc")?
+        let late = tmp.join("data/old/late")?
+        let rig = Rig { state: State.new(.Some(b"/home/me")) }
+        provide { cleanx.platform.Volumes.Memory([]), cleanx.platform.Trash.Memory([]), Journal.Memory(cleanx.history.Settings {}, .None) } {
+            reviewed(mut rig, tmp.join("data")?, ["old"])
+            send(mut rig, .Clean { mode: .Permanent })
+            settle(mut rig)
+            assert rig.state.cleanup is .Asking(question) && question.text.files == 1 && question.text.caution == ""
+            std.sys.Fs.write(late, b"abc")?
+            confirm(mut rig)
+            assert rig.state.job is .Surveying(_) && !asks_to_erase(rig)
+            settle(mut rig)
+            let .Asking(question) = rig.state.cleanup else { assert false; return }
+            assert exists(late) && !question.text.acknowledged && question.text.files == 2
+            assert question.text.caution.contains("Le contenu a changé pendant que vous lisiez")
+            send(mut rig, .Answer { answer: .Confirm })
+            assert rig.orders.is_empty()
+            confirm(mut rig)
+            settle(mut rig)
+        }
+        assert rig.state.cleanup is .Finished { .. } && !exists(late)
+    }
+}
+
+test "stopping the look that follows the confirmation erases nothing, even when its answer comes late" {
+    provide { Everything } {
+        let tmp = std.r#test.TempDir.with_prefix("whole")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        std.sys.Fs.make_dir_all(tmp.join("data/old")?)?
+        std.sys.Fs.write(tmp.join("data/old/f")?, b"abc")?
+        let rig = Rig { state: State.new(.Some(b"/home/me")) }
+        provide { cleanx.platform.Volumes.Memory([]), cleanx.platform.Trash.Memory([]), Journal.Memory(cleanx.history.Settings {}, .None) } {
+            for stop in [Msg.Cancel, .Answer { answer: .Cancel }] {
+                reviewed(mut rig, tmp.join("data")?, ["old"])
+                send(mut rig, .Clean { mode: .Permanent })
+                settle(mut rig)
+                confirm(mut rig)
+                send(mut rig, stop.clone())
+                settle(mut rig)
+                assert rig.state.job is .Idle && listed(rig.state) == ["old"]
+            }
+        }
+        assert exists(tmp.join("data/old/f")?)
+    }
+}
+
+test "what cannot be erased for good can still go to the trash" {
+    provide { Everything } {
+        if std.os.current_euid() == .Some(0) { return }
+        for names in [["holder"].to_vec(), ["free", "holder"]] {
+            let tmp = std.r#test.TempDir.with_prefix("whole")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            for folder in ["data/free", "data/holder/in", "Trash"] { std.sys.Fs.make_dir_all(tmp.join(folder)?)? }
+            for file in ["free/f", "holder/in/f"] { std.sys.Fs.write(tmp.join("data/$file")?, b"abc")? }
+            let inner = tmp.join("data/holder/in")?
+            set_mode(inner, 0o500)?
+            let rig = Rig { state: State.new(.Some(b"/home/me")) }
+            provide {
+                cleanx.platform.Volumes.Memory([]), cleanx.platform.Trash.Live(.Only { folder: std.bytes.of_str(tmp.join("Trash")?) })
+                Journal.Memory(cleanx.history.Settings {}, .None)
+            } {
+                reviewed(mut rig, tmp.join("data")?, names)
+                for _ in 0..2 {
+                    send(mut rig, .Clean { mode: .Permanent })
+                    settle(mut rig)
+                    assert is_confirming(rig.state) == (names.len() == 2)
+                    if is_confirming(rig.state) {
+                        assert refused_names(rig.state) == ["holder"]
+                        send(mut rig, .Answer { answer: .Cancel })
+                        settle(mut rig)
+                    } else {
+                        assert rig.state.notices.len() == 1 && rig.state.notices[0] is .OnlyTrash { .. }
+                    }
+                    assert refused_names(rig.state).is_empty() && listed(rig.state).len() == names.len() && rig.state.can_clean()
+                }
+                send(mut rig, .Clean { mode: .Trash })
+                settle(mut rig)
+            }
+            assert rig.state.cleanup is .Finished { .. } && !exists(tmp.join("data/holder/in/f")?)
+            set_mode(tmp.join("Trash/files/holder/in")?, 0o700)?
+            assert exists(tmp.join("Trash/files/holder/in/f")?)
+        }
+    }
+}

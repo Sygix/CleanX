@@ -257,7 +257,7 @@ priv fn survey_again(items: Vec<Surveyed>, progress: cleanx.scan.Progress) -> Su
         survey.unreadable += look.unreadable
         survey.before = sum(survey.before, one.before)
         survey.now = sum(survey.now, look.now)
-        survey.sizes.push(look.now.bytes)
+        survey.found.push(look.now)
         if look.now != one.before { survey.changed.push(item.path.clone()) }
     }
     survey

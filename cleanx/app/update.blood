@@ -103,9 +103,11 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
         .Answer { answer } => match answer {
             .Acknowledge(yes) => rephrase(mut s) { mut text => text.acknowledged = yes }
             .Unfold => rephrase(mut s) { mut text => text.unfolded = true }
-            .Confirm => launch(mut s, .Permanent, mut cmds, mut orders)
+            .Confirm => confirm_question(mut s, mut cmds, mut orders)
             .Cancel => {
+                let narrowed = !s.barred.is_empty()
                 withdraw(mut s, mut orders)
+                if narrowed { review(mut s, mut orders) }
                 cmds.focus(erase_id())
             }
         }
@@ -211,8 +213,8 @@ priv fn stop_job(mut s: State, stop: Stop, mut cmds: ui.Cmds<Msg>, mut orders: V
             return_from(mut s, unlock.root is .Some(_), mut cmds)
         }
         .Surveying(second) => {
-            s.insists = false
             orders.push(.StopScan { ticket: second.ticket })
+            forget_barred(mut s, mut orders)
             if s.screen == .Cleanup { cmds.focus(erase_id()) }
         }
         .Cleaning(sweep) => {
@@ -246,7 +248,6 @@ priv fn unmark_all(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>)
 
 priv fn mark(mut s: State, id: cleanx.core.NodeId, mut orders: Vec<Order>) {
     withdraw(mut s, mut orders)
-    s.barred.retain { one => one.id != id }
     if s.screen == .Cleanup { spare(mut s, id) }
     if s.lent is .Some(_) {
         s.late.push(id)

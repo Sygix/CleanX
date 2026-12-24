@@ -75,7 +75,9 @@ priv fn learn(mut s: State, move lesson: Lesson, mut cmds: ui.Cmds<Msg>, mut ord
     if move lesson is .Planned(review) && s.cleanup is .Waiting { .. } {
         s.cleanup = .Ready(review)
         s.spared.retain { spared => !spared.ticked }
-        if std.mem.replace(mut s.insists, false) && s.can_clean() { survey(mut s, mut cmds, mut orders) }
+        if std.mem.replace(mut s.insists, false) {
+            if s.can_clean() { survey(mut s, mut cmds, mut orders) } else { offer_trash(mut s, mut cmds, mut orders) }
+        }
     }
     measure(mut s, mut orders)
     if s.screen == .Cleanup && s.cleanup is .Empty { review(mut s, mut orders) }
@@ -217,6 +219,7 @@ priv fn abandon(mut s: State, move notice: Notice, mut cmds: ui.Cmds<Msg>, mut o
 priv fn hear_survey(mut s: State, ticket: u64, move survey: Survey, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
     let .Surveying(second) = s.job else { return }
     if ticket != second.ticket { return }
+    let confirmed = second.confirmed
     s.job = .Idle
     if !survey.refused.is_empty() {
         for one in survey.refused { s.barred.push(one.clone()) }
@@ -224,14 +227,27 @@ priv fn hear_survey(mut s: State, ticket: u64, move survey: Survey, mut cmds: ui
         review(mut s, mut orders)
         return
     }
+    if confirmed && survey.changed.is_empty() {
+        start_erasing(mut s, survey.found, mut cmds, mut orders)
+        return
+    }
     match move std.mem.replace(mut s.cleanup, .Empty) {
         .Ready(review) => {
-            let text = question(review, survey)
-            s.cleanup = .Asking(Question { review, text })
+            let text = question(review, survey, confirmed)
+            s.cleanup = .Asking(Question { review, found: survey.found.clone(), text })
         }
         other => { s.cleanup = other }
     }
     if s.screen == .Cleanup { cmds.focus(confirm_cancel_id()) }
+}
+
+priv fn start_erasing(mut s: State, found: Vec<cleanx.core.Contents>, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    if s.lent is .None {
+        launch(mut s, .Permanent, mut cmds, mut orders)
+    } else if s.cleanup is .Ready(review) {
+        let items = as_shown(review, found)
+        start_look(mut s, items, true, mut cmds, mut orders)
+    }
 }
 
 priv fn counts_of(report: cleanx.cleanup.Report) -> cleanx.history.CleanupCounts {

@@ -227,6 +227,7 @@ priv fn Trip.reach_cleanup(mut t: Trip, stop: Stop)
             if stop is .Erased {
                 t.send(.Answer { answer: .Acknowledge(true) })
                 t.send(.Answer { answer: .Confirm })
+                t.look_again(0)
                 t.settle()
             }
         }
@@ -251,7 +252,7 @@ priv fn Trip.look_again(mut t: Trip, added: u64) {
         if order is .Survey { ticket, items } {
             let survey = cleanx.app.Survey {}
             for item in items {
-                survey.sizes.push(item.before.bytes)
+                survey.found.push(item.before)
                 survey.now.bytes += item.before.bytes
                 survey.now.files += item.before.files
                 survey.now.folders += item.before.folders
@@ -260,7 +261,7 @@ priv fn Trip.look_again(mut t: Trip, added: u64) {
             if added > 0 {
                 survey.now.bytes += added
                 survey.now.files += 2
-                survey.sizes[0] += added
+                survey.found[0].bytes += added
                 survey.changed.push(items[0].item.path.clone())
             }
             t.tell(.Surveyed { ticket, survey })

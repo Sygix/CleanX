@@ -79,6 +79,9 @@ pub fn notice_banner(notice: Notice, personal: Option<Vec<u8>>) -> cleanx.look.B
         .History { task, why } => cleanx.look.Banner { variant: .Warning, title: history_title(task), detail: sentence(store_error_text(why)) }
         .HistoryCleared => cleanx.look.Banner { variant: .Success, title: "L’historique est effacé" }
         .TrashUnopened => cleanx.look.Banner { variant: .Warning, title: "La corbeille n’a pas pu être ouverte", detail: "Ouvrez-la depuis vos fichiers." }
+        .OnlyTrash { why } => cleanx.look.Banner {
+            variant: .Warning, title: "Suppression définitive impossible", detail: "${sentence(refusal_text(why))} La corbeille reste possible."
+        }
     }
 }
 

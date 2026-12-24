@@ -306,8 +306,13 @@ test "a confirmed deletion waits for the analysis to come back, so that what it 
         assert is_confirming(rig.state) && !asks_to_erase(rig)
         settle(mut rig)
         confirm(mut rig)
+        let last_look = rig.orders.pop() catch { std.NotFound {} => .ReadVolumes }
+        send(mut rig, .PickSize { mode: .Disk })
+        let .Some(same) = answer_to(move last_look) else { assert false; return }
+        tell(mut rig, move same)
+        assert rig.state.job is .Surveying(_) && !asks_to_erase(rig)
         settle(mut rig)
-        assert total(rig.state) == 10 && marked_ids(rig.state).is_empty()
+        assert total(rig.state) == 20 && marked_ids(rig.state).is_empty()
     }
 }
 
@@ -320,7 +325,7 @@ test "the question says that the contents changed even when a folder could not b
         let rig = Rig { state: State.new(.Some(b"/home/me")) }
         asked(mut rig)
         let .Surveying(second) = rig.state.job else { assert false; return }
-        let survey = Survey { changed: [b"/data/films"], unreadable: 1, sizes: [5300] }
+        let survey = Survey { changed: [b"/data/films"], unreadable: 1, found: [cleanx.core.Contents { bytes: 5300 }] }
         tell(mut rig, .Surveyed { ticket: second.ticket, survey })
         let .Asking(question) = rig.state.cleanup else { assert false; return }
         let caution = question.text.caution

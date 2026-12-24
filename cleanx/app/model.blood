@@ -81,6 +81,7 @@ pub struct Walk {
     pub stages: Option<Stages> = .None
     pub looking: bool = false
     pub next_look_ms: u64 = FIRST_LOOK_MS
+    pub confirmed: bool = false
 }
 
 pub struct Item {
@@ -146,6 +147,7 @@ pub enum Notice {
     History { task: HistoryTask, why: cleanx.history.StoreError }
     HistoryCleared
     TrashUnopened
+    OnlyTrash { why: cleanx.cleanup.Refusal }
 }
 
 @derive(Eq, Show)
@@ -189,7 +191,7 @@ pub struct Survey {
     pub now: cleanx.core.Contents = cleanx.core.Contents {}
     pub changed: Vec<Vec<u8>> = []
     pub unreadable: u64 = 0
-    pub sizes: Vec<u64> = []
+    pub found: Vec<cleanx.core.Contents> = []
     pub refused: Vec<cleanx.cleanup.RefusedItem> = []
 }
 
@@ -204,7 +206,7 @@ pub struct Review {
 
 pub struct Spared { pub item: Item, pub ticked: bool = false }
 
-pub struct Question { pub review: Review, pub text: cleanx.look.Confirmation }
+pub struct Question { pub review: Review, pub found: Vec<cleanx.core.Contents>, pub text: cleanx.look.Confirmation }
 
 pub struct Stale { pub root: Vec<u8>, pub folders: Vec<Vec<u8>> }
 
