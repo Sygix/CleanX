@@ -73,7 +73,7 @@ priv fn draw_spared(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
 priv fn draw_chosen(s: State, chosen: Chosen, look: cleanx.look.Look, mut v: ui.View<Msg>, rows: (mut ui.View<Msg>) -> ()) {
     if s.job is .Surveying(second) {
         let work = cleanx.look.WorkProgress {
-            title: "Dernière vérification", detail: "${amount(second.counts.files, "fichier relu", "fichiers relus")} avant de vous demander confirmation."
+            title: "Dernière vérification", detail: "${amount(second.counts.files, "fichier relu", "fichiers relus")}${if second.confirmed { ". La suppression suit si rien n’a changé." } else { " avant de vous demander confirmation." }}"
             level: 0.5, flow: .Running
         }
         cleanx.look.work_progress(mut v, "work", work, look, .Cancel)
