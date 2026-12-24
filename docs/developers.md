@@ -46,7 +46,7 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - `Space { total, used, available }`: `available` is what the user can really use.
 - `shareable service Mounts`: `all() -> Vec<Vec<u8>> fails { PlatformError }` lists every mount point, virtual ones included, and is read again at each call. A table that cannot be read is a failure, never an empty list.
 - `shareable service Trash`: `put(path: [u8], expect: Expected) -> Trashed fails { EntryError }`. `Expected { dev, ino, dir: bool }` describes the entry the user chose. The entry is moved without ever replacing another file, then compared with `expect`; on a mismatch it is moved back and the call fails `Changed`. There is no fallback to permanent deletion.
-- `shareable service Remover`: `remove(path: [u8], expect: Expected, mut report: RemoveReport) fails { EntryError }` deletes permanently, through directory handles, never following a link or entering a mount. The entry is first renamed `.cleanx-removing-<pid>-<n>` beside itself, then compared with `expect`. `RemoveReport` counts removed entries, freed bytes (a hard-linked file counts with its last link) and failures, and lists the first 1000 failures. A folder that is only partly removed is not an error: read `report.failed`; what is left is back at its original path.
+- `shareable service Remover`: `remove(path: [u8], expect: Expected, mut report: RemoveReport) fails { EntryError }` deletes permanently, through directory handles, never following a link or entering a mount. A folder keeps its name while it is emptied: the opened folder itself is compared with `expect`, so a folder swapped in later is never emptied. Any other entry is first renamed `.cleanx-removing-<pid>-<n>` beside itself, compared, then deleted. `RemoveReport` counts removed entries, freed bytes (a hard-linked file counts with its last link) and failures, and lists the first 1000 failures. A folder that is only partly removed is not an error: read `report.failed`; what is left is at its original path.
 - `EntryError`: `Changed` (missing, replaced, or reached through a link), `HoldsMount`, `Unsupported` (no usable trash on that disk, another file system, or a file system that cannot rename without replacing), `Displaced { at }` (the entry could not go back because its name was taken; it is safe at `at`), `Os { errno }`.
 - Paths given to `put` and `remove` are absolute and have no link in their parent folders, so a scan root must be resolved before it is scanned.
 - Every service has a `.Live` layer and a `.Memory` layer for tests. The live layers need `std.os.Libc` and `PlatformSys`; `Trash.Live(home)` also needs `std.sys.Clock` and takes the folder returned by `home_trash()`. Tests always pass a folder inside their `TempDir`. `Trash.Memory` and `Remover.Memory` take a list of `FakeEntry` and log what they took in `Trash.Log` and `Remover.Log`.
@@ -89,7 +89,7 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 
 ## `cleanx.history`
 
-- `Store.open(path: str) -> Store`, `record_scan(ScanRecord)`, `record_cleanup(CleanupRecord)`, `recent(n) -> Vec<Event>` (newest first), `clear`, `settings`, `save_settings`. All need `{ std.sys.Fs, std.sys.Clock }` and fail `StoreError`.
+- `Store.open(path: str) -> Store`, `record_scan(ScanRecord)`, `record_cleanup(CleanupRecord)`, `recent(n) -> Vec<Event>` (newest first), `clear`, `settings`, `save_settings`. All need `{ std.sys.Fs, std.sys.Clock }` and fail `StoreError`. The folder holding the file must belong to CleanX alone: `open` closes it to other users (mode 0700).
 - It keeps the last 200 events and never the tree. `clear` also rewrites the file, so that erased paths do not stay in free pages.
 - `Store` holds only the path: each call opens the file, does one transaction and closes it. Nothing stays locked between calls. A call waits up to 5 seconds for another window, then fails `Locked`. A write waits for the disk (half a second was measured on a busy one), so never call the store from the window's thread.
 - The caller gives the times, read from `std.sys.Clock.wall()`.
@@ -98,6 +98,8 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 
 ## Rules
 
+- A package that depends on `cleanx.platform` or `ui` declares `allow_ffi: true` for it. Without it, Blood takes the right to call C away from that package everywhere in the workspace.
+- Before pushing, run `tools/check.sh` without arguments: a new dependent can break a package that did not change.
 - No comments in the code: names and types carry the meaning.
 - States that cannot exist must not compile: prefer an enum to flags.
 - Paths and names are bytes. Convert to text only to show them.
