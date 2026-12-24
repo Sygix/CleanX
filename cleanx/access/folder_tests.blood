@@ -1,0 +1,36 @@
+namespace cleanx.access
+
+priv fn set_mode(folder: str, mode: u32) needs { std.os.Libc } fails { std.os.Errno } {
+    let dir = std.os.DirFd.open_dir_bytes(std.bytes.of_str(folder))?
+    defer std.os.DirFd.close_quiet(move dir)
+    std.os.fchmod(dir.raw_fd(), mode)?
+}
+
+test "a reader is not started from a folder where someone else could swap it, at any height" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc } {
+        let tmp = std.r#test.TempDir.with_prefix("reader")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let me = std.os.current_euid()
+        let (above, folder) = (tmp.join("above")?, tmp.join("above/folder")?)
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.write_text(tmp.join("above/folder/reader")?, "")?
+        let file = std.os.DirFd.from_raw(std.os.into_raw(std.os.open(tmp.join("above/folder/reader")?, 0, 0)?))
+        defer std.os.DirFd.close_quiet(move file)
+        std.os.fchmod(file.raw_fd(), 0o755)?
+        for changed in [folder.clone(), above.clone()] {
+            for mode in [0o755u32, 0o700, 0o1777, 0o1775] {
+                set_mode(changed, mode)?
+                assert is_safe_to_start(folder, "reader", me)
+            }
+            for mode in [0o775u32, 0o757, 0o777] {
+                set_mode(changed, mode)?
+                assert !is_safe_to_start(folder, "reader", me)
+            }
+            set_mode(changed, 0o755)?
+        }
+        assert is_safe_folder(folder, me) && is_safe_folder("/", .Some(12345)) && !is_safe_folder("above/folder", me)
+        if me != .Some(0) { assert !is_safe_folder(folder, .Some(12345)) && !is_safe_folder(folder, .None) }
+        std.os.symlink(above, tmp.join("link")?)?
+        assert !is_safe_folder(tmp.join("link/folder")?, me) && !is_safe_folder(tmp.join("absent")?, me)
+    }
+}

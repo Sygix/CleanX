@@ -64,3 +64,33 @@ test "cancelling ends the dialog or the helper at once" {
         }
     }
 }
+
+priv fn far_away() -> Vec<Locked> {
+    let path = Vec.zeroed_u8(1_000_000)
+    for i in 0..path.len() { path[i] = if i == 0 { '/' } else { 'a' } }
+    [Locked { at: cleanx.core.ROOT, path, id: .None }]
+}
+
+test "stopping is heard while a long request waits for a helper that does not read" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let progress = Progress.new()
+        let start = std.sys.Clock.now()
+        let got: Option<AccessError> = .None
+        scope {
+            let cancelling = fork { cancel_soon(progress) }
+            let asked = provide { Administrator.Script("printf CLEANXR1; exec sleep 5") } { try read_locked(far_away(), progress) }
+            std.tasks.Task.join_ok(move cancelling)
+            got = asked.err()
+        }
+        assert got == .Some(.Cancelled)
+        assert std.sys.Clock.now().saturating_sub(start) < 1_500_000_000
+    }
+}
+
+test "a long request reaches a slow helper whole" {
+    provide { std.sys.Host } {
+        let script = "printf CLEANXR1; sleep 0.2; test $$(head -c 1000025 | wc -c) = 1000025 && printf '\\007\\002\\000\\000\\000\\000\\010'; cat >/dev/null"
+        let reading = provide { Administrator.Script(script) } { read_locked(far_away(), Progress.new())? }
+        assert (try reading.into_tree()) is .Err(.Denied)
+    }
+}

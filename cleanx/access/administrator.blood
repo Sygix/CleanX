@@ -17,7 +17,7 @@ pub shareable service Administrator {
 priv const PKEXEC_PLACES: [str; 3] = ["/usr/bin/pkexec", "/run/wrappers/bin/pkexec", "/bin/pkexec"]
 priv const WAIT_NS: u64 = 50_000_000
 priv const FAREWELL_NS: u64 = 2_000_000_000
-priv const WRITE_BYTES: u64 = 1 << 16
+priv const FULL_PIPE_NS: u64 = 5_000_000
 priv const SIGTERM: i32 = 15
 
 priv const READER: str = "cleanx-reader"
@@ -39,12 +39,30 @@ priv fn stat_below(folder: str, name: str) -> std.os.StatxBuf needs { std.os.Lib
     stat
 }
 
-priv fn is_safe_to_start(folder: str, name: str, me: Option<u32>) -> bool needs { std.os.Libc } {
+priv fn is_owned_by(found: std.os.StatxBuf, me: Option<u32>) -> bool {
+    found.mask & OWNER_AND_MODE == OWNER_AND_MODE && (found.uid == 0 || me == .Some(found.uid))
+}
+
+priv fn is_safe_folder(folder: str, me: Option<u32>) -> bool needs { std.os.Libc } {
     if !folder.starts_with("/") { return false }
+    let at = folder.clone()
+    loop {
+        let above = std.path.parent(at) ?? "/"
+        let name = if at == "/" { "." } else { std.path.file_name(at) ?? "" }
+        let found = stat_below(above, name) catch { std.os.Errno { .. } => return false }
+        let is_folder = found.mode & 0o170000 == 0o040000
+        let is_shared = found.mode & 0o022 != 0 && found.mode & 0o1000 == 0
+        if !is_folder || is_shared || !is_owned_by(found, me) { return false }
+        if at == "/" { return true }
+        at = above
+    }
+}
+
+priv fn is_safe_to_start(folder: str, name: str, me: Option<u32>) -> bool needs { std.os.Libc } {
+    if !is_safe_folder(folder, me) { return false }
     let found = stat_below(folder, name) catch { std.os.Errno { .. } => return false }
-    let is_whole = found.mask & OWNER_AND_MODE == OWNER_AND_MODE
     let is_program = found.mode & 0o170000 == 0o100000 && found.mode & 0o111 != 0
-    is_whole && is_program && found.mode & 0o022 == 0 && (found.uid == 0 || me == .Some(found.uid))
+    is_program && found.mode & 0o022 == 0 && is_owned_by(found, me)
 }
 
 priv fn polkit_command() -> std.sys.Command needs { std.sys.Process, std.sys.Fs, std.os.Libc } fails { AccessError } {
@@ -69,36 +87,34 @@ priv fn start(command: std.sys.Command) -> std.sys.IoChild needs { std.sys.Proce
     try { std.sys.spawn_io(command, options)? } catch { std.sys.IoError { .. } => fail AccessError.CannotStart }
 }
 
-priv fn hear(mut child: std.sys.IoChild, mut chunk: std.bytes.Bytes) -> Option<u64> fails { AccessError } {
-    try { .Some(child.read_stdout_within(mut chunk, WAIT_NS)?) } catch {
+priv fn hear(mut child: std.sys.IoChild, mut chunk: std.bytes.Bytes, wait_ns: u64) -> Option<u64> fails { AccessError } {
+    try { .Some(child.read_stdout_within(mut chunk, wait_ns)?) } catch {
         std.sys.IoError { kind, .. } => if kind is .TimedOut { .None } else { fail AccessError.Broken }
     }
 }
 
-priv fn say(mut child: std.sys.IoChild, request: [u8], progress: Progress) fails { AccessError } {
-    let at: u64 = 0
-    while at < request.len() {
-        if progress.is_cancelled() { fail .Cancelled }
-        let to = std.num.min(at + WRITE_BYTES, request.len())
-        try { child.write_all(request[at..to])? } catch { std.sys.IoError { .. } => fail AccessError.Broken }
-        at = to
+priv fn say(mut child: std.sys.IoChild, words: [u8]) -> u64 fails { AccessError } {
+    try { child.write_some(words)? } catch {
+        std.sys.IoError { kind, .. } => if kind is .WouldBlock { 0 } else { fail AccessError.Broken }
     }
 }
 
 priv fn follow(mut child: std.sys.IoChild, request: [u8], progress: Progress, mut reply: ReplyReader) fails { AccessError } {
     let chunk = std.bytes.Bytes.new()
-    let is_asked = false
+    let said: u64 = 0
     while !reply.is_finished() {
         if progress.is_cancelled() { fail .Cancelled }
+        let wait_ns = WAIT_NS
+        if reply.has_started() && said < request.len() {
+            let more = say(mut child, request[said..])?
+            said += more
+            wait_ns = if more > 0 { 0 } else { FULL_PIPE_NS }
+        }
         chunk.clear()
-        let .Some(len) = hear(mut child, mut chunk)? else { continue }
+        let .Some(len) = hear(mut child, mut chunk, wait_ns)? else { continue }
         if len == 0 { return }
         try { reply.feed(chunk)? } catch { Malformed {} => fail AccessError.Broken }
         progress.follow(reply)
-        if reply.has_started() && !is_asked {
-            say(mut child, request, progress)?
-            is_asked = true
-        }
     }
 }
 
