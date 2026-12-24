@@ -1,7 +1,7 @@
 namespace cleanx.look
 
 @derive(Copy, Eq, Show)
-pub enum MeterVariant { Accent, Warning, Quiet, Heat }
+pub enum MeterVariant { Accent, Warning }
 
 @derive(Copy, Eq, Show)
 pub struct Meter { pub value: f32, pub variant: MeterVariant = .Accent, pub size: Size = .Medium }
@@ -10,8 +10,6 @@ fn Meter.fill(m: Meter, look: Look) -> ui.Color {
     match m.variant {
         .Accent => look.accent
         .Warning => look.ember
-        .Quiet => look.quiet
-        .Heat => look.heat(m.value)
     }
 }
 

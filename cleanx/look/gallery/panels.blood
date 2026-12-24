@@ -109,16 +109,10 @@ priv fn draw_badges(mut v: ui.View<Msg>, look: cleanx.look.Look) {
 }
 
 priv fn draw_meters(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
-    let variants: [cleanx.look.MeterVariant; 4] = [.Accent, .Warning, .Quiet, .Heat]
+    let variants: [cleanx.look.MeterVariant; 2] = [.Accent, .Warning]
     for i in 0..variants.len() {
         let value = if g.played { 0.92 - 0.2 * i.to_f32() } else { 0.0 }
         cleanx.look.meter(mut v, "meter $i", cleanx.look.Meter { value, variant: variants[i], size: SIZES[i % 3] }, 480.0, look)
-    }
-}
-
-priv fn draw_outlined(mut v: ui.View<Msg>, look: cleanx.look.Look) {
-    cleanx.look.panel(mut v, "sunken", "Panel Sunken, Small", cleanx.look.Panel { variant: .Sunken, size: .Small }, .None, look) { mut v =>
-        draw_hint(mut v, look)
     }
 }
 

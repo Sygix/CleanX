@@ -50,13 +50,6 @@ fn draw_inputs(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     cleanx.look.panel(mut v, "selects", "Select", cleanx.look.Panel {}, .None, look) { mut v => draw_selects(mut v, g, look) }
 }
 
-priv fn draw_hint(mut v: ui.View<Msg>, look: cleanx.look.Look) {
-    v.stack("hint", ui.Box { w: .Hug, h: .Hug }) { mut v =>
-        cleanx.look.button(mut v, "hover", "Survolez-moi", cleanx.look.Button {}, look, .Nothing)
-        cleanx.look.tooltip(mut v, "tip", "Tooltip : une précision courte", v.scope_id(), 32.0, look)
-    }
-}
-
 fn draw_display(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     cleanx.look.panel(mut v, "badges", "Badge et Spinner", cleanx.look.Panel {}, .None, look) { mut v => draw_badges(mut v, look) }
     v.row("banners", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
@@ -71,7 +64,7 @@ fn draw_display(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     }
     v.row("pair", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
         cleanx.look.panel(mut v, "meters", "Meter", cleanx.look.Panel {}, .None, look) { mut v => draw_meters(mut v, g, look) }
-        cleanx.look.panel(mut v, "outlined", "Panel Outlined", cleanx.look.Panel { variant: .Outlined }, .None, look) { mut v => draw_outlined(mut v, look) }
+        cleanx.look.panel(mut v, "outlined", "Panel Outlined", cleanx.look.Panel { variant: .Outlined }, .None, look) { mut v => cleanx.look.paragraph(mut v, "text", "Un cadre sans fond", cleanx.look.Words { quiet: true }, look) }
     }
     v.row("empties", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
         cleanx.look.panel(mut v, "history", "Historique", cleanx.look.Panel {}, .None, look) { mut v => draw_history(mut v, g, look) }
@@ -136,9 +129,7 @@ fn draw_storage(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     v.row("vessels", line(GAP)) { mut v =>
         caption(mut v, "Vessel", look)
         for i in 0..SIZES.len() {
-            cleanx.look.vessel(mut v, "vessel $i", cleanx.look.Vessel { level: if g.played { 0.85 - 0.25 * i.to_f32() } else { 0.0 }, size: SIZES[i], flow: if i == 1 { .Still } else { .Running } }, look)
+            cleanx.look.vessel(mut v, "vessel $i", cleanx.look.Vessel { level: if g.played { 0.85 - 0.25 * i.to_f32() } else { 0.0 }, size: SIZES[i], flow: if i == 1 { .Draining } else { .Running } }, look)
         }
-        let tiles = stats()
-        for i in 0..2 { cleanx.look.stat_tile(mut v, "stat $i", tiles[i], look) }
     }
 }

@@ -30,15 +30,6 @@ fn scan(further: bool) -> cleanx.look.ScanProgress {
     }
 }
 
-fn stats() -> [cleanx.look.Stat; 4] {
-    [
-        cleanx.look.Stat { label: "Taille analysée", value: cleanx.core.format_bytes(412 * GIO + 300 * MIO), hint: "Espace réellement occupé" }
-        cleanx.look.Stat { label: "Fichiers", value: cleanx.core.format_count(1_284_507), hint: "dont 312 de plus de 1 Gio" }
-        cleanx.look.Stat { label: "Dossiers", value: cleanx.core.format_count(148_212), hint: "3 illisibles" }
-        cleanx.look.Stat { label: "Durée", value: cleanx.core.format_duration_ms(7400), hint: "Aujourd’hui à 14:32" }
-    ]
-}
-
 fn legend() -> [cleanx.look.LegendEntry; 6] {
     [
         cleanx.look.LegendEntry { label: "Vidéos", series: .First }

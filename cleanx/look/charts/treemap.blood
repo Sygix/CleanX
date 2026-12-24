@@ -18,13 +18,6 @@ pub struct MapMarks { pub hovered: Option<u64> = .None, pub selected: Option<u64
 @derive(Copy, Eq, Show)
 pub enum MapEvent { Hover(Option<u64>), Pick(u64), Open(u64) }
 
-pub fn MapMarks.apply(mut marks: MapMarks, event: MapEvent) {
-    match event {
-        .Hover(at) => marks.hovered = at
-        .Pick(at) | .Open(at) => marks.selected = .Some(at)
-    }
-}
-
 fn tiles(items: [MapItem], w: f32, h: f32) -> Vec<cleanx.core.Rect> {
     let sizes = [item.size for item in items]
     cleanx.core.treemap(sizes, w, h)

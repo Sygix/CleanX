@@ -1,7 +1,7 @@
 namespace cleanx.app
 
 priv const NODES: u64 = 2048
-priv const LAST_WRITES_NS: u64 = 3_000_000_000
+priv const LAST_WRITES_NS: u64 = 6_000_000_000
 priv const TICK_MS: i64 = 100
 
 priv fn advanced(move walk: Walk, controls: Controls, now_ns: u64) -> Walk {

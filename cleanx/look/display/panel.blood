@@ -1,7 +1,7 @@
 namespace cleanx.look
 
 @derive(Copy, Eq, Show)
-pub enum PanelVariant { Raised, Sunken, Outlined }
+pub enum PanelVariant { Raised, Outlined }
 
 @derive(Copy, Eq, Show)
 pub struct Panel {
@@ -21,7 +21,7 @@ pub fn Panel.pad(p: Panel) -> f32 {
 
 fn Panel.style(p: Panel, look: Look) -> ui.Style {
     arriving(ui.Style {
-        bg: .Some(match p.variant { .Raised => look.card, .Sunken => look.page, .Outlined => ui.Color.clear() })
+        bg: .Some(match p.variant { .Raised => look.card, .Outlined => ui.Color.clear() })
         border_w: HAIRLINE
         border: .Some(if p.variant is .Outlined { look.track } else { look.line })
         radius: RADIUS_SURFACE
@@ -45,16 +45,6 @@ pub fn panel<Msg: std.Clone>(
             if action is .Some(a) { action_button(mut v, "action", a, look) }
         } }
         body(mut v)
-    }
-}
-
-pub struct Stat { pub label: str, pub value: str, pub hint: str = "" }
-
-pub fn stat_tile<Msg>(mut v: ui.View<Msg>, key: str, stat: Stat, look: Look) {
-    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_XS, style: v.style(Panel {}.style(look)) }) { mut v =>
-        write(mut v, "label", stat.label, SMALL, look.quiet)
-        figure(mut v, "value", stat.value, .Rolling, DISPLAY, look.text)
-        if stat.hint != "" { write(mut v, "hint", stat.hint, SMALL, look.quiet) }
     }
 }
 

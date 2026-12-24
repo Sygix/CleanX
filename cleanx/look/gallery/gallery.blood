@@ -121,7 +121,10 @@ fn update(mut g: Gallery, move msg: Msg) {
             g.played = page is .Trash | .Permanent
         }
         .Play => play(mut g)
-        .Map(event) => g.marks.apply(event)
+        .Map(event) => match event {
+            .Hover(at) => g.marks.hovered = at
+            .Pick(at) | .Open(at) => g.marks.selected = .Some(at)
+        }
         .Extension(at) => g.extension = .Some(at)
         .Bucket(at) => g.bucket = .Some(at)
         .Row { at, event } => match event {
