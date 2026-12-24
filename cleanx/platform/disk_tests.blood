@@ -1,0 +1,57 @@
+namespace cleanx.platform
+
+priv bundle TestDisk = { std.sys.Host, std.os.Libc, PlatformSys }
+
+priv fn at(root: str, name: [u8]) -> Vec<u8> { join_bytes(root, name) }
+
+priv fn stat_path(path: [u8]) -> std.sys.CStat needs { std.os.Libc } fails { std.os.Errno } {
+    let root = std.os.DirFd.open_dir_bytes(b"/")?
+    defer std.os.DirFd.close_quiet(move root)
+    stat_entry(root, path)?
+}
+
+priv fn exists(path: [u8]) -> bool needs { std.os.Libc } {
+    try { let _ = stat_path(path)?; true } catch { std.os.Errno { .. } => false }
+}
+
+priv fn expected(path: [u8]) -> Expected needs { std.os.Libc } fails { std.os.Errno } { identity_of(stat_path(path)?) }
+
+priv fn write_file(path: [u8], text: str) needs { std.os.Libc } fails { std.os.Errno } {
+    let root = std.os.DirFd.open_dir_bytes(b"/")?
+    defer std.os.DirFd.close_quiet(move root)
+    let fd = root.open_at_bytes(path, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL, 0o600)?
+    defer std.os.close_quiet(move fd)
+    std.os.write_all(fd, text)?
+}
+
+priv fn read_bytes(path: [u8]) -> std.bytes.Bytes needs { std.os.Libc } fails { std.os.Errno } {
+    let root = std.os.DirFd.open_dir_bytes(b"/")?
+    defer std.os.DirFd.close_quiet(move root)
+    let fd = root.open_at_bytes(path, std.os.O_RDONLY, 0)?
+    defer std.os.close_quiet(move fd)
+    let out = std.bytes.Bytes.new()
+    while out.read_from_fd(fd, 4096)? > 0 {}
+    out
+}
+
+priv fn make_folder(path: [u8]) needs { std.os.Libc } fails { std.os.Errno } {
+    let root = std.os.DirFd.open_dir_bytes(b"/")?
+    defer std.os.DirFd.close_quiet(move root)
+    root.mkdir_at_bytes(path, 0o700)?
+}
+
+priv fn set_mode(path: [u8], mode: u32) needs { std.os.Libc } fails { std.os.Errno } {
+    let dir = std.os.DirFd.open_dir_bytes(path)?
+    defer std.os.DirFd.close_quiet(move dir)
+    std.os.fchmod(dir.raw_fd(), mode)?
+}
+
+priv fn names_in(path: [u8]) -> Vec<Vec<u8>> needs { std.os.Libc } fails { std.os.Errno } {
+    let dir = std.os.DirFd.open_dir_bytes(path)?
+    defer std.os.DirFd.close_quiet(move dir)
+    let folder = Folder { id: identity_of(stat_handle(dir)?), path: [], names: std.bytes.Bytes.new(), entries: [] }
+    list_names(dir, mut folder)?
+    [folder.names.view_range(n.from, n.to).to_vec() for n in folder.entries]
+}
+
+priv fn permissions_apply() -> bool { std.os.current_euid() != .Some(0) }

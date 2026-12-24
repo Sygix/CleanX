@@ -1,0 +1,59 @@
+namespace cleanx.platform
+
+@derive(Copy, Eq, Show)
+pub enum PlatformError {
+    Unsupported
+    Malformed
+    Os { errno: i32 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum VolumeKind { Local, Removable, Network, Virtual }
+
+@derive(Copy, Eq, Show)
+pub struct Space { pub total: u64, pub used: u64, pub available: u64 }
+
+@derive(Eq, Show)
+pub struct Volume {
+    pub mount_point: Vec<u8>
+    pub device: str
+    pub fs: str
+    pub kind: VolumeKind
+    pub group: str
+    pub space: Space
+}
+
+@derive(Copy, Eq, Show)
+pub struct Expected { pub dev: u64, pub ino: u64, pub dir: bool }
+
+@derive(Eq, Show)
+pub enum EntryError {
+    Changed
+    HoldsMount
+    Unsupported
+    Displaced { at: Vec<u8> }
+    Os { errno: i32 }
+}
+
+@derive(Eq, Show)
+pub struct Trashed { pub path: Vec<u8> }
+
+@derive(Eq, Show)
+pub struct RemoveFailure { pub path: Vec<u8>, pub errno: i32 }
+
+pub const MAX_LISTED_FAILURES: u64 = 1000
+
+@derive(Eq, Show)
+pub struct RemoveReport {
+    pub removed: u64 = 0
+    pub bytes: u64 = 0
+    pub failed: u64 = 0
+    pub failures: Vec<RemoveFailure>
+}
+
+pub fn RemoveReport.new() -> RemoveReport { RemoveReport { failures: [] } }
+
+pub fn RemoveReport.record_failure(mut report: RemoveReport, move path: Vec<u8>, errno: i32) {
+    report.failed += 1
+    if report.failures.len() < MAX_LISTED_FAILURES { report.failures.push(RemoveFailure { path, errno }) }
+}

@@ -1,0 +1,131 @@
+namespace cleanx.platform
+
+pub shareable service Trash {
+    fn put(path: [u8], expect: Expected) -> Trashed fails { EntryError };
+}
+
+pub fn home_trash() -> Option<Vec<u8>> needs { std.sys.Env } {
+    if std.sys.Env.var("XDG_DATA_HOME") is .Some(data) && data.starts_with("/") {
+        return .Some(join_bytes(data, b"Trash"))
+    }
+    if std.sys.Env.var("HOME") is .Some(home) && home.starts_with("/") {
+        return .Some(join_bytes(home, b".local/share/Trash"))
+    }
+    .None
+}
+
+pub layer Trash.Live(move home: Option<Vec<u8>>): Trash needs { std.os.Libc, PlatformSys, std.sys.Clock } {
+    fn put(path: [u8], expect: Expected) -> Trashed fails { EntryError } {
+        if std.os.target() is .Linux { put_in_trash(home, path, expect)? } else { fail .Unsupported }
+    }
+}
+
+priv const INFO_SUFFIX: [u8; 10] = b".trashinfo"
+priv const NAME_MAX: u64 = 255
+priv const MAX_NAMES: u64 = 10_000
+
+priv fn put_in_trash(home: Option<Vec<u8>>, path: [u8], expect: Expected) -> Trashed
+    needs { std.os.Libc, PlatformSys, std.sys.Clock }
+    fails { EntryError }
+{
+    let place = place_of(path)?
+    let parent = open_parent(place)?
+    defer std.os.DirFd.close_quiet(move parent)
+    refuse_changed(parent, leaf_of(place), expect)?
+    refuse_mounts(place.path)?
+    let bin = open_bin(home, parent, place.path)?
+    defer close_bin(move bin)
+    refuse_mounts(place.path)?
+    let name = stow(parent, place, bin)?
+    confirm_stowed(parent, place, bin, name, expect)?
+    Trashed { path: join_bytes(join_bytes(bin.path, b"files"), name) }
+}
+
+priv fn trash_name(leaf: [u8], attempt: u64) -> Vec<u8> {
+    let suffix = if attempt == 1 { "" } else { ".$attempt" }
+    let keep = std.num.min<u64>(leaf.len(), NAME_MAX - INFO_SUFFIX.len() - suffix.len())
+    while keep > 1 && keep < leaf.len() && leaf[keep] & 0xC0 == 0x80 { keep -= 1 }
+    let name = leaf[..keep].to_vec()
+    name.push_bytes(suffix)
+    name
+}
+
+priv fn info_name(name: [u8]) -> Vec<u8> {
+    let out = name.to_vec()
+    out.push_bytes(INFO_SUFFIX)
+    out
+}
+
+priv const HEX: [u8; 16] = b"0123456789ABCDEF"
+
+priv fn push_encoded_path(mut out: std.bytes.Bytes, path: [u8]) {
+    for b in path {
+        if std.text.is_ascii_alnum(b) || b == '/' || b == '-' || b == '.' || b == '_' || b == '~' {
+            out.push_byte(b)
+        } else {
+            out.push_byte('%')
+            out.push_byte(HEX[(b >> 4).to_u64()])
+            out.push_byte(HEX[(b & 15).to_u64()])
+        }
+    }
+}
+
+priv fn info_text(recorded: [u8]) -> std.bytes.Bytes needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    let offset = std.sys.Clock.zone_offset(now) ?? 0
+    let local = std.time.utc(std.time.Timestamp { ns: now.ns + offset * 1_000_000_000 })
+    let out = std.bytes.Bytes.new()
+    out.push_str("[Trash Info]\nPath=")
+    push_encoded_path(mut out, recorded)
+    out.push_str("\nDeletionDate=")
+    out.push_str(std.time.format_civil(local, "%Y-%m-%dT%H:%M:%S"))
+    out.push_str("\n")
+    out
+}
+
+priv fn drop_info(bin: Bin, name: [u8]) needs { std.os.Libc } {
+    bin.info.unlink_at_bytes(info_name(name), 0) ?? ()
+}
+
+priv fn write_info(bin: Bin, name: [u8], text: [u8]) needs { std.os.Libc } fails { std.os.Errno } {
+    let flags = std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL | std.os.o_nofollow()
+    let fd = bin.info.open_at_bytes(info_name(name), flags, 0o600)?
+    errdefer drop_info(bin, name)
+    let written = try std.os.write_all(fd, text)
+    let closed = try std.os.close(move fd)
+    written?
+    closed?
+}
+
+priv fn stow(parent: std.os.DirFd, place: Place, bin: Bin) -> Vec<u8>
+    needs { std.os.Libc, PlatformSys, std.sys.Clock }
+    fails { EntryError }
+{
+    let text = info_text(place.path.view_of()[bin.recorded_from..])
+    for attempt in 1..=MAX_NAMES {
+        let name = trash_name(leaf_of(place), attempt)
+        try { write_info(bin, name, text)? } catch {
+            std.os.Errno { code } => if code == std.os.EEXIST { continue } else { fail bin_error(code) }
+        }
+        try {
+            rename_noreplace(parent, leaf_of(place), bin.files, name)?
+            return name
+        } catch {
+            std.os.Errno { code } => {
+                drop_info(bin, name)
+                if code != std.os.EEXIST { fail move_error(code) }
+            }
+        }
+    }
+    fail .Os { errno: std.os.EEXIST }
+}
+
+priv fn confirm_stowed(parent: std.os.DirFd, place: Place, bin: Bin, name: [u8], expect: Expected)
+    needs { std.os.Libc, PlatformSys }
+    fails { EntryError }
+{
+    if entry_is(bin.files, name, expect) ?? false { return }
+    put_back(bin.files, name, parent, leaf_of(place), join_bytes(join_bytes(bin.path, b"files"), name))?
+    drop_info(bin, name)
+    fail .Changed
+}

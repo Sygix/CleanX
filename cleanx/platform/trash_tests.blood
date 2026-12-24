@@ -1,0 +1,232 @@
+namespace cleanx.platform
+
+priv layer ParisSummer: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 1_751_328_000_000_000_000 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 7200 }
+    fn sleep(_d: std.time.Duration) {}
+}
+
+priv fn has_no_bin(top: [u8], mount: u64, uid: u32) -> bool needs { std.os.Libc } {
+    try {
+        close_bin(open_top_bin(top, mount, uid)?)
+        false
+    } catch { std.os.Errno { .. } => true }
+}
+
+test "a trashed file keeps its content and records where and when it was removed" {
+    provide { TestDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("trash")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = at(tmp.path(), b"a b%\xff\n.txt")
+        write_file(path, "hello")?
+        let done = provide { ParisSummer } { put_in_trash(.Some(at(tmp.path(), b"data/Trash")), path, expected(path)?)? }
+        assert !exists(path)
+        assert done.path == at(tmp.path(), b"data/Trash/files/a b%\xff\n.txt")
+        assert read_bytes(done.path)?.view_of().eq(b"hello")
+        let info = read_bytes(at(tmp.path(), b"data/Trash/info/a b%\xff\n.txt.trashinfo"))?.to_str()?
+        assert info == "[Trash Info]\nPath=${tmp.path()}/a%20b%25%FF%0A.txt\nDeletionDate=2025-07-01T02:00:00\n"
+        assert std.sys.stat_mode(stat_path(at(tmp.path(), b"data/Trash"))?) & 0o777 == 0o700
+    }
+}
+
+test "trashing a link moves the link and leaves its target alone" {
+    provide { TestDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("trash")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let outside = at(tmp.path(), b"outside")
+        make_folder(outside)?
+        write_file(join_bytes(outside, b"precious"), "keep")?
+        std.os.symlink(tmp.join("outside")?, tmp.join("link")?)?
+        let link = at(tmp.path(), b"link")
+        let done = put_in_trash(.Some(at(tmp.path(), b"Trash")), link, expected(link)?)?
+        assert !exists(link)
+        assert std.sys.stat_meta(stat_path(done.path)?).kind is std.sys.FileKind.Symlink
+        assert read_bytes(join_bytes(outside, b"precious"))?.view_of().eq(b"keep")
+    }
+}
+
+test "an entry that is not the chosen one stays in place and the trash stays empty" {
+    provide { TestDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("trash")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = at(tmp.path(), b"doc")
+        let old = at(tmp.path(), b"old")
+        write_file(path, "chosen")?
+        let chosen = expected(path)?
+        std.os.rename_bytes(path, old)?
+        write_file(path, "newcomer")?
+        let bin = at(tmp.path(), b"Trash")
+        assert (try put_in_trash(.Some(bin.clone()), path, chosen)).err() == .Some(.Changed)
+        assert (try put_in_trash(.Some(bin.clone()), old, Expected { dir: true, ..chosen })).err() == .Some(.Changed)
+        assert (try put_in_trash(.Some(bin.clone()), old, Expected { dev: chosen.dev + 1, ..chosen })).err() == .Some(.Changed)
+        assert read_bytes(path)?.view_of().eq(b"newcomer")
+        assert !exists(bin)
+    }
+}
+
+test "an entry swapped during the move goes back to its place" {
+    provide { TestDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("trash")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = at(tmp.path(), b"doc")
+        write_file(path, "newcomer")?
+        let place = place_of(path)?
+        let parent = open_parent(place)?
+        defer std.os.DirFd.close_quiet(move parent)
+        let home = at(tmp.path(), b"Trash")
+        let bin = open_bin(.Some(home.clone()), parent, place.path)?
+        defer close_bin(move bin)
+        let wrong = Expected { ino: 1, ..expected(path)? }
+
+        let name = stow(parent, place, bin)?
+        assert !exists(path)
+        assert (try confirm_stowed(parent, place, bin, name, wrong)).err() == .Some(.Changed)
+        assert read_bytes(path)?.view_of().eq(b"newcomer")
+        assert names_in(join_bytes(home, b"files"))?.len() == 0
+        assert names_in(join_bytes(home, b"info"))?.len() == 0
+
+        let again = stow(parent, place, bin)?
+        write_file(path, "third")?
+        let stowed = join_bytes(join_bytes(home, b"files"), again)
+        assert (try confirm_stowed(parent, place, bin, again, wrong)).err() == .Some(.Displaced(stowed.clone()))
+        assert read_bytes(path)?.view_of().eq(b"third")
+        assert read_bytes(stowed)?.view_of().eq(b"newcomer")
+        assert names_in(join_bytes(home, b"info"))?.len() == 1
+    }
+}
+
+test "entries with the same name never replace each other in the trash" {
+    provide { TestDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("trash")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let home = at(tmp.path(), b"Trash")
+        let long: Vec<u8> = []
+        for _ in 0..127 { long.push_bytes(b"\xc3\xa9") }
+        long.push('x')
+        make_folder(home)?
+        make_folder(join_bytes(home, b"files"))?
+        for leaf in [b"doc".to_vec(), long] {
+            let path = at(tmp.path(), leaf)
+            let orphan = join_bytes(join_bytes(home, b"files"), trash_name(leaf, 1))
+            write_file(orphan, "orphan")?
+            let stored: Vec<Vec<u8>> = []
+            for text in ["one", "two", "three"] {
+                write_file(path, text)?
+                let done = put_in_trash(.Some(home.clone()), path, expected(path)?)?
+                stored.push(done.path)
+            }
+            assert read_bytes(orphan)?.view_of().eq(b"orphan")
+            assert read_bytes(stored[0])?.view_of().eq(b"one")
+            assert read_bytes(stored[1])?.view_of().eq(b"two")
+            assert read_bytes(stored[2])?.view_of().eq(b"three")
+        }
+        assert names_in(join_bytes(home, b"info"))?.len() == 6
+    }
+}
+
+test "a read-only parent keeps its entry and leaves no record in the trash" {
+    provide { TestDisk } {
+        if !permissions_apply() { return }
+        let tmp = std.r#test.TempDir.with_prefix("trash")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let locked = at(tmp.path(), b"locked")
+        make_folder(locked)?
+        let path = join_bytes(locked, b"doc")
+        write_file(path, "stay")?
+        set_mode(locked, 0o500)?
+        let home = at(tmp.path(), b"Trash")
+        let result = try put_in_trash(.Some(home.clone()), path, expected(path)?)
+        set_mode(locked, 0o700)?
+        assert result.err() == .Some(.Os(std.os.EACCES))
+        assert read_bytes(path)?.view_of().eq(b"stay")
+        assert names_in(join_bytes(home, b"info"))?.len() == 0
+    }
+}
+
+test "a folder replaced by a link is never followed to the entry" {
+    provide { TestDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("trash")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        make_folder(at(tmp.path(), b"real"))?
+        let real = at(tmp.path(), b"real/doc")
+        write_file(real, "keep")?
+        std.os.symlink("real", tmp.join("alias")?)?
+        let report = RemoveReport.new()
+        let alias = at(tmp.path(), b"alias/doc")
+        assert (try put_in_trash(.Some(at(tmp.path(), b"Trash")), alias, expected(real)?)).err() == .Some(.Changed)
+        assert (try remove_for_good(alias, expected(real)?, mut report)).err() == .Some(.Changed)
+        assert exists(real)
+    }
+}
+
+test "a disk trash is shared only when sticky and private only when it belongs to the user" {
+    provide { TestDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("trash")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let top_path = tmp.path()
+        let top = open_without_links(top_path)?
+        defer std.os.DirFd.close_quiet(move top)
+        let mount = mount_id(top)?
+        let uid = std.os.current_euid() ?? 0
+        let private_path = at(top_path, ".Trash-$uid")
+        let shared_path = at(top_path, b".Trash")
+
+        std.os.symlink("elsewhere", tmp.join(".Trash-$uid")?)?
+        make_folder(at(top_path, b"elsewhere"))?
+        assert has_no_bin(top_path, mount, uid)
+        std.os.unlink(tmp.join(".Trash-$uid")?)?
+
+        make_folder(shared_path)?
+        let private_bin = open_top_bin(top_path, mount, uid)?
+        assert private_bin.path == private_path
+        close_bin(move private_bin)
+
+        set_mode(private_path, 0o777)?
+        assert has_no_bin(top_path, mount, uid)
+
+        set_mode(shared_path, 0o1777)?
+        let shared_bin = open_top_bin(top_path, mount, uid)?
+        assert shared_bin.path == join_bytes(shared_path, "$uid")
+        assert at(top_path, b"x/y").view_of()[shared_bin.recorded_from..].eq(b"x/y")
+        close_bin(move shared_bin)
+        assert names_in(at(top_path, b"elsewhere"))?.len() == 0
+    }
+}
+
+test "the home trash follows the data folder and ignores a relative one" {
+    provide { std.sys.Env.Test } {
+        assert home_trash() is .None
+        std.sys.Env.Test.set("HOME", "/home/me")
+        assert home_trash() == .Some(b"/home/me/.local/share/Trash".to_vec())
+        std.sys.Env.Test.set("XDG_DATA_HOME", "relative")
+        assert home_trash() == .Some(b"/home/me/.local/share/Trash".to_vec())
+        std.sys.Env.Test.set("XDG_DATA_HOME", "/data")
+        assert home_trash() == .Some(b"/data/Trash".to_vec())
+    }
+}
+
+test "worker threads can trash and remove through the live services" {
+    provide { TestDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("trash")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let kept = at(tmp.path(), b"kept")
+        let gone = at(tmp.path(), b"gone")
+        write_file(kept, "a")?
+        write_file(gone, "b")?
+        let (kept_id, gone_id) = (expected(kept)?, expected(gone)?)
+        provide { std.tasks.PoolTasks, Trash.Live(.Some(at(tmp.path(), b"Trash"))), Remover.Live } {
+            let (done, report) = all {
+                Trash.put(kept, kept_id)?,
+                {
+                    let r = RemoveReport.new()
+                    Remover.remove(gone, gone_id, mut r)?
+                    r
+                }
+            }
+            assert read_bytes(done.path)?.view_of().eq(b"a")
+            assert report.removed == 1
+        }
+        assert !exists(kept) && !exists(gone)
+    }
+}

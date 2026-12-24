@@ -1,0 +1,104 @@
+namespace cleanx.platform
+
+priv const NETWORK_FS: [str; 17] = [
+    "nfs", "nfs4", "cifs", "smb3", "smbfs", "ncpfs", "afs", "ceph", "9p", "virtiofs", "vboxsf",
+    "fuse.sshfs", "fuse.rclone", "fuse.s3fs", "fuse.davfs2", "fuse.glusterfs", "fuse.vmhgfs-fuse",
+]
+
+priv const DISKLESS_LOCAL_FS: [str; 3] = ["zfs", "bcachefs", "fuse.mergerfs"]
+
+priv const IMAGE_FS: [str; 2] = ["squashfs", "erofs"]
+
+priv const DISC_FS: [str; 2] = ["iso9660", "udf"]
+
+priv fn is_one_of(name: str, names: [str]) -> bool { names.any({ n => n == name }) }
+
+priv fn kind_of(mount: MountEntry) -> VolumeKind {
+    if is_one_of(mount.fs, NETWORK_FS) { return .Network }
+    if is_one_of(mount.fs, DISC_FS) { return .Removable }
+    let on_disk = mount.source.view_of().starts_with(b"/dev/") && !is_one_of(mount.fs, IMAGE_FS)
+    let is_container_root = mount.fs == "overlay" && mount.point.view_of().eq(b"/")
+    if on_disk || is_container_root || is_one_of(mount.fs, DISKLESS_LOCAL_FS) { .Local } else { .Virtual }
+}
+
+priv fn group_of(mount: MountEntry) -> str {
+    if mount.fs != "zfs" { return mount.dev.clone() }
+    let end = mount.source.view_of().find_byte(0, mount.source.len(), '/')
+    "zfs:${std.text.from_utf8_lossy(mount.source.view_of()[..end])}"
+}
+
+priv fn subvolume_of(mount: MountEntry) -> Option<[u8]> from { mount } {
+    let options = mount.options.view_of()
+    let at: u64 = 0
+    while at < options.len() {
+        let end = options.find_byte(at, options.len(), ',')
+        if options[at..end].starts_with(b"subvol=") { return .Some(options[at + 7..end]) }
+        at = end + 1
+    }
+    .None
+}
+
+priv fn shows_a_folder_of(mount: MountEntry, other: MountEntry) -> bool {
+    mount.dev == other.dev && mount.root.len() > other.root.len() && is_at_or_under(mount.root, other.root)
+}
+
+priv fn distinct_mounts(move mounts: Vec<MountEntry>) -> Vec<MountEntry> {
+    let kept: Vec<MountEntry> = []
+    for i in 0..mounts.len() {
+        let mount = mounts[i]
+        if kind_of(mount) is .Virtual { continue }
+        let hidden = mounts.view_of()[i + 1..].any({ later => later.point.view_of().eq(mount.point) })
+        let repeated = kept.any({ k => k.dev == mount.dev && k.root.view_of().eq(mount.root) })
+        let is_bind = if subvolume_of(mount) is .Some(name) {
+            !name.eq(mount.root)
+        } else {
+            mounts.any({ other => shows_a_folder_of(mount, other) })
+        }
+        if !hidden && !repeated && !is_bind { kept.push(mount.clone()) }
+    }
+    kept
+}
+
+priv const MAX_STACKED_DEVICES: u64 = 8
+
+priv fn on_removable_disk(source: [u8]) -> bool needs { std.os.Libc } {
+    try {
+        let root = std.os.DirFd.open_dir_bytes(b"/")?
+        defer std.os.DirFd.close_quiet(move root)
+        let device = std.sys.stat_rdev(root.fstatat_bytes(source, 0)?)
+        let major = ((device >> 8) & 0xFFF) | ((device >> 32) & 0xFFFF_F000)
+        let minor = (device & 0xFF) | ((device >> 12) & 0xFFFF_FF00)
+        let sys = std.os.DirFd.open_dir("/sys/dev/block/$major:$minor")?
+        defer std.os.DirFd.close_quiet(move sys)
+        for _ in 0..MAX_STACKED_DEVICES {
+            let below = try { first_slave(sys)? } catch { std.os.Errno { .. } => .None }
+            let .Some(name) = below else { break }
+            std.os.DirFd.close_quiet(std.mem.replace(mut sys, sys.open_dir_at("slaves/$name")?))
+        }
+        has_removable_flag(sys, "removable") || has_removable_flag(sys, "../removable") || is_on_usb(sys)
+    } catch { std.os.Errno { .. } => false }
+}
+
+priv fn first_slave(device: std.os.DirFd) -> Option<str> needs { std.os.Libc } fails { std.os.Errno } {
+    let slaves = device.open_dir_at("slaves")?
+    defer std.os.DirFd.close_quiet(move slaves)
+    let cursor = std.os.DirCursor.new()
+    let chunk = std.bytes.Bytes.new()
+    let .Some(entry) = cursor.next(slaves, mut chunk, 4096)? else { return .None }
+    .Some(std.text.from_utf8_lossy(chunk.view_range(entry.name_off, entry.name_off + entry.name_len)))
+}
+
+priv fn has_removable_flag(device: std.os.DirFd, name: str) -> bool needs { std.os.Libc } {
+    try {
+        let fd = device.open_file_at(name)?
+        defer std.os.close_quiet(move fd)
+        let flag: [u8; 1] = [0]
+        std.os.read(fd, mut flag)? == 1 && flag[0] == '1'
+    } catch { std.os.Errno { .. } => false }
+}
+
+priv fn is_on_usb(device: std.os.DirFd) -> bool needs { std.os.Libc } {
+    let path: [u8; 4096] = [0; 4096]
+    let len = std.os.readlinkat(device, "/proc/self/fd/${device.raw_fd()}", mut path) ?? 0
+    path[..len].find(0, len, b"/usb") < len
+}

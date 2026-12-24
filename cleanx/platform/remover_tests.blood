@@ -1,0 +1,193 @@
+namespace cleanx.platform
+
+priv fn populate(dir: [u8], depth: u64, outside: str) -> u64 needs { std.os.Libc } fails { std.os.Errno } {
+    let made: u64 = 0
+    for name in [b"plain".to_vec(), b"\xff\xfe\n".to_vec(), b"-rf *".to_vec()] {
+        write_file(join_bytes(dir, name), "x")?
+        made += 1
+    }
+    let text = std.text.from_utf8_lossy(dir)
+    std.os.symlink(outside, "$text/link")?
+    std.os.symlink("missing", "$text/broken")?
+    made += 2
+    if depth == 0 { return made }
+    for name in [b"empty".to_vec(), b"full".to_vec(), b"other".to_vec()] {
+        let sub = join_bytes(dir, name)
+        make_folder(sub)?
+        made += 1
+        if name.view_of().eq(b"empty") { continue }
+        made += populate(sub, depth - 1, outside)?
+    }
+    made
+}
+
+test "removing a folder deletes and counts everything inside and nothing outside" {
+    provide { TestDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("remove")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let outside = at(tmp.path(), b"outside")
+        make_folder(outside)?
+        write_file(join_bytes(outside, b"precious"), "keep")?
+        let path = at(tmp.path(), b"doomed")
+        make_folder(path)?
+        let made = populate(path, 3, tmp.join("outside")?)?
+        let report = RemoveReport.new()
+        remove_for_good(path, expected(path)?, mut report)?
+        assert report.removed == made + 1
+        assert report.failed == 0
+        assert names_in(tmp.path())?.len() == 1
+        assert read_bytes(join_bytes(outside, b"precious"))?.view_of().eq(b"keep")
+    }
+}
+
+test "removing a link leaves its target alone" {
+    provide { TestDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("remove")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let target = at(tmp.path(), b"target")
+        make_folder(target)?
+        write_file(join_bytes(target, b"precious"), "keep")?
+        std.os.symlink("target", tmp.join("link")?)?
+        let link = at(tmp.path(), b"link")
+        let report = RemoveReport.new()
+        remove_for_good(link, expected(link)?, mut report)?
+        assert !exists(link)
+        assert report.removed == 1
+        assert exists(join_bytes(target, b"precious"))
+    }
+}
+
+test "what cannot be removed stays at its original path and is reported" {
+    provide { TestDisk } {
+        if !permissions_apply() { return }
+        let tmp = std.r#test.TempDir.with_prefix("remove")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = at(tmp.path(), b"mixed")
+        let unreadable = join_bytes(path, b"unreadable")
+        let listed_only = join_bytes(path, b"listed")
+        let empty = join_bytes(path, b"empty")
+        make_folder(path)?
+        for dir in [unreadable.clone(), listed_only.clone()] {
+            make_folder(dir)?
+            write_file(join_bytes(dir, b"inner"), "x")?
+        }
+        make_folder(empty)?
+        write_file(join_bytes(path, b"free"), "x")?
+        let unreadable_dir = std.os.DirFd.open_dir_bytes(unreadable)?
+        defer std.os.DirFd.close_quiet(move unreadable_dir)
+        let listed_dir = std.os.DirFd.open_dir_bytes(listed_only)?
+        defer std.os.DirFd.close_quiet(move listed_dir)
+        std.os.fchmod(unreadable_dir.raw_fd(), 0)?
+        std.os.fchmod(listed_dir.raw_fd(), 0o400)?
+        set_mode(empty, 0)?
+        let report = RemoveReport.new()
+        let chosen = expected(path)?
+        remove_for_good(path, chosen, mut report)?
+        assert expected(path)? == chosen
+        assert report.removed == 2
+        assert report.failed == 2
+        let failed = [f.path.clone() for f in report.failures]
+        assert failed.contains(unreadable) && failed.contains(listed_only)
+        for failure in report.failures { assert failure.errno == std.os.EACCES }
+        assert names_in(path)?.len() == 2
+        assert names_in(tmp.path())?.len() == 1
+        std.os.fchmod(unreadable_dir.raw_fd(), 0o700)?
+        std.os.fchmod(listed_dir.raw_fd(), 0o700)?
+        assert exists(join_bytes(unreadable, b"inner")) && exists(join_bytes(listed_only, b"inner"))
+    }
+}
+
+test "a hard-linked file counts as freed only when its last link goes" {
+    provide { TestDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("remove")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = at(tmp.path(), b"folder")
+        make_folder(path)?
+        let block = "0123456789abcdef".repeat(1024)
+        write_file(join_bytes(path, b"a"), block)?
+        std.os.link(tmp.join("folder/a")?, tmp.join("folder/b")?)?
+        write_file(join_bytes(path, b"c"), block)?
+        std.os.link(tmp.join("folder/c")?, tmp.join("survivor")?)?
+        let freed = std.sys.stat_blocks(stat_path(join_bytes(path, b"a"))?).to_u64() * 512
+        let folder_size = std.sys.stat_blocks(stat_path(path)?).to_u64() * 512
+        let report = RemoveReport.new()
+        remove_for_good(path, expected(path)?, mut report)?
+        assert freed >= 16_384
+        assert report.bytes == freed + folder_size
+        assert report.removed == 4
+        assert read_bytes(at(tmp.path(), b"survivor"))?.len() == 16_384
+    }
+}
+
+test "folders nested deeper than any path limit or handle limit are removed" {
+    provide { TestDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("remove")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = at(tmp.path(), b"deep")
+        make_folder(path)?
+        let dir = std.os.DirFd.open_dir_bytes(path)?
+        defer std.os.DirFd.close_quiet(move dir)
+        for _ in 0..3000 {
+            let next = make_and_open(dir, b"level")?
+            std.os.DirFd.close_quiet(std.mem.replace(mut dir, move next))
+        }
+        let report = RemoveReport.new()
+        remove_for_good(path, expected(path)?, mut report)?
+        assert report.removed == 3001
+        assert !exists(path)
+    }
+}
+
+test "an entry replaced before removal is not removed" {
+    provide { TestDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("remove")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = at(tmp.path(), b"doc")
+        write_file(path, "newcomer")?
+        let wrong = Expected { ino: 1, ..expected(path)? }
+        let report = RemoveReport.new()
+        assert (try remove_for_good(path, wrong, mut report)).err() == .Some(.Changed)
+
+        let place = place_of(path)?
+        let parent = open_parent(place)?
+        defer std.os.DirFd.close_quiet(move parent)
+        let aside = set_aside(parent, b"doc")?
+        assert !exists(path)
+        assert (try remove_set_aside(parent, place, aside, wrong, mut report)).err() == .Some(.Changed)
+        assert read_bytes(path)?.view_of().eq(b"newcomer")
+
+        let again = set_aside(parent, b"doc")?
+        write_file(path, "third")?
+        let left_at = at(tmp.path(), again)
+        assert (try remove_set_aside(parent, place, again, wrong, mut report)).err() == .Some(.Displaced(left_at.clone()))
+        assert read_bytes(path)?.view_of().eq(b"third")
+        assert read_bytes(left_at)?.view_of().eq(b"newcomer")
+        assert report == RemoveReport.new()
+    }
+}
+
+test "a read-only parent keeps the entry in place" {
+    provide { TestDisk } {
+        if !permissions_apply() { return }
+        let tmp = std.r#test.TempDir.with_prefix("remove")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let locked = at(tmp.path(), b"locked")
+        make_folder(locked)?
+        let path = join_bytes(locked, b"doc")
+        write_file(path, "stay")?
+        set_mode(locked, 0o500)?
+        let report = RemoveReport.new()
+        let result = try remove_for_good(path, expected(path)?, mut report)
+        set_mode(locked, 0o700)?
+        assert result.err() == .Some(.Os(std.os.EACCES))
+        assert read_bytes(path)?.view_of().eq(b"stay")
+        assert report.removed == 0
+    }
+}
+
+test "a long list of failures keeps its count but not every path" {
+    let report = RemoveReport.new()
+    for _ in 0..MAX_LISTED_FAILURES + 5 { report.record_failure(b"/x".to_vec(), 13) }
+    assert report.failed == MAX_LISTED_FAILURES + 5
+    assert report.failures.len() == MAX_LISTED_FAILURES
+}

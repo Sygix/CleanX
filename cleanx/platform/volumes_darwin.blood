@@ -1,0 +1,86 @@
+namespace cleanx.platform
+
+priv struct DarwinMount {
+    point: Vec<u8>
+    source: Vec<u8>
+    fs: str
+    flags: u32
+    space: Space
+}
+
+priv const STATFS_SIZE: u64 = 2168
+priv const NOWAIT: i32 = 2
+priv const FLAG_REMOVABLE: u32 = 0x200
+priv const FLAG_LOCAL: u32 = 0x1000
+priv const FLAG_ROOT: u32 = 0x4000
+priv const FLAG_DONT_BROWSE: u32 = 0x10_0000
+
+priv fn text_field(record: [u8], from: u64, len: u64) -> [u8] from { record } {
+    record[from..record.find_byte(from, from + len, 0)]
+}
+
+priv fn darwin_space(record: [u8]) -> Space {
+    let size = std.bytes.load_u32_le(record, 0).to_u64()
+    space_of_blocks(size, std.bytes.load_u64_le(record, 8), std.bytes.load_u64_le(record, 16), std.bytes.load_u64_le(record, 24))
+}
+
+priv fn darwin_mount(record: [u8]) -> DarwinMount {
+    DarwinMount {
+        point: text_field(record, 88, 1024).to_vec()
+        source: text_field(record, 1112, 1024).to_vec()
+        fs: std.text.from_utf8_lossy(text_field(record, 72, 16))
+        flags: std.bytes.load_u32_le(record, 64)
+        space: darwin_space(record)
+    }
+}
+
+priv fn read_darwin_mounts() -> Vec<DarwinMount> needs { PlatformSys } fails { PlatformError } {
+    if !(std.os.target() is .MacOs) { fail .Unsupported }
+    let capacity: u64 = 64
+    loop {
+        let table = std.bytes.Bytes.zeroed(capacity * STATFS_SIZE)
+        let count = if std.os.target() is .MacOs {
+            try { PlatformSys.getfsstat(mut table.slice_mut(0, capacity * STATFS_SIZE), NOWAIT)?.to_u64() } catch {
+                std.os.Errno { code } => fail .Os { errno: code }
+            }
+        } else { 0 }
+        if count < capacity {
+            return [darwin_mount(table.view_range(i * STATFS_SIZE, (i + 1) * STATFS_SIZE)) for i in 0..count]
+        }
+        capacity *= 2
+    }
+}
+
+priv fn darwin_space_at(path: [u8]) -> Space needs { PlatformSys } fails { std.os.Errno } {
+    if std.os.target() is .MacOs {
+        let record: [u8; 2168] = [0; 2168]
+        provide { std.mem.Arena } { let _ = PlatformSys.statfs(c_path(path)?, mut record)? }
+        darwin_space(record)
+    } else {
+        fail std.os.Errno { code: std.os.ENOSYS }
+    }
+}
+
+priv fn darwin_group(source: [u8]) -> str {
+    let disk = b"/dev/disk"
+    if !source.starts_with(disk) { return std.text.from_utf8_lossy(source) }
+    let end = source.find_byte(disk.len(), source.len(), 's')
+    std.text.from_utf8_lossy(source[..end])
+}
+
+priv fn darwin_volumes(move mounts: Vec<DarwinMount>) -> Vec<Volume> {
+    let volumes: Vec<Volume> = []
+    for mount in mounts {
+        let shown = mount.flags & FLAG_DONT_BROWSE == 0 || mount.flags & FLAG_ROOT != 0
+        if !shown || mount.space.total == 0 { continue }
+        volumes.push(Volume {
+            mount_point: mount.point.clone()
+            device: std.text.from_utf8_lossy(mount.source)
+            fs: mount.fs.clone()
+            kind: if mount.flags & FLAG_LOCAL == 0 { .Network } else if mount.flags & FLAG_REMOVABLE != 0 { .Removable } else { .Local }
+            group: darwin_group(mount.source)
+            space: mount.space
+        })
+    }
+    volumes
+}

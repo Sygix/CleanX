@@ -1,0 +1,62 @@
+namespace cleanx.platform
+
+priv const DRIVE_REMOVABLE: u32 = 2
+priv const DRIVE_FIXED: u32 = 3
+priv const DRIVE_REMOTE: u32 = 4
+priv const DRIVE_DISC: u32 = 5
+priv const NAME_UNITS: u64 = 261
+
+priv fn windows_space_at(path: [u8]) -> Space needs { PlatformSys } fails { std.os.Errno } {
+    let text = try { std.text.from_utf8_slice(path)? } catch {
+        std.Malformed { .. } => fail std.os.Errno { code: std.os.EINVAL }
+    }
+    let available: u64 = 0
+    let total: u64 = 0
+    let free: u64 = 0
+    let done = if std.os.target() is .Windows {
+        PlatformSys.disk_free_space(std.sys.utf8_to_utf16_nul(text), mut available, mut total, mut free)
+    } else { 0 }
+    if done == 0 { fail std.os.Errno { code: std.os.EIO } }
+    Space { total, used: total.saturating_sub(free), available }
+}
+
+priv fn drive_kind(drive_type: u32) -> VolumeKind {
+    if drive_type == DRIVE_FIXED { .Local }
+    else if drive_type == DRIVE_REMOTE { .Network }
+    else if drive_type == DRIVE_REMOVABLE || drive_type == DRIVE_DISC { .Removable }
+    else { .Virtual }
+}
+
+priv fn windows_volume(root: str) -> Option<Volume> needs { PlatformSys } {
+    if std.os.target() is .Windows {
+        let wide = std.sys.utf8_to_utf16_nul(root)
+        let kind = drive_kind(PlatformSys.drive_type(wide))
+        if kind is .Virtual { return .None }
+        let space = try { windows_space_at(root)? } catch { std.os.Errno { .. } => return .None }
+        let label: [u16; 261] = [0; 261]
+        let fs: [u16; 261] = [0; 261]
+        let serial: u32 = 0
+        let name_max: u32 = 0
+        let flags: u32 = 0
+        let known = PlatformSys.volume_information(wide, mut label, 261, mut serial, mut name_max, mut flags, mut fs, 261) != 0
+        .Some(Volume {
+            mount_point: std.bytes.of_str(root)
+            device: root.clone()
+            fs: [u.to_u8() for u in fs if u > 0 && u < 128].to_str() ?? ""
+            kind
+            group: if known { "$serial" } else { root.clone() }
+            space
+        })
+    } else { .None }
+}
+
+priv fn windows_volumes() -> Vec<Volume> needs { PlatformSys } {
+    let volumes: Vec<Volume> = []
+    let drives = if std.os.target() is .Windows { PlatformSys.logical_drives() } else { 0 }
+    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    for i in 0..letters.len() {
+        if (drives >> i.to_u32()) & 1 == 0 { continue }
+        if windows_volume("${letters[i..i + 1]}:\\") is .Some(volume) { volumes.push(move volume) }
+    }
+    volumes
+}

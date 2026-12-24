@@ -1,0 +1,91 @@
+namespace cleanx.platform
+
+priv struct MountEntry {
+    id: u64
+    dev: str
+    root: Vec<u8>
+    point: Vec<u8>
+    fs: str
+    source: Vec<u8>
+    options: Vec<u8>
+}
+
+priv fn is_octal(b: u8) -> bool { b >= '0' && b <= '7' }
+
+priv fn unescape_mount_path(raw: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(raw.len())
+    let at: u64 = 0
+    while at < raw.len() {
+        if raw[at] == '\\' && at + 3 < raw.len() && is_octal(raw[at + 1]) && is_octal(raw[at + 2]) && is_octal(raw[at + 3]) {
+            let value: u32 = (raw[at + 1] - '0').to_u32() * 64 + (raw[at + 2] - '0').to_u32() * 8 + (raw[at + 3] - '0').to_u32()
+            out.push(value.to_u8())
+            at += 4
+        } else {
+            out.push(raw[at])
+            at += 1
+        }
+    }
+    out
+}
+
+priv fn split_fields(line: [u8]) -> Vec<[u8]> from { line } {
+    let fields: Vec<[u8]> = []
+    let at: u64 = 0
+    while at < line.len() {
+        let end = line.find_byte(at, line.len(), ' ')
+        fields.push(line[at..end].clone())
+        at = end + 1
+    }
+    fields
+}
+
+priv fn parse_mount_line(line: [u8]) -> MountEntry fails { PlatformError } {
+    let fields = split_fields(line)
+    let dash: u64 = 6
+    while dash < fields.len() && !fields[dash].eq(b"-") { dash += 1 }
+    if dash + 3 >= fields.len() { fail .Malformed }
+    let id = try { std.num.parse_u64(std.text.from_utf8_slice(fields[0])?)? } catch { _ => fail .Malformed }
+    MountEntry {
+        id
+        dev: std.text.from_utf8_lossy(fields[2])
+        root: unescape_mount_path(fields[3])
+        point: unescape_mount_path(fields[4])
+        fs: std.text.from_utf8_lossy(fields[dash + 1])
+        source: unescape_mount_path(fields[dash + 2])
+        options: unescape_mount_path(fields[dash + 3])
+    }
+}
+
+priv fn parse_mount_table(text: [u8]) -> Vec<MountEntry> fails { PlatformError } {
+    let entries: Vec<MountEntry> = []
+    let at: u64 = 0
+    while at < text.len() {
+        let end = text.find_byte(at, text.len(), '\n')
+        entries.push(parse_mount_line(text[at..end])?)
+        at = end + 1
+    }
+    if entries.len() == 0 { fail .Malformed }
+    entries
+}
+
+priv fn read_mount_table() -> Vec<MountEntry> needs { std.os.Libc } fails { PlatformError } {
+    let text = std.bytes.Bytes.new()
+    try { std.os.read_file("/proc/self/mountinfo", mut text)? } catch {
+        std.os.Errno { code } => fail .Os { errno: code }
+    }
+    parse_mount_table(text)?
+}
+
+priv fn is_at_or_under(path: [u8], dir: [u8]) -> bool {
+    dir.eq(b"/") || (path.starts_with(dir) && (path.len() == dir.len() || path[dir.len()] == '/'))
+}
+
+priv fn refuse_mounts(path: [u8]) needs { std.os.Libc } fails { EntryError } {
+    let mounts = try { read_mount_table()? } catch {
+        PlatformError.Os { errno } => fail .Os { errno }
+        PlatformError.Unsupported | PlatformError.Malformed => fail .Unsupported
+    }
+    for mount in mounts {
+        if is_at_or_under(mount.point, path) { fail .HoldsMount }
+    }
+}

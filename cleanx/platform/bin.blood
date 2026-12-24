@@ -1,0 +1,119 @@
+namespace cleanx.platform
+
+priv linear struct Bin {
+    files: std.os.DirFd
+    info: std.os.DirFd
+    path: Vec<u8>
+    recorded_from: u64
+}
+
+priv fn close_bin(move bin: Bin) needs { std.os.Libc } {
+    let Bin { files, info, .. } = move bin
+    std.os.DirFd.close_quiet(move files)
+    std.os.DirFd.close_quiet(move info)
+}
+
+priv const PRIVATE_DIR: u32 = 0o700
+priv const STICKY: u16 = 0o1000
+priv const OTHERS_WRITE: u16 = 0o022
+
+priv fn make_dir(dir: std.os.DirFd, name: [u8]) needs { std.os.Libc } fails { std.os.Errno } {
+    try { dir.mkdir_at_bytes(name, PRIVATE_DIR)? } catch {
+        std.os.Errno { code } => if code != std.os.EEXIST { fail std.os.Errno { code } }
+    }
+}
+
+priv fn make_and_open(dir: std.os.DirFd, name: [u8]) -> std.os.DirFd needs { std.os.Libc } fails { std.os.Errno } {
+    make_dir(dir, name)?
+    open_handle(dir, name)?
+}
+
+priv fn bin_in(dir: std.os.DirFd, move path: Vec<u8>, recorded_from: u64) -> Bin needs { std.os.Libc } fails { std.os.Errno } {
+    let files = make_and_open(dir, b"files")?
+    let info = try { make_and_open(dir, b"info")? } catch {
+        std.os.Errno { code } => {
+            std.os.DirFd.close_quiet(move files)
+            fail std.os.Errno { code }
+        }
+    }
+    Bin { files, info, path, recorded_from }
+}
+
+priv fn open_nearest(path: [u8]) -> (std.os.DirFd, u64) needs { std.os.Libc } fails { std.os.Errno } {
+    let len = path.len()
+    loop {
+        let found: Option<std.os.DirFd> = try { .Some(std.os.DirFd.open_dir_bytes(path[..len])?) } catch {
+            std.os.Errno { code } => if code == std.os.ENOENT && len > 1 { .None } else { fail std.os.Errno { code } }
+        }
+        if move found is .Some(dir) { return (dir, len) }
+        while len > 1 && path[len - 1] != '/' { len -= 1 }
+        while len > 1 && path[len - 1] == '/' { len -= 1 }
+    }
+}
+
+priv fn open_home_bin(home: [u8], mount: u64) -> Option<Bin> needs { std.os.Libc } fails { std.os.Errno } {
+    if home.len() == 0 || home[0] != '/' { return .None }
+    let (dir, made) = open_nearest(home)?
+    defer std.os.DirFd.close_quiet(move dir)
+    if mount_id(dir)? != mount { return .None }
+    let .Some(missing) = split_path(join_bytes(b"/", home[made..])) else { fail std.os.Errno { code: std.os.EINVAL } }
+    for part in missing {
+        let next = make_and_open(dir, part)?
+        std.os.DirFd.close_quiet(std.mem.replace(mut dir, move next))
+    }
+    .Some(bin_in(dir, home.to_vec(), 0)?)
+}
+
+priv fn owned_by(st: std.sys.CStat, uid: u32) -> bool { is_dir(st) && std.sys.stat_uid(st) == uid }
+
+priv fn open_shared_bin(top: std.os.DirFd, top_path: [u8], uid: u32) -> Bin needs { std.os.Libc } fails { std.os.Errno } {
+    let shared = open_handle(top, b".Trash")?
+    defer std.os.DirFd.close_quiet(move shared)
+    if std.sys.stat_mode(stat_handle(shared)?) & STICKY == 0 { fail std.os.Errno { code: std.os.EPERM } }
+    let name = "$uid"
+    let own = make_and_open(shared, name)?
+    defer std.os.DirFd.close_quiet(move own)
+    if !owned_by(stat_handle(own)?, uid) { fail std.os.Errno { code: std.os.EPERM } }
+    bin_in(own, join_bytes(join_bytes(top_path, b".Trash"), name), recorded_start(top_path))?
+}
+
+priv fn open_private_bin(top: std.os.DirFd, top_path: [u8], uid: u32) -> Bin needs { std.os.Libc } fails { std.os.Errno } {
+    let name = ".Trash-$uid"
+    let own = make_and_open(top, name)?
+    defer std.os.DirFd.close_quiet(move own)
+    let st = stat_handle(own)?
+    if !owned_by(st, uid) || std.sys.stat_mode(st) & OTHERS_WRITE != 0 { fail std.os.Errno { code: std.os.EPERM } }
+    bin_in(own, join_bytes(top_path, name), recorded_start(top_path))?
+}
+
+priv fn recorded_start(top_path: [u8]) -> u64 { if top_path.eq(b"/") { 1 } else { top_path.len() + 1 } }
+
+priv fn open_top_bin(top_path: [u8], mount: u64, uid: u32) -> Bin needs { std.os.Libc } fails { std.os.Errno } {
+    let top = open_without_links(top_path)?
+    defer std.os.DirFd.close_quiet(move top)
+    if mount_id(top)? != mount { fail std.os.Errno { code: std.os.EXDEV } }
+    try { open_shared_bin(top, top_path, uid)? } catch {
+        std.os.Errno { .. } => open_private_bin(top, top_path, uid)?
+    }
+}
+
+priv fn bin_error(errno: i32) -> EntryError {
+    let unusable = errno == std.os.EACCES || errno == std.os.EPERM || errno == std.os.EROFS || errno == std.os.EXDEV || path_changed(errno)
+    if unusable { .Unsupported } else { .Os { errno } }
+}
+
+priv fn open_bin(home: Option<Vec<u8>>, parent: std.os.DirFd, path: [u8]) -> Bin needs { std.os.Libc } fails { EntryError } {
+    let .Some(uid) = std.os.current_euid() else { fail .Unsupported }
+    let mounts = try { read_mount_table()? } catch { _ => fail .Unsupported }
+    try {
+        let mount = mount_id(parent)?
+        if home is .Some(home_path) {
+            let found = open_home_bin(home_path, mount)?
+            if move found is .Some(bin) { return bin }
+        }
+        let .Some(at) = mounts.find_index({ m => m.id == mount && is_at_or_under(path, m.point) }) else { fail std.os.Errno { code: std.os.EXDEV } }
+        open_top_bin(mounts[at].point, mount, uid)?
+    } catch {
+        std.os.Errno { code } => fail bin_error(code)
+    }
+}

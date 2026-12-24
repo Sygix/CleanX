@@ -1,0 +1,31 @@
+namespace cleanx.platform
+
+priv fn darwin_record(move point: str, move source: str, flags: u32, blocks: u64) -> std.bytes.Bytes {
+    let record = std.bytes.Bytes.zeroed(STATFS_SIZE)
+    let bytes = record.slice_mut(0, STATFS_SIZE)
+    std.bytes.store_u32_le_slice(mut bytes, 0, 4096)
+    std.bytes.store_u64_le_slice(mut bytes, 8, blocks)
+    std.bytes.store_u64_le_slice(mut bytes, 16, blocks / 2)
+    std.bytes.store_u64_le_slice(mut bytes, 24, blocks / 4)
+    std.bytes.store_u32_le_slice(mut bytes, 64, flags)
+    for (at, text) in [(72u64, "apfs"), (88u64, point), (1112u64, source)] {
+        let from: [u8] = text
+        for i in 0..from.len() { bytes[at + i] = from[i] }
+    }
+    record
+}
+
+test "macOS volumes hide system mounts and group the volumes of one container" {
+    let mounts: Vec<DarwinMount> = [
+        darwin_mount(darwin_record("/", "/dev/disk3s1s1", FLAG_LOCAL | FLAG_ROOT | FLAG_DONT_BROWSE, 100))
+        darwin_mount(darwin_record("/dev", "devfs", FLAG_LOCAL | FLAG_DONT_BROWSE, 1))
+        darwin_mount(darwin_record("/Volumes/Data", "/dev/disk3s5", FLAG_LOCAL, 100))
+        darwin_mount(darwin_record("/Volumes/Key", "/dev/disk12s1", FLAG_LOCAL | FLAG_REMOVABLE, 8))
+        darwin_mount(darwin_record("/Volumes/nas", "//me@nas/share", 0, 8))
+    ]
+    let volumes = darwin_volumes(mounts)
+    assert [v.kind for v in volumes] == [VolumeKind.Local, .Local, .Removable, .Network]
+    assert volumes[0].group == volumes[1].group && volumes[0].group != volumes[2].group
+    assert volumes[0].space == Space { total: 409_600, used: 204_800, available: 102_400 }
+    assert volumes[1].mount_point.view_of().eq(b"/Volumes/Data") && volumes[1].fs == "apfs"
+}

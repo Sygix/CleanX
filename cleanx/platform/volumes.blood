@@ -1,0 +1,83 @@
+namespace cleanx.platform
+
+pub shareable service Volumes {
+    fn list() -> Vec<Volume> fails { PlatformError };
+    fn space(path: [u8]) -> Space fails { PlatformError };
+}
+
+pub layer Volumes.Live: Volumes needs { std.os.Libc, PlatformSys } {
+    fn list() -> Vec<Volume> fails { PlatformError } {
+        match std.os.target() {
+            .Linux => list_volumes()?
+            .MacOs => darwin_volumes(read_darwin_mounts()?)
+            .Windows => windows_volumes()
+            .Wasm => fail .Unsupported
+        }
+    }
+    fn space(path: [u8]) -> Space fails { PlatformError } {
+        try {
+            match std.os.target() {
+                .Linux => space_at(path)?
+                .MacOs => darwin_space_at(path)?
+                .Windows => windows_space_at(path)?
+                .Wasm => fail std.os.Errno { code: std.os.ENOSYS }
+            }
+        } catch {
+            std.os.Errno { code } => fail .Os { errno: code }
+        }
+    }
+}
+
+pub layer Volumes.Memory(move volumes: Vec<Volume>): Volumes {
+    fn list() -> Vec<Volume> fails { PlatformError } { volumes.clone() }
+    fn space(path: [u8]) -> Space fails { PlatformError } {
+        let found: Option<Volume> = .None
+        for volume in volumes {
+            let closer = if found is .Some(best) { volume.mount_point.len() > best.mount_point.len() } else { true }
+            if closer && is_at_or_under(path, volume.mount_point) { found = .Some(volume.clone()) }
+        }
+        let .Some(volume) = found else { fail .Os { errno: std.os.ENOENT } }
+        volume.space
+    }
+}
+
+priv fn is_folder(path: [u8]) -> bool needs { std.os.Libc } {
+    try {
+        let root = std.os.DirFd.open_dir_bytes(b"/")?
+        defer std.os.DirFd.close_quiet(move root)
+        is_dir(root.fstatat_bytes(path, 0)?)
+    } catch { std.os.Errno { .. } => false }
+}
+
+priv fn list_volumes() -> Vec<Volume> needs { std.os.Libc, PlatformSys } fails { PlatformError } {
+    let volumes: Vec<Volume> = []
+    for mount in distinct_mounts(read_mount_table()?) {
+        if !is_folder(mount.point) { continue }
+        let space = try { space_at(mount.point)? } catch { std.os.Errno { .. } => continue }
+        if space.total == 0 { continue }
+        let kind = kind_of(mount)
+        volumes.push(Volume {
+            mount_point: mount.point.clone()
+            device: std.text.from_utf8_lossy(mount.source)
+            fs: mount.fs.clone()
+            kind: if kind is .Local && on_removable_disk(mount.source) { .Removable } else { kind }
+            group: group_of(mount)
+            space
+        })
+    }
+    volumes
+}
+
+priv fn space_at(path: [u8]) -> Space needs { PlatformSys } fails { std.os.Errno } {
+    let out = StatVfs { block_size: 0, fragment_size: 0, blocks: 0, free: 0, available: 0, rest: [0; 9] }
+    if std.os.target() is .Linux {
+        provide { std.mem.Arena } { let _ = PlatformSys.statvfs(c_path(path)?, mut out)? }
+    } else {
+        fail std.os.Errno { code: std.os.ENOSYS }
+    }
+    space_of_blocks(out.fragment_size, out.blocks, out.free, out.available)
+}
+
+priv fn space_of_blocks(size: u64, blocks: u64, free: u64, available: u64) -> Space {
+    Space { total: blocks * size, used: blocks.saturating_sub(free) * size, available: available * size }
+}

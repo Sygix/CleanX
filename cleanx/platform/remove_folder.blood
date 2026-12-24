@@ -1,0 +1,156 @@
+namespace cleanx.platform
+
+@derive(Copy)
+priv struct Name { from: u64, to: u64, dir: bool }
+
+priv struct Folder {
+    id: Expected
+    path: Vec<u8>
+    names: std.bytes.Bytes
+    entries: Vec<Name>
+    next: u64 = 0
+    kept: bool = false
+}
+
+priv const LISTING_CHUNK: u64 = 32_768
+priv const DT_UNKNOWN: u8 = 0
+priv const DT_DIR: u8 = 4
+priv const ESTALE: i32 = 116
+
+priv fn freed_bytes(st: std.sys.CStat) -> u64 {
+    if is_dir(st) || std.sys.stat_nlink(st) == 1 { std.sys.stat_blocks(st).to_u64() * 512 } else { 0 }
+}
+
+priv fn count_removed(mut report: RemoveReport, st: std.sys.CStat) {
+    report.removed += 1
+    report.bytes += freed_bytes(st)
+}
+
+priv fn remove_entry(dir: std.os.DirFd, name: [u8], mut report: RemoveReport) -> i32 needs { std.os.Libc } {
+    try {
+        let st = stat_entry(dir, name)?
+        dir.unlink_at_bytes(name, if is_dir(st) { std.os.AT_REMOVEDIR } else { 0 })?
+        count_removed(mut report, st)
+        0
+    } catch {
+        std.os.Errno { code } => code
+    }
+}
+
+priv fn list_names(dir: std.os.DirFd, mut folder: Folder) needs { std.os.Libc } fails { std.os.Errno } {
+    let cursor = std.os.DirCursor.new()
+    let chunk = std.bytes.Bytes.new()
+    while cursor.next(dir, mut chunk, LISTING_CHUNK)? is .Some(entry) {
+        let name = chunk.view_range(entry.name_off, entry.name_off + entry.name_len)
+        let from = folder.names.len()
+        folder.names.push_bytes(name)
+        let known_dir = entry.dtype == DT_DIR || (entry.dtype == DT_UNKNOWN && is_folder_at(dir, name))
+        folder.entries.push(Name { from, to: folder.names.len(), dir: known_dir })
+    }
+}
+
+priv fn can_climb_back(dir: std.os.DirFd, parent: Expected) -> bool needs { std.os.Libc } {
+    try {
+        let up = open_handle(dir, b"..")?
+        defer std.os.DirFd.close_quiet(move up)
+        identity_of(stat_handle(up)?) == parent
+    } catch {
+        std.os.Errno { .. } => false
+    }
+}
+
+priv fn enter(parent: std.os.DirFd, name: [u8], mount: u64, move path: Vec<u8>) -> (std.os.DirFd, Folder)
+    needs { std.os.Libc }
+    fails { std.os.Errno }
+{
+    let above = identity_of(stat_handle(parent)?)
+    let dir = parent.open_dir_at_nofollow_bytes(name)?
+    errdefer std.os.DirFd.close_quiet(move dir)
+    if mount_id(dir)? != mount { fail std.os.Errno { code: std.os.EBUSY } }
+    if !can_climb_back(dir, above) { fail std.os.Errno { code: std.os.EACCES } }
+    let folder = Folder { id: identity_of(stat_handle(dir)?), path, names: std.bytes.Bytes.new(), entries: [] }
+    list_names(dir, mut folder)?
+    (dir, folder)
+}
+
+priv fn climb(move dir: std.os.DirFd, parent: Expected) -> std.os.DirFd needs { std.os.Libc } fails { std.os.Errno } {
+    defer std.os.DirFd.close_quiet(move dir)
+    let up = open_handle(dir, b"..")?
+    errdefer std.os.DirFd.close_quiet(move up)
+    if identity_of(stat_handle(up)?) != parent { fail std.os.Errno { code: ESTALE } }
+    up
+}
+
+priv fn next_name(mut folder: Folder) -> Option<Name> {
+    let name = folder.entries.get_cloned(folder.next)?
+    folder.next += 1
+    .Some(name)
+}
+
+priv fn remove_or_report(dir: std.os.DirFd, name: [u8], path: [u8], known: Option<i32>, mut report: RemoveReport) -> bool
+    needs { std.os.Libc }
+{
+    let errno = remove_entry(dir, name, mut report)
+    if errno == 0 || errno == std.os.ENOENT { return true }
+    report.record_failure(path.to_vec(), known ?? errno)
+    false
+}
+
+priv fn is_folder_at(dir: std.os.DirFd, name: [u8]) -> bool needs { std.os.Libc } {
+    try { is_dir(stat_entry(dir, name)?) } catch { std.os.Errno { .. } => false }
+}
+
+priv fn remove_folder(parent: std.os.DirFd, name: [u8], shown: [u8], mut report: RemoveReport) -> bool
+    needs { std.os.Libc }
+{
+    let emptied = try {
+        let mount = mount_id(parent)?
+        let (dir, folder) = enter(parent, name, mount, shown.to_vec())?
+        empty_folder(move dir, move folder, mount, mut report)
+    } catch {
+        std.os.Errno { code } => return remove_or_report(parent, name, shown, .Some(code), mut report)
+    }
+    emptied && remove_or_report(parent, name, shown, .None, mut report)
+}
+
+priv fn empty_folder(move root: std.os.DirFd, move top: Folder, mount: u64, mut report: RemoveReport) -> bool
+    needs { std.os.Libc }
+{
+    let dir = move root
+    let folder = move top
+    let above: Vec<Folder> = []
+    loop {
+        if next_name(mut folder) is .Some(at) {
+            let name = folder.names.view_range(at.from, at.to).to_vec()
+            let path = join_bytes(folder.path, name)
+            if at.dir {
+                try {
+                    let (inner_dir, inner) = enter(dir, name, mount, path.clone())?
+                    std.os.DirFd.close_quiet(std.mem.replace(mut dir, move inner_dir))
+                    above.push(std.mem.replace(mut folder, move inner))
+                } catch {
+                    std.os.Errno { code } => {
+                        if !remove_or_report(dir, name, path, .Some(code), mut report) { folder.kept = true }
+                    }
+                }
+            } else if !remove_or_report(dir, name, path, .None, mut report) {
+                folder.kept = true
+            }
+            continue
+        }
+        let .Some(outer) = (try above.pop()).ok() else {
+            std.os.DirFd.close_quiet(move dir)
+            return !folder.kept
+        }
+        dir = try { climb(move dir, outer.id)? } catch {
+            std.os.Errno { code } => {
+                report.record_failure(move folder.path, code)
+                return false
+            }
+        }
+        let emptied = std.mem.replace(mut folder, move outer)
+        if emptied.kept || !remove_or_report(dir, last_name(emptied.path), emptied.path, .None, mut report) {
+            folder.kept = true
+        }
+    }
+}

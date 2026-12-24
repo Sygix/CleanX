@@ -1,0 +1,108 @@
+namespace cleanx.platform
+
+priv struct Place { path: Vec<u8>, leaf_at: u64 }
+
+priv fn split_path(path: [u8]) -> Option<Vec<Vec<u8>>> {
+    if path.len() == 0 || path[0] != '/' || path.find_byte(0, path.len(), 0) < path.len() { return .None }
+    let parts: Vec<Vec<u8>> = []
+    let at: u64 = 1
+    while at <= path.len() {
+        let end = path.find_byte(at, path.len(), '/')
+        let part = path[at..end]
+        if part.eq(b".") || part.eq(b"..") { return .None }
+        if part.len() > 0 { parts.push(part.to_vec()) }
+        at = end + 1
+    }
+    .Some(parts)
+}
+
+priv fn place_of(path: [u8]) -> Place fails { EntryError } {
+    let .Some(parts) = split_path(path) else { fail .Os { errno: std.os.EINVAL } }
+    if parts.len() == 0 { fail .Os { errno: std.os.EINVAL } }
+    let clean: Vec<u8> = Vec.with_capacity(path.len())
+    let leaf_at: u64 = 0
+    for part in parts {
+        clean.push('/')
+        leaf_at = clean.len()
+        clean.push_bytes(part)
+    }
+    Place { path: clean, leaf_at }
+}
+
+priv fn parent_of(place: view Place) -> [u8] from { place } { place.path.view_of()[..place.leaf_at] }
+
+priv fn leaf_of(place: view Place) -> [u8] from { place } { place.path.view_of()[place.leaf_at..] }
+
+priv fn join_bytes(dir: [u8], name: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(dir.len() + name.len() + 1)
+    out.push_bytes(dir)
+    if dir.len() == 0 || dir[dir.len() - 1] != '/' { out.push('/') }
+    out.push_bytes(name)
+    out
+}
+
+priv fn last_name(path: [u8]) -> [u8] from { path } {
+    let at = path.len()
+    while at > 0 && path[at - 1] != '/' { at -= 1 }
+    path[at..]
+}
+
+priv fn open_without_links(path: [u8]) -> std.os.DirFd needs { std.os.Libc } fails { std.os.Errno } {
+    let .Some(parts) = split_path(path) else { fail std.os.Errno { code: std.os.EINVAL } }
+    let cur = std.os.DirFd.open_dir_bytes(b"/")?
+    for part in parts {
+        let next = try { open_handle(cur, part)? } catch {
+            std.os.Errno { code } => {
+                std.os.DirFd.close_quiet(move cur)
+                fail std.os.Errno { code }
+            }
+        }
+        std.os.DirFd.close_quiet(move cur)
+        cur = next
+    }
+    cur
+}
+
+priv fn path_changed(errno: i32) -> bool {
+    errno == std.os.ENOENT || errno == std.os.ENOTDIR || errno == std.os.ELOOP
+}
+
+priv fn open_parent(place: Place) -> std.os.DirFd needs { std.os.Libc } fails { EntryError } {
+    try { open_without_links(parent_of(place))? } catch {
+        std.os.Errno { code } => if path_changed(code) { fail .Changed } else { fail .Os { errno: code } }
+    }
+}
+
+priv fn entry_is(dir: std.os.DirFd, name: [u8], expect: Expected) -> bool needs { std.os.Libc } fails { std.os.Errno } {
+    try { identity_of(stat_entry(dir, name)?) == expect } catch {
+        std.os.Errno { code } => if path_changed(code) { false } else { fail std.os.Errno { code } }
+    }
+}
+
+priv fn refuse_changed(dir: std.os.DirFd, name: [u8], expect: Expected) needs { std.os.Libc } fails { EntryError } {
+    let same = try { entry_is(dir, name, expect)? } catch {
+        std.os.Errno { code } => fail .Os { errno: code }
+    }
+    if !same { fail .Changed }
+}
+
+priv fn move_error(errno: i32) -> EntryError {
+    if errno == std.os.EXDEV || errno == std.os.EINVAL || errno == std.os.ENOSYS || errno == std.os.ENOTSUP {
+        .Unsupported
+    } else if errno == std.os.EBUSY {
+        .HoldsMount
+    } else if path_changed(errno) {
+        .Changed
+    } else {
+        .Os { errno }
+    }
+}
+
+priv fn put_back(from_dir: std.os.DirFd, from: [u8], to_dir: std.os.DirFd, to: [u8], at: [u8])
+    needs { PlatformSys }
+    fails { EntryError }
+{
+    try { rename_noreplace(from_dir, from, to_dir, to)? } catch {
+        std.os.Errno { .. } => fail .Displaced { at: at.to_vec() }
+    }
+}

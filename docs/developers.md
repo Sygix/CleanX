@@ -41,13 +41,16 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 
 ## `cleanx.platform`
 
-- `shareable service Volumes`: `list() -> Vec<Volume> fails { PlatformError }` and `space(path: [u8]) -> Space fails { PlatformError }`.
-- `Volume { mount_point: Vec<u8>, device: str, fs: str, kind: VolumeKind, group: str, space: Space }`. `kind` is `Local`, `Removable`, `Network` or `Virtual`; virtual file systems are left out of `list()`. Volumes with the same `group` share their free space (Btrfs subvolumes).
+- `shareable service Volumes`: `list() -> Vec<Volume>` and `space(path: [u8]) -> Space`, both failing `PlatformError`.
+- `Volume { mount_point: Vec<u8>, device: str, fs: str, kind: VolumeKind, group: str, space: Space }`. `kind` is `Local`, `Removable`, `Network` or `Virtual`; virtual file systems, bind mounts and mounts whose space cannot be read are left out of `list()`. Volumes with the same `group` share their free space (Btrfs subvolumes).
 - `Space { total, used, available }`: `available` is what the user can really use.
-- `shareable service Mounts`: `all() -> Vec<Vec<u8>>` lists every mount point, virtual ones included, and is read again at each call.
-- `shareable service Trash`: `put(path: [u8], expect: Expected) -> Trashed fails { TrashError }`. `Expected { dev, ino, dir: bool }` describes the entry the user chose. The entry is moved without ever replacing another file, then compared with `expect`; on a mismatch it is moved back and the call fails `Changed`. There is no fallback to permanent deletion.
-- `shareable service Remover`: `remove(path: [u8], expect: Expected, mut report: RemoveReport) fails { RemoveError }` deletes permanently, through directory handles, never following a link or entering a mount. `RemoveReport` counts removed entries and bytes and lists what could not be removed.
-- Every service has a `.Live` layer and a `.Memory` layer for tests.
+- `shareable service Mounts`: `all() -> Vec<Vec<u8>> fails { PlatformError }` lists every mount point, virtual ones included, and is read again at each call. A table that cannot be read is a failure, never an empty list.
+- `shareable service Trash`: `put(path: [u8], expect: Expected) -> Trashed fails { EntryError }`. `Expected { dev, ino, dir: bool }` describes the entry the user chose. The entry is moved without ever replacing another file, then compared with `expect`; on a mismatch it is moved back and the call fails `Changed`. There is no fallback to permanent deletion.
+- `shareable service Remover`: `remove(path: [u8], expect: Expected, mut report: RemoveReport) fails { EntryError }` deletes permanently, through directory handles, never following a link or entering a mount. The entry is first renamed `.cleanx-removing-<pid>-<n>` beside itself, then compared with `expect`. `RemoveReport` counts removed entries, freed bytes (a hard-linked file counts with its last link) and failures, and lists the first 1000 failures. A folder that is only partly removed is not an error: read `report.failed`; what is left is back at its original path.
+- `EntryError`: `Changed` (missing, replaced, or reached through a link), `HoldsMount`, `Unsupported` (no usable trash on that disk, another file system, or a file system that cannot rename without replacing), `Displaced { at }` (the entry could not go back because its name was taken; it is safe at `at`), `Os { errno }`.
+- Paths given to `put` and `remove` are absolute and have no link in their parent folders, so a scan root must be resolved before it is scanned.
+- Every service has a `.Live` layer and a `.Memory` layer for tests. The live layers need `std.os.Libc` and `PlatformSys`; `Trash.Live(home)` also needs `std.sys.Clock` and takes the folder returned by `home_trash()`. Tests always pass a folder inside their `TempDir`. `Trash.Memory` and `Remover.Memory` take a list of `FakeEntry` and log what they took in `Trash.Log` and `Remover.Log`.
+- Outside Linux: `Volumes` works on macOS and Windows and `Mounts` on macOS, neither run on a real machine yet. `Mounts` on Windows, `Trash` and `Remover` fail `Unsupported`.
 
 ## `cleanx.scan`
 

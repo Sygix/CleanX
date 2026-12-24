@@ -1,0 +1,77 @@
+namespace cleanx.platform
+
+@repr(C)
+pub struct StatVfs {
+    block_size: u64
+    fragment_size: u64
+    blocks: u64
+    free: u64
+    available: u64
+    rest: [u64; 9]
+}
+
+pub shareable extern service PlatformSys {
+    @target(os: "linux")
+    fn renameat2(from_dir: i32, from: std.ffi.CStr, to_dir: i32, to: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "renameat2";
+    @target(os: "linux")
+    fn statvfs(path: std.ffi.CStr, mut out: StatVfs) -> i32 fails { std.os.Errno } = "statvfs";
+    @target(os: "macos")
+    fn getfsstat(mut table: [u8], flags: i32) -> i32 fails { std.os.Errno } = "getfsstat";
+    @target(os: "macos")
+    fn statfs(path: std.ffi.CStr, @ptr mut out: [u8]) -> i32 fails { std.os.Errno } = "statfs";
+    @target(os: "windows")
+    fn logical_drives() -> u32 = "GetLogicalDrives";
+    @target(os: "windows")
+    fn drive_type(@ptr root: [u16]) -> u32 = "GetDriveTypeW";
+    @target(os: "windows")
+    fn disk_free_space(@ptr dir: [u16], mut available: u64, mut total: u64, mut free: u64) -> i32 = "GetDiskFreeSpaceExW";
+    @target(os: "windows")
+    fn volume_information(@ptr root: [u16], @ptr mut label: [u16], label_len: u32, mut serial: u32, mut name_max: u32, mut flags: u32, @ptr mut fs: [u16], fs_len: u32) -> i32 = "GetVolumeInformationW";
+}
+
+priv const O_PATH: i32 = 0x20_0000
+priv const RENAME_NOREPLACE: u32 = 1
+priv const STATX_MNT_ID: u32 = 0x1000
+
+priv fn rename_noreplace(from_dir: std.os.DirFd, from: [u8], to_dir: std.os.DirFd, to: [u8]) needs { PlatformSys } fails { std.os.Errno } {
+    if std.os.target() is .Linux {
+        provide { std.mem.Arena } {
+            let (old, new) = (c_path(from)?, c_path(to)?)
+            let _ = PlatformSys.renameat2(from_dir.raw_fd(), old, to_dir.raw_fd(), new, RENAME_NOREPLACE)?
+        }
+    } else {
+        fail std.os.Errno { code: std.os.ENOSYS }
+    }
+}
+
+priv fn c_path(path: [u8]) -> std.ffi.CStr needs { std.mem.Arena } fails { std.os.Errno } {
+    try { std.ffi.CStr.from_bytes(path)? } catch {
+        std.Malformed { .. } => fail std.os.Errno { code: std.os.EINVAL }
+    }
+}
+
+priv fn open_handle(dir: std.os.DirFd, name: [u8]) -> std.os.DirFd needs { std.os.Libc } fails { std.os.Errno } {
+    let fd = dir.open_at_bytes(name, O_PATH | std.os.o_directory() | std.os.o_nofollow(), 0)?
+    std.os.DirFd.from_raw(std.os.into_raw(move fd))
+}
+
+priv fn mount_id(dir: std.os.DirFd) -> u64 needs { std.os.Libc } fails { std.os.Errno } {
+    let stx = std.os.zero_statx()
+    dir.statx_self(STATX_MNT_ID, mut stx)?
+    if stx.mask & STATX_MNT_ID == 0 { fail std.os.Errno { code: std.os.ENOSYS } }
+    stx.spare[0]
+}
+
+priv fn is_dir(st: std.sys.CStat) -> bool { std.sys.stat_meta(st).kind is std.sys.FileKind.Dir }
+
+priv fn identity_of(st: std.sys.CStat) -> Expected {
+    Expected { dev: std.sys.stat_dev(st), ino: std.sys.stat_ino(st), dir: is_dir(st) }
+}
+
+priv fn stat_entry(dir: std.os.DirFd, name: [u8]) -> std.sys.CStat needs { std.os.Libc } fails { std.os.Errno } {
+    dir.fstatat_bytes(name, std.os.AT_SYMLINK_NOFOLLOW)?
+}
+
+priv fn stat_handle(dir: std.os.DirFd) -> std.sys.CStat needs { std.os.Libc } fails { std.os.Errno } {
+    dir.borrow().fstat()?
+}

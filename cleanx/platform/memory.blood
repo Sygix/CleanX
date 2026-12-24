@@ -1,0 +1,63 @@
+namespace cleanx.platform
+
+pub enum FakeOutcome {
+    Done { bytes: u64 }
+    Partial { bytes: u64, failures: Vec<RemoveFailure> }
+    Refused { error: EntryError }
+}
+
+pub struct FakeEntry {
+    pub path: Vec<u8>
+    pub now: Expected
+    pub outcome: FakeOutcome
+}
+
+pub shareable service Trash.Log {
+    fn trashed() -> Vec<Vec<u8>>;
+}
+
+pub shareable service Remover.Log {
+    fn removed() -> Vec<Vec<u8>>;
+}
+
+priv fn take_fake(entries: Vec<FakeEntry>, taken: Shared<Mutex<Vec<Vec<u8>>>>, path: [u8], expect: Expected) -> u64
+    fails { EntryError }
+{
+    let .Some(at) = entries.find_index({ e => e.path.view_of().eq(path) }) else { fail .Changed }
+    let entry = entries[at]
+    if entry.now != expect { fail .Changed }
+    if entry.outcome is .Refused(error) { fail error.clone() }
+    let first = Shared.with_mutex(taken) { mut done =>
+        let is_new = !done.any({ p => p.view_of().eq(path) })
+        if is_new && !(entry.outcome is .Partial { .. }) { done.push(path.to_vec()) }
+        is_new
+    }
+    if !first { fail .Changed }
+    at
+}
+
+pub layer Trash.Memory(move entries: Vec<FakeEntry>): Trash, Trash.Log {
+    let taken: Shared<Mutex<Vec<Vec<u8>>>> = Shared.new_mutex<Vec<Vec<u8>>>([])
+    fn put(path: [u8], expect: Expected) -> Trashed fails { EntryError } {
+        let _ = take_fake(entries, taken, path, expect)?
+        Trashed { path: join_bytes(b"/trash/files", last_name(path)) }
+    }
+    fn trashed() -> Vec<Vec<u8>> { Shared.with_mutex(taken) { mut done => done.clone() } }
+}
+
+pub layer Remover.Memory(move entries: Vec<FakeEntry>): Remover, Remover.Log {
+    let taken: Shared<Mutex<Vec<Vec<u8>>>> = Shared.new_mutex<Vec<Vec<u8>>>([])
+    fn remove(path: [u8], expect: Expected, mut report: RemoveReport) fails { EntryError } {
+        let entry = entries[take_fake(entries, taken, path, expect)?]
+        report.removed += 1
+        match entry.outcome {
+            .Done(bytes) => report.bytes += bytes
+            .Partial { bytes, failures } => {
+                report.bytes += bytes
+                for failure in failures { report.record_failure(failure.path.clone(), failure.errno) }
+            }
+            .Refused(_) => ()
+        }
+    }
+    fn removed() -> Vec<Vec<u8>> { Shared.with_mutex(taken) { mut done => done.clone() } }
+}

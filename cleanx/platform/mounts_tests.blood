@@ -1,0 +1,76 @@
+namespace cleanx.platform
+
+priv const TABLE: str = r#"47 1 0:38 /@ / rw,relatime shared:1 - btrfs /dev/mapper/root rw,subvolid=259,subvol=/@
+42 47 0:9 / /dev rw,nosuid shared:2 - devtmpfs devtmpfs rw
+70 47 0:38 /@var /var rw shared:3 master:2 - btrfs /dev/mapper/root rw,subvolid=257,subvol=/@var
+71 70 0:38 /@var/lib/pods /var/lib/pods rw - btrfs /dev/mapper/root rw,subvolid=257,subvol=/@var
+74 47 8:2 / /boot rw,relatime - ext4 /dev/sda2 rw
+75 47 8:2 /grub /srv/grub rw,relatime - ext4 /dev/sda2 rw
+76 47 8:17 / /run/media/me/USB\040KEY\134n rw - vfat /dev/sdb1 rw
+77 47 0:60 / /mnt/nas rw - nfs4 nas:/export rw
+78 47 7:1 / /snap/core/1 ro - squashfs /dev/loop1 ro
+79 47 0:99 / /mnt/late rw - autofs systemd-1 rw
+80 79 8:33 / /mnt/late rw - xfs /dev/sdc1 rw
+"#
+
+test "mount points are read with their escapes and every line counts" {
+    let mounts = parse_mount_table(TABLE)?
+    assert mounts.len() == 11
+    assert mounts[6].point.view_of().eq(b"/run/media/me/USB KEY\\n")
+    assert mounts[2].id == 70 && mounts[2].fs == "btrfs" && mounts[2].source.view_of().eq(b"/dev/mapper/root")
+}
+
+test "a mount table that cannot be understood is an error and not an empty list" {
+    for bad in ["", "47 1 0:38 / / rw", "x 1 0:38 / / rw - ext4 /dev/sda rw\n", "\n"] {
+        assert (try parse_mount_table(bad)).err() == .Some(.Malformed)
+    }
+}
+
+test "volumes leave out virtual file systems and second views of the same folders" {
+    let shown = [std.text.from_utf8_lossy(m.point) for m in distinct_mounts(parse_mount_table(TABLE)?)]
+    assert shown == ["/", "/var", "/boot", "/run/media/me/USB KEY\\n", "/mnt/nas", "/mnt/late"]
+}
+
+test "subvolumes of one disk share a group and other disks do not" {
+    let mounts = distinct_mounts(parse_mount_table(TABLE)?)
+    assert group_of(mounts[0]) == group_of(mounts[1])
+    assert group_of(mounts[0]) != group_of(mounts[2])
+    assert kind_of(mounts[4]) is .Network
+}
+
+test "a path holds a mount only at or under itself" {
+    assert is_at_or_under(b"/a/b", b"/a")
+    assert is_at_or_under(b"/a", b"/a")
+    assert is_at_or_under(b"/a", b"/")
+    assert !is_at_or_under(b"/ab", b"/a")
+    assert !is_at_or_under(b"/a", b"/a/b")
+}
+
+test "paths that are relative, climb or name no entry are refused" {
+    for bad in ["", "doc", "/", "//", "/a/..", "/a/../b", "/./a", "/a\0b"] {
+        assert (try place_of(bad)).err() == .Some(.Os(std.os.EINVAL))
+    }
+    let place = place_of("//a///b/")?
+    assert place.path.view_of().eq(b"/a/b")
+    assert leaf_of(place).eq(b"b")
+}
+
+test "a mount point and a folder that contains one are refused" {
+    provide { TestDisk } {
+        assert (try refuse_mounts(b"/proc")).err() == .Some(.HoldsMount)
+        assert (try refuse_mounts(b"/")).err() == .Some(.HoldsMount)
+        refuse_mounts(b"/proc/self")?
+    }
+}
+
+test "every volume is a mount point with coherent space" {
+    provide { TestDisk, Volumes.Live, Mounts.Live } {
+        let points = Mounts.all()?
+        assert points.any({ p => p.view_of().eq(b"/proc") })
+        for volume in Volumes.list()? {
+            assert points.contains(volume.mount_point)
+            assert !(volume.kind is .Virtual)
+            assert volume.space.used <= volume.space.total && volume.space.available <= volume.space.total
+        }
+    }
+}

@@ -1,0 +1,40 @@
+namespace cleanx.platform
+
+priv fn fake(path: [u8], move outcome: FakeOutcome) -> FakeEntry {
+    FakeEntry { path: path.to_vec(), now: Expected { dev: 1, ino: 2, dir: false }, outcome }
+}
+
+test "the fake trash takes an entry once and logs it" {
+    let now = Expected { dev: 1, ino: 2, dir: false }
+    provide { Trash.Memory([fake(b"/a", .Done(0)), fake(b"/b", .Refused(.Unsupported))]) } {
+        assert (try Trash.put(b"/a", Expected { ino: 3, ..now })).err() == .Some(.Changed)
+        assert Trash.put(b"/a", now)?.path.view_of().eq(b"/trash/files/a")
+        assert (try Trash.put(b"/a", now)).err() == .Some(.Changed)
+        assert (try Trash.put(b"/b", now)).err() == .Some(.Unsupported)
+        assert Trash.Log.trashed() == [b"/a".to_vec()]
+    }
+}
+
+test "the fake remover reports what it kept" {
+    let now = Expected { dev: 1, ino: 2, dir: false }
+    let failures: Vec<RemoveFailure> = [RemoveFailure { path: b"/b/c".to_vec(), errno: 13 }]
+    let report = RemoveReport.new()
+    provide { Remover.Memory([fake(b"/a", .Done(10)), fake(b"/b", .Partial { bytes: 5, failures: failures.clone() })]) } {
+        Remover.remove(b"/a", now, mut report)?
+        Remover.remove(b"/b", now, mut report)?
+        assert Remover.Log.removed() == [b"/a".to_vec()]
+    }
+    assert report == RemoveReport { removed: 2, bytes: 15, failed: 1, failures }
+}
+
+test "the fake volumes answer for the closest mount point" {
+    let volume = Volume {
+        mount_point: b"/".to_vec(), device: "d", fs: "ext4", kind: .Local, group: "g"
+        space: Space { total: 3, used: 1, available: 2 }
+    }
+    let inner = Volume { mount_point: b"/home".to_vec(), space: Space { total: 9, used: 4, available: 5 }, ..volume.clone() }
+    provide { Volumes.Memory([volume, inner]) } {
+        assert Volumes.space(b"/home/me")?.total == 9
+        assert Volumes.space(b"/homework")?.total == 3
+    }
+}
