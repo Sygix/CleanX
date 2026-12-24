@@ -15,8 +15,8 @@ test "a whole session: scan, search, mark, clean, then the tree and the history 
         assert row_names(rig.state) == ["films", "notes.txt"]
         send(mut rig, .Search { text: "LONG" })
         send(mut rig, .SearchDue { revision: 1 })
-        assert row_names(rig.state) == ["films", "long.mkv"]
-        send(mut rig, .Row { at: 2, event: .Check })
+        assert row_names(rig.state) == ["long.mkv"]
+        send(mut rig, .Row { at: 0, event: .Check })
         send(mut rig, .Go { screen: .Cleanup })
         settle(mut rig)
         let .Ready(review) = rig.state.cleanup else { assert false; return }
@@ -32,21 +32,42 @@ test "a whole session: scan, search, mark, clean, then the tree and the history 
     }
 }
 
-test "selecting anywhere shows the entry in the tree, the details and the viewed folder" {
+test "opening a folder starts afresh there, and going up selects the folder that was left" {
     provide { Quiet, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
         let rig = Rig { state: State.new(.Some(b"/home/me")) }
         scan_of(mut rig, b"/data")
         settle(mut rig)
-        let deep = node_at(rig.state, "/data/films/court.mkv")
-        send(mut rig, .Search { text: "notes" })
+        send(mut rig, .Search { text: "films" })
         send(mut rig, .SearchDue { revision: 1 })
-        send(mut rig, .Select { id: deep })
+        send(mut rig, .SortBy { key: .Name })
+        send(mut rig, .Row { at: 0, event: .Select })
         let .Some(a) = rig.state.analysis else { assert false; return }
-        assert a.selected == deep && a.rows[a.cursor ?? 0].id == deep && a.viewed == cleanx.core.ROOT
-        send(mut rig, .ViewFolder { id: deep })
-        send(mut rig, .Select { id: node_at(rig.state, "/data/notes.txt") })
+        assert a.text == "" && row_names(rig.state) == ["court.mkv", "long.mkv"] && a.charts.tile_ids.len() == 2
+        send(mut rig, .OpenFolder { id: cleanx.core.ROOT })
         let .Some(b) = rig.state.analysis else { assert false; return }
-        assert b.viewed == cleanx.core.ROOT && b.charts.tile_ids.len() == 2
+        assert b.selected == .Some(node_at(rig.state, "/data/films")) && b.cursor == .Some(0)
+    }
+}
+
+test "what CleanX refuses to erase cannot be ticked, and neither can the folder that was scanned" {
+    let disk = cleanx.scan.MemoryTree.new(entry_of("", true, 0, 1))
+    let me = disk.add(0, entry_of("me", true, 0, 2))
+    let _ = disk.add(me, entry_of("cleanx", true, 0, 3))
+    let _ = disk.add(me, entry_of("song.mp3", false, 10, 4))
+    provide {
+        Quiet, cleanx.scan.Source.Memory(disk), cleanx.platform.Volumes.Memory([]), cleanx.platform.Mounts.Memory([b"/"])
+        cleanx.platform.Places.Memory([]), cleanx.platform.Trash.Memory([]), cleanx.platform.Remover.Memory([])
+        Journal.Memory(cleanx.history.Settings {}, .None)
+    } {
+        let rig = Rig { state: State.new(.Some(b"/home/me")) }
+        scan_of(mut rig, b"/home")
+        settle(mut rig)
+        for path in ["/home", "/home/me", "/home/me/cleanx"] { send(mut rig, .Mark { id: node_at(rig.state, path) }) }
+        assert marked_ids(rig.state).is_empty()
+        let .Some(a) = rig.state.analysis else { assert false; return }
+        assert a.barrier(node_at(rig.state, "/home/me/cleanx")) == .Protected
+        send(mut rig, .Mark { id: node_at(rig.state, "/home/me/song.mp3") })
+        assert marked_ids(rig.state) == [node_at(rig.state, "/home/me/song.mp3")]
     }
 }
 
@@ -60,7 +81,7 @@ test "only the last search of a burst is applied" {
         send(mut rig, .SearchDue { revision: 1 })
         assert row_names(rig.state) == ["films", "notes.txt"]
         send(mut rig, .SearchDue { revision: 2 })
-        assert row_names(rig.state) == ["films", "court.mkv"]
+        assert row_names(rig.state) == ["court.mkv"]
     }
 }
 
@@ -202,8 +223,7 @@ test "an unticked item stays in sight, leaves the plan, and comes back when tick
         assert listed(rig.state) == ["notes.txt"] && rig.state.spared.len() == 1 && !rig.state.spared[0].ticked
         send(mut rig, .Mark { id: films })
         let guard = rig.orders.pop() catch { std.NotFound {} => .ReadVolumes }
-        let .Some(read) = carry_out(own_folders(), move guard, Dials.new()) else { assert false; return }
-        tell(mut rig, move read)
+        if move answer_to(move guard) is .Some(read) { tell(mut rig, move read) }
         assert rig.state.lent is .Some(_)
         send(mut rig, .Mark { id: notes })
         assert !rig.state.can_clean()
@@ -220,7 +240,7 @@ test "an unticked item stays in sight, leaves the plan, and comes back when tick
     }
 }
 
-test "a search still opens every folder after a large folder was erased" {
+test "a search still reaches every folder after a large folder was erased" {
     let disk = cleanx.scan.MemoryTree.new(entry_of("", true, 0, 1))
     let kept = disk.add(0, entry_of("kept", true, 0, 2))
     let below = disk.add(kept, entry_of("below", true, 0, 3))
@@ -232,7 +252,7 @@ test "a search still opens every folder after a large folder was erased" {
     rig.state.with_analysis { mut a => a.forget([cleanx.cleanup.Gone { id: gone, how: .Moved }]) }
     send(mut rig, .Search { text: "target" })
     send(mut rig, .SearchDue { revision: 1 })
-    assert row_names(rig.state) == ["kept", "below", "target"]
+    assert row_names(rig.state) == ["target"]
 }
 
 test "a size mode chosen while a cleanup runs does not lose what the cleanup removed" {

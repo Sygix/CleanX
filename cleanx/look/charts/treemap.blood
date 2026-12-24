@@ -175,8 +175,8 @@ priv fn react(event: ui.InputEvent, items: [MapItem], rects: [cleanx.core.Rect],
         }
         .Leave => if marks.hovered is .None { .None } else { .Some(.Hover(.None)) }
         .Down { button: .Left, clicks } => match tile_at(rects, event.x, event.y) {
-            .Some(at) => .Some(if clicks == 2 { .Open(at) } else { .Pick(at) })
-            .None => .None
+            .Some(at) if clicks == 1 => .Some(.Open(at))
+            _ => .None
         }
         .Key { key: .Enter, .. } => if marks.selected is .Some(at) { .Some(.Open(at)) } else { .None }
         .Key { key, .. } => match key_target(items, rects, marks.selected, key) {
@@ -235,7 +235,7 @@ pub fn treemap<Msg: std.Clone>(
             v.on_input { move e =>
                 match react(e, items, rects, known) {
                     .Some(event) => .Send(send(event))
-                    .None => .Pass
+                    .None => if e.kind is .Down { button: .Left, .. } { .Take } else { .Pass }
                 }
             }
         }

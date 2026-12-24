@@ -1,11 +1,5 @@
 namespace cleanx.core
 
-pub struct ExtensionShare {
-    pub extension: Vec<u8>
-    pub files: u64
-    pub size: u64
-}
-
 @derive(Copy, Eq, Show)
 pub struct SizeBucket {
     pub min: u64
@@ -14,30 +8,10 @@ pub struct SizeBucket {
     pub size: u64 = 0
 }
 
-priv const KO: u64 = 1000
-priv const MO: u64 = 1_000_000
-priv const GO: u64 = 1_000_000_000
-
-priv const BUCKET_STARTS: [u64; 9] = [
-    0,
-    10 * KO,
-    100 * KO,
-    MO,
-    10 * MO,
-    100 * MO,
-    GO,
-    10 * GO,
-    100 * GO,
-]
-
-pub fn Tree.top_files(t: Tree, under: NodeId, n: u64, mode: SizeMode) -> Vec<NodeId> {
-    let best: Vec<Ranked> = []
-    for_each_file(t, under) { file =>
-        best.insert_top_k(Ranked { id: file, size: t.size(file, mode) }, n) { a, b =>
-            a.size > b.size || a.size == b.size && compare_paths(t, a.id, b.id) is .Less
-        }
-    }
-    [ranked.id for ranked in best]
+pub struct Tally {
+    priv groups: u64
+    priv of_entry: Vec<u8>
+    priv sums: Vec<u64>
 }
 
 pub fn extension(name: [u8]) -> [u8] {
@@ -46,41 +20,34 @@ pub fn extension(name: [u8]) -> [u8] {
     if dot == 0 { none } else { name[dot + 1..] }
 }
 
-pub fn Tree.by_extension(t: Tree, under: NodeId, n: u64, mode: SizeMode) -> Vec<ExtensionShare> {
-    let shares: Map<Vec<u8>, SizeBucket> = Map.new()
-    let folded: Vec<u8> = []
-    for_each_file(t, under) { file =>
-        folded.clear()
-        for c in extension(t.name(file)) { folded.push(lower(c)) }
-        let size = t.size(file, mode)
-        let at = shares.index_of_slice_opt(folded) ?? shares.ensure(folded.clone(), SizeBucket { min: 0, max: 0 })
-        shares.with_value_mut(at) { share =>
-            share.files += 1
-            share.size = share.size.saturating_add(size)
+pub fn Tree.tally(t: Tree, groups: u64, mode: SizeMode, group_of: |NodeId| -> u64 from { group_of }) -> Tally {
+    assert groups > 0 && groups < std.u8.MAX.to_u64()
+    let y = Tally { groups, of_entry: Vec.filled(t.parents.len(), (groups - 1).to_u8()), sums: Vec.filled(t.folders.len() * groups, 0) }
+    let at = t.parents.len()
+    while at > 1 {
+        at -= 1
+        if !t.present[at] { continue }
+        let id = node(at)
+        let above = t.slots[t.parents[at].at()].to_u64() * groups
+        if is_dir(t, id) {
+            let own = t.slots[at].to_u64() * groups
+            for group in 0..groups { y.sums[above + group] = y.sums[above + group].saturating_add(y.sums[own + group]) }
+            y.of_entry[at] = y.main_group(t, id).to_u8()
+        } else {
+            let group = group_of(id)
+            y.of_entry[at] = group.to_u8()
+            y.sums[above + group] = y.sums[above + group].saturating_add(t.size(id, mode))
         }
     }
-    let ranked = [
-        ExtensionShare { extension: entry.0.clone(), files: entry.1.files, size: entry.1.size }
-        for entry in shares.into_entries()
-    ]
-    ranked.sort_by { a, b =>
-        if a.size == b.size { std.bytes.cmp(a.extension, b.extension) } else { b.size.cmp(a.size) }
-    }
-    ranked.truncate(n)
-    ranked
+    y
 }
 
-pub fn Tree.size_histogram(t: Tree, under: NodeId, mode: SizeMode) -> Vec<SizeBucket> {
-    let count = BUCKET_STARTS.len()
-    let buckets = Vec.from_fn(count) { i =>
-        SizeBucket { min: BUCKET_STARTS[i], max: if i + 1 < count { BUCKET_STARTS[i + 1] - 1 } else { std.u64.MAX } }
-    }
-    for_each_file(t, under) { file =>
-        let size = t.size(file, mode)
-        let at = count - 1
-        while size < buckets[at].min { at -= 1 }
-        buckets[at].files += 1
-        buckets[at].size = buckets[at].size.saturating_add(size)
-    }
-    buckets
+priv fn Tally.main_group(y: Tally, t: Tree, folder: NodeId) -> u64 {
+    let best = y.groups - 1
+    for group in 0..y.groups { if y.total(t, folder, group) > y.total(t, folder, best) { best = group } }
+    best
 }
+
+pub fn Tally.total(y: Tally, t: Tree, folder: NodeId, group: u64) -> u64 { y.sums[t.slots[folder.at()].to_u64() * y.groups + group] }
+
+pub fn Tally.group(y: Tally, id: NodeId) -> u64 { y.of_entry[id.at()].to_u64() }

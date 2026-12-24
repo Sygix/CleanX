@@ -1,24 +1,15 @@
 namespace cleanx.core
 
-pub struct Filter {
-    pub text: Vec<u8> = []
-    pub min: u64 = 0
-    pub max: u64 = std.u64.MAX
-    pub extension: Option<Vec<u8>> = .None
-}
+@derive(Copy, Eq, Show)
+pub enum SortKey { Name, Size }
 
 @derive(Copy, Eq, Show)
-pub enum Sort { Largest, Smallest, Name }
-
-@derive(Copy, Eq, Show)
-pub struct Row { pub id: NodeId, pub depth: u32 }
+pub struct Sort { pub key: SortKey = .Size, pub descending: bool = true }
 
 @derive(Copy)
 priv struct Ranked { id: NodeId, size: u64 }
 
-pub fn Filter.is_empty(f: Filter) -> bool {
-    f.text.is_empty() && f.min == 0 && f.max == std.u64.MAX && f.extension is .None
-}
+pub struct Largest { pub ids: Vec<NodeId>, pub found: u64 }
 
 @inline
 priv fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
@@ -33,60 +24,36 @@ priv fn contains_folded(name: [u8], folded: [u8]) -> bool {
     false
 }
 
-priv fn has_extension(name: [u8], wanted: Option<Vec<u8>>) -> bool {
-    let .Some(folded) = wanted else { return true }
-    let found = extension(name)
-    found.len() == folded.len() && contains_folded(found, folded)
-}
+pub fn folded(text: [u8]) -> Vec<u8> { [lower(c) for c in text] }
 
-priv fn kept_by(t: Tree, filter: Filter, mode: SizeMode) -> Vec<bool> {
-    let folded = [lower(c) for c in filter.text]
-    let count = t.parents.len()
-    let named = Vec.filled(count, false)
-    named[0] = folded.is_empty()
-    for at in 1..count {
-        named[at] = named[t.parents[at].at()] || contains_folded(t.name(node(at)), folded)
-    }
-    let kept = Vec.filled(count, false)
-    let at = count
-    while at > 0 {
-        at -= 1
-        let id = node(at)
-        if !t.present[at] { continue }
-        if !is_dir(t, id) {
-            let size = t.size(id, mode)
-            kept[at] = named[at] && size >= filter.min && size <= filter.max && has_extension(t.name(id), filter.extension)
-        }
-        if kept[at] { kept[t.parents[at].at()] = true }
-    }
-    kept
-}
+pub fn Tree.is_named(t: Tree, id: NodeId, folded: [u8]) -> bool { contains_folded(t.name(id), folded) }
 
 priv fn compare_ranked(t: Tree, a: Ranked, b: Ranked, sort: Sort) -> Ordering {
-    let by_size: Ordering = match sort {
-        .Largest => b.size.cmp(a.size),
-        .Smallest => a.size.cmp(b.size),
-        .Name => .Equal,
+    let by_key: Ordering = match sort.key {
+        .Size => a.size.cmp(b.size)
+        .Name => std.bytes.cmp(t.name(a.id), t.name(b.id))
     }
-    if by_size is .Equal { std.bytes.cmp(t.name(a.id), t.name(b.id)) } else { by_size }
+    if !(by_key is .Equal) { return if sort.descending { by_key.reverse() } else { by_key } }
+    match std.bytes.cmp(t.name(a.id), t.name(b.id)) {
+        .Equal => a.id.ix.cmp(b.id.ix)
+        order => order
+    }
 }
 
-pub fn Tree.visible_rows(t: Tree, open: Set<NodeId>, filter: Filter, sort: Sort, mode: SizeMode) -> Vec<Row> {
-    let filtering = !filter.is_empty()
-    let kept = if filtering { kept_by(t, filter, mode) } else { [] }
-    let rows: Vec<Row> = []
-    if filtering && !kept[0] { return rows }
-    let pending: Vec<Row> = [Row { id: ROOT, depth: 0 }]
-    let level: Vec<Ranked> = []
-    while pending.try_pop() is .Some(row) {
-        rows.push(row)
-        if !is_dir(t, row.id) || !open.contains(row.id) { continue }
-        level.clear()
-        for child in t.children(row.id) {
-            if !filtering || kept[child.at()] { level.push(Ranked { id: child, size: t.size(child, mode) }) }
+pub fn Tree.sorted(t: Tree, ids: [NodeId], sort: Sort, mode: SizeMode) -> Vec<NodeId> {
+    let ranked = [Ranked { id, size: t.size(id, mode) } for id in ids]
+    ranked.sort_unstable_by { a, b => compare_ranked(t, a, b, sort) }
+    [row.id for row in ranked]
+}
+
+pub fn Tree.largest(t: Tree, under: NodeId, n: u64, mode: SizeMode, keep: NodeId -> bool) -> Largest {
+    let best: Vec<Ranked> = []
+    let found: u64 = 0
+    for_each_entry(t, under) { id =>
+        if id != under && keep(id) {
+            found += 1
+            best.insert_top_k(Ranked { id, size: t.size(id, mode) }, n) { a, b => a.size > b.size || a.size == b.size && a.id.ix < b.id.ix }
         }
-        level.sort_unstable_by { a, b => compare_ranked(t, b, a, sort) }
-        for ranked in level { pending.push(Row { id: ranked.id, depth: row.depth + 1 }) }
     }
-    rows
+    Largest { ids: [ranked.id for ranked in best], found }
 }

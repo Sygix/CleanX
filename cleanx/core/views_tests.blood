@@ -1,16 +1,6 @@
 namespace cleanx.core
 
-priv fn draw_filter(mut t: std.Tape) -> Filter {
-    let texts: [Vec<u8>; 4] = [b"", b"A", b"\xff", b".B"]
-    let min = if t.bool() { t.uint_span(0, 4000) } else { 0 }
-    let max = if t.bool() { min + t.uint_span(0, 3000) } else { std.u64.MAX }
-    Filter { text: texts[t.pick(4)].clone(), min, max }
-}
-
-priv fn draw_sort(mut t: std.Tape) -> Sort {
-    let sorts: [Sort; 3] = [.Largest, .Smallest, .Name]
-    sorts[t.pick(3)]
-}
+priv fn draw_sort(mut t: std.Tape) -> Sort { Sort { key: if t.bool() { .Name } else { .Size }, descending: t.bool() } }
 
 priv fn holds_folded(name: [u8], text: [u8]) -> bool {
     let plain = [lower(c) for c in name]
@@ -18,102 +8,73 @@ priv fn holds_folded(name: [u8], text: [u8]) -> bool {
     std.bytes.find(plain, 0, plain.len(), wanted) < plain.len() || wanted.is_empty()
 }
 
-priv fn matches(sketches: [Sketch], tree: Tree, id: NodeId, at: u64, filter: Filter) -> bool {
-    let size = tree.size(id, .Disk)
-    if size < filter.min || size > filter.max { return false }
-    let cur = at
-    let named = filter.text.is_empty()
-    while cur != 0 {
-        if holds_folded(sketches[cur].name, filter.text) { named = true }
-        cur = sketches[cur].parent
-    }
-    named
-}
-
-test "with every folder open the rows are the matching files and their ancestors" {
-    verify.property(seed: 21, trials: 300) { mut t =>
-        let sketches = draw_sketches(mut t, 30)
-        let built = build(sketches, mut t)
-        let filter = draw_filter(mut t)
-        let wanted: Set<NodeId> = Set.new()
-        for i in 0..sketches.len() {
-            let is_folder = sketches[i].kind is .Dir
-            if is_folder && !filter.is_empty() { continue }
-            if !is_folder && !matches(sketches, built.tree, built.ids[i], i, filter) { continue }
-            wanted.insert(ROOT)
-            let cur = i
-            while cur != 0 {
-                wanted.insert(built.ids[cur])
-                cur = sketches[cur].parent
-            }
-        }
-        let open: Set<NodeId> = Set.new()
-        for id in built.ids { open.insert(id) }
-        let rows = built.tree.visible_rows(open, filter, draw_sort(mut t), .Disk)
-        rows.len() == wanted.len() && rows.all { row => wanted.contains(row.id) }
-    }
-}
-
-test "rows follow their parent, show only open folders and are sorted among siblings" {
+test "sorting keeps every entry and orders by the key, then by name" {
     verify.property(seed: 22, trials: 200) { mut t =>
         let sketches = draw_sketches(mut t, 30)
         let built = build(sketches, mut t)
         let tree = built.tree
-        let open: Set<NodeId> = Set.new()
-        for id in built.ids { if t.bool() { open.insert(id) } }
         let sort = draw_sort(mut t)
-        let rows = tree.visible_rows(open, Filter {}, sort, .Apparent)
-        let trail: Vec<Row> = []
-        for row in rows {
-            let earlier: Option<Row> = trail.get_cloned(row.depth.to_u64())
-            trail.truncate(row.depth.to_u64())
-            if tree.parent(row.id) is .Some(parent) {
-                if trail[trail.len() - 1].id != parent || !open.contains(parent) { return false }
+        let ids = [child for child in tree.children(ROOT)]
+        let rows = tree.sorted(ids, sort, .Apparent)
+        for i in 1..rows.len() {
+            let a = tree.size(rows[i - 1], .Apparent)
+            let b = tree.size(rows[i], .Apparent)
+            let named = std.bytes.cmp(tree.name(rows[i - 1]), tree.name(rows[i]))
+            let ordered = match sort.key {
+                .Name => if sort.descending { named is .Greater } else { named is .Less }
+                .Size => a == b && named is .Less || (if sort.descending { a > b } else { a < b })
             }
-            if earlier is .Some(sibling) {
-                let a = tree.size(sibling.id, .Apparent)
-                let b = tree.size(row.id, .Apparent)
-                let by_name = std.bytes.cmp(tree.name(sibling.id), tree.name(row.id)) is .Less
-                let ordered = match sort {
-                    .Largest => a > b || a == b && by_name,
-                    .Smallest => a < b || a == b && by_name,
-                    .Name => by_name,
-                }
-                if !ordered { return false }
-            }
-            trail.push(row)
+            if !ordered { return false }
         }
-        let expected: u64 = 1
-        for row in rows {
-            if open.contains(row.id) { for _ in tree.children(row.id) { expected += 1 } }
-        }
-        rows.len() == expected
+        rows.len() == ids.len() && ids.all({ id => rows.contains(id) })
     }
 }
 
-test "statistics count every file of the folder once" {
+test "the largest entries below a folder are its own, never smaller than one left out, and all counted" {
+    verify.property(seed: 21, trials: 300) { mut t =>
+        let sketches = draw_sketches(mut t, 30)
+        let built = build(sketches, mut t)
+        let tree = built.tree
+        let texts: [Vec<u8>; 4] = [b"", b"A", b"\xff", b".B"]
+        let text = texts[t.pick(4)].clone()
+        let under = t.pick(sketches.len())
+        let most = t.uint_span(1, 12)
+        let got = tree.largest(built.ids[under], most, .Disk) { id => tree.is_named(id, folded(text)) }
+        let wanted = [
+            built.ids[i] for i in 0..sketches.len()
+            if i != under && inside(sketches, i, under) && holds_folded(sketches[i].name, text)
+        ]
+        if got.found != wanted.len() || got.ids.len() != std.num.min(most, wanted.len()) { return false }
+        let least = got.ids.fold(std.u64.MAX) { least, id => std.num.min(least, tree.size(id, .Disk)) }
+        got.ids.all({ id => wanted.contains(id) }) && wanted.all({ id => got.ids.contains(id) || tree.size(id, .Disk) <= least })
+    }
+}
+
+test "the groups of a folder add up the files below it, and its main group is the largest" {
     verify.property(seed: 23, trials: 200) { mut t =>
         let sketches = draw_sketches(mut t, 30)
         let built = build(sketches, mut t)
         let tree = built.tree
-        let under = built.ids[t.pick(sketches.len())]
-        if !(tree.kind(under) is .Dir) { return true }
-        let files = tree.file_count(under)
-        let shares = tree.by_extension(under, 1000, .Disk)
-        let buckets = tree.size_histogram(under, .Disk)
-        let every = tree.top_files(under, 1000, .Disk)
-        let size = every.fold(0u64) { sum, id => sum.saturating_add(tree.size(id, .Disk)) }
-        let few = tree.top_files(under, 3, .Disk)
-        for i in 1..every.len() {
-            let a = tree.size(every[i - 1], .Disk)
-            let b = tree.size(every[i], .Disk)
-            if a < b || a == b && !(std.bytes.cmp(tree.path(every[i - 1]), tree.path(every[i])) is .Less) { return false }
+        let gone = built.ids[t.pick(sketches.len())]
+        if t.bool() { let _ = tree.remove(gone, .Moved) }
+        let tally = tree.tally(3, .Disk) { id => tree.name(id).len() % 3 }
+        for i in 0..sketches.len() {
+            let id = built.ids[i]
+            if !tree.contains(id) { continue }
+            if !(tree.kind(id) is .Dir) {
+                if tally.group(id) != tree.name(id).len() % 3 { return false }
+                continue
+            }
+            let sums = [0u64; 3]
+            for_each_file(tree, id) { file =>
+                let group = tree.name(file).len() % 3
+                sums[group] = sums[group].saturating_add(tree.size(file, .Disk))
+            }
+            for group in 0..3u64 {
+                if tally.total(tree, id, group) != sums[group] || id != ROOT && sums[group] > sums[tally.group(id)] { return false }
+            }
         }
-        every.len() == files && few == [every[i] for i in 0..std.num.min(files, 3)]
-            && shares.fold(0u64) { sum, s => sum + s.files } == files
-            && shares.fold(0u64) { sum, s => sum.saturating_add(s.size) } == size
-            && buckets.fold(0u64) { sum, b => sum + b.files } == files
-            && buckets.fold(0u64) { sum, b => sum.saturating_add(b.size) } == size
+        true
     }
 }
 
@@ -124,36 +85,6 @@ test "a leading dot is not an extension" {
     assert extension(b"photo.").to_vec() == b""
     assert extension(b"a.tar.gz").to_vec() == b"gz"
     assert extension(b"").to_vec() == b""
-}
-
-test "extensions are grouped without case and ranked by size" {
-    let b = Builder.new(b"/", dir(""))
-    b.add_dir(ROOT, [file("a.JPG", 5, 2), file("b.jpg", 7, 3), file(".bashrc", 100, 4), file("c.txt", 1, 5)])
-    let shares = b.finish().by_extension(ROOT, 2, .Disk)
-    assert shares.len() == 2
-    assert shares[0].extension.is_empty() && shares[0].size == 100
-    assert shares[1].extension == b"jpg" && shares[1].size == 12 && shares[1].files == 2
-}
-
-test "size buckets meet without gap or overlap" {
-    let b = Builder.new(b"/", dir(""))
-    b.add_dir(ROOT, [file("a", 9_999, 2), file("b", 10_000, 3), file("c", std.u64.MAX, 4)])
-    let buckets = b.finish().size_histogram(ROOT, .Disk)
-    assert buckets[0].min == 0 && buckets[buckets.len() - 1].max == std.u64.MAX
-    for i in 1..buckets.len() { assert buckets[i].min == buckets[i - 1].max + 1 }
-    assert buckets[0].files == 1 && buckets[1].files == 1 && buckets[8].files == 1
-}
-
-test "filtering by an extension keeps exactly the files that by_extension counts" {
-    let b = Builder.new(b"/", dir(""))
-    b.add_dir(ROOT, [file("a.JPG", 5, 2), file("b.jpg.part", 7, 3), file("jpg", 9, 4), file("c.jpg", 1, 5), file(".jpg", 3, 6)])
-    let tree = b.finish()
-    let open: Set<NodeId> = Set.new()
-    open.insert(ROOT)
-    for share in tree.by_extension(ROOT, 10, .Disk) {
-        let kept = tree.visible_rows(open, Filter { extension: .Some(share.extension.clone()) }, .Name, .Disk)
-        assert kept.len() == share.files + 1
-    }
 }
 
 test "the contents of a folder change with any replaced or resized entry, but not with their order" {

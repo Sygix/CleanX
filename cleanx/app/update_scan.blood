@@ -15,6 +15,7 @@ pub fn start_scan(mut s: State, move path: Vec<u8>, mut cmds: ui.Cmds<Msg>, mut 
     s.home.browser = .None
     s.job = .Scanning(Walk { ticket, expected: expected_bytes(s, path), path })
     s.screen = .Analysis
+    s.focus = .Stop
     cmds.focus(cancel_scan_id())
 }
 

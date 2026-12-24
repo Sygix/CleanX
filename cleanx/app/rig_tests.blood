@@ -91,18 +91,22 @@ priv fn some_volume() -> cleanx.platform.Volume {
 
 priv fn node_at(s: State, path: str) -> cleanx.core.NodeId {
     let .Some(a) = s.analysis else { return cleanx.core.ROOT }
+    find_in(a.tree, path)
+}
+
+priv fn find_in(tree: cleanx.core.Tree, path: str) -> cleanx.core.NodeId {
     let wanted = std.bytes.of_str(path)
     let pending: Vec<cleanx.core.NodeId> = [cleanx.core.ROOT]
     while pending.try_pop() is .Some(id) {
-        if a.tree.path(id) == wanted { return id }
-        for child in a.tree.children(id) { pending.push(child) }
+        if tree.path(id) == wanted { return id }
+        for child in tree.children(id) { pending.push(child) }
     }
     cleanx.core.ROOT
 }
 
 priv fn row_names(s: State) -> Vec<str> {
     let .Some(a) = s.analysis else { return [] }
-    [shown(a.tree.name(row.id)) for row in a.rows if row.id != cleanx.core.ROOT]
+    [shown(a.tree.name(id)) for id in a.rows]
 }
 
 priv fn total(s: State) -> u64 { if s.analysis is .Some(a) { a.tree.size(cleanx.core.ROOT, a.mode) } else { 0 } }
@@ -111,6 +115,6 @@ priv fn asks_to_erase(rig: Rig) -> bool { rig.orders.any({ order => order is .Cl
 
 bundle Quiet = { std.tasks.PoolTasks, std.sys.Clock.Test, std.sys.Process.Test }
 
-priv fn review_id() -> ui.Id { cleanx.look.control_id(screen_id(.Analysis).child("choice").child("choice"), "review") }
+priv fn review_id() -> ui.Id { cleanx.look.control_id(screen_id(.Analysis).child("choice"), "review") }
 
 priv fn is_confirming(s: State) -> bool { s.cleanup is .Asking(_) }

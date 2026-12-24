@@ -31,6 +31,8 @@ pub enum RowEvent {
     First
     Last
     Leave { back: bool }
+    Point
+    Unpoint
     Scroll { dy: f32 }
 }
 
@@ -45,6 +47,7 @@ pub struct TreeRow {
     pub selected: bool = false
     pub checkable: bool = true
     pub note: str = ""
+    pub lit: bool = false
 }
 
 @derive(Copy)
@@ -63,16 +66,19 @@ fn plan_row(depth: u64, width: f32) -> RowPlan {
 
 pub fn row_id(list: ui.Id, index: u64) -> ui.Id { list.index(index).child("row") }
 
-priv fn hit(plan: RowPlan, row: TreeRow, x: f32, clicks: u32) -> RowEvent {
+priv fn hit(plan: RowPlan, row: TreeRow, x: f32, clicks: u32) -> Option<RowEvent> {
     let half = SLOT_GAP * 0.5
-    if row.checkable && x >= plan.check - half && x < plan.check + SLOT + half { return .Check }
-    if !(row.disclosure is .Leaf) && x >= plan.arrow - half && x < plan.arrow + SLOT + half { return .Toggle }
-    if clicks == 2 { .Open } else { .Select }
+    if row.checkable && x >= plan.check - half && x < plan.check + SLOT + half { return .Some(.Check) }
+    if clicks > 1 { return .None }
+    if !(row.disclosure is .Leaf) && x >= plan.arrow - half && x < plan.arrow + SLOT + half { return .Some(.Toggle) }
+    .Some(.Select)
 }
 
 priv fn react_row(event: ui.InputEvent, plan: RowPlan, row: TreeRow) -> Option<RowEvent> {
     match event.kind {
-        .Down { button: .Left, clicks } => .Some(hit(plan, row, event.x, clicks))
+        .Down { button: .Left, clicks } => hit(plan, row, event.x, clicks)
+        .Move => if row.lit { .None } else { .Some(.Point) }
+        .Leave => if row.lit { .Some(.Unpoint) } else { .None }
         .Wheel { dy, .. } => .Some(.Scroll { dy })
         .Key { key, .. } => match key {
             .Up => .Some(.Previous)
@@ -151,7 +157,7 @@ pub fn tree_row<Msg>(mut v: ui.View<Msg>, index: u64, row: TreeRow, width: f32, 
         v.on_input { move e =>
             match react_row(e, plan, row) {
                 .Some(event) => .Send(send(event))
-                .None => .Pass
+                .None => if e.kind is .Down { button: .Left, .. } | .Move { .Take } else { .Pass }
             }
         }
         v.stack("face", ui.Box.fill()) { mut v => paint_tree_row(mut v, row, plan, near, look) }

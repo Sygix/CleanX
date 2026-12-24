@@ -44,13 +44,15 @@ pub fn category_of(extension: [u8]) -> Category {
     .Other
 }
 
-pub fn main_category(shares: [cleanx.core.ExtensionShare]) -> Category {
-    let sizes = [0u64; 6]
-    for share in shares {
-        let at = category_of(share.extension).series().slot()
-        sizes[at] = sizes[at].saturating_add(share.size)
+priv fn place_of(category: Category) -> u64 { CATEGORIES.find_index({ known => known == category }) ?? CATEGORIES.len() - 1 }
+
+pub fn tally_of(tree: cleanx.core.Tree, mode: cleanx.core.SizeMode) -> cleanx.core.Tally {
+    let known: Map<Vec<u8>, u64> = Map.new()
+    let extension: Vec<u8> = []
+    tree.tally(CATEGORIES.len(), mode) { id =>
+        extension.clear()
+        for c in cleanx.core.extension(tree.name(id)) { extension.push(std.text.ascii_lower(c)) }
+        let at = known.index_of_slice_opt(extension) ?? known.ensure(extension.clone(), place_of(category_of(extension)))
+        known.values_view()[at]
     }
-    let best: u64 = CATEGORIES.len() - 1
-    for at in 0..CATEGORIES.len() { if sizes[at] > sizes[best] { best = at } }
-    CATEGORIES[best]
 }

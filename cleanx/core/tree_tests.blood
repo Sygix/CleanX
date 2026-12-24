@@ -144,7 +144,7 @@ test "a chain of 200000 folders is built read and removed" {
     assert tree.size(ROOT, .Disk) == 200_001 * 4096 + 9
     assert tree.dir_count(ROOT) == 200_000
     assert tree.path(last).len() == 400_002
-    assert tree.top_files(ROOT, 1, .Disk) == [last]
+    assert tree.largest(ROOT, 1, .Disk, { id => tree.kind(id) is .File }).ids == [last]
     assert tree.reclaimable([NodeId { ix: 1 }]) == 200_000 * 4096 + 9
     assert tree.remove(last, .Deleted)
     assert tree.size(ROOT, .Disk) == 200_001 * 4096 + 9

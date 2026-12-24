@@ -4,7 +4,7 @@ The interface is in French; this guide gives the French labels.
 
 ## Scan
 
-**Accueil** shows the free space of the disk that holds your personal folder. Press **Analyser mon dossier personnel**, or **Analyser** beside another disk, or **Relancer** beside an earlier scan. Scanning only reads: nothing is changed. **Annuler** stops at once.
+**Accueil** shows the free space of the disk that holds your personal folder. Press **Analyser mon dossier personnel**, or **Analyser** beside another disk, or **Relancer** beside an earlier scan. Scanning only reads: nothing is changed. **Arrêter** stops at once.
 
 **Choisir un dossier…** opens a list of folders. Click a folder to go into it: its neighbours are on the left, what it contains is on the right. The shortcuts at the top lead to your personal folder, the computer and the other disks. You can also type a path. A lock marks a folder you may not read.
 
@@ -16,11 +16,15 @@ A scan stays on the disk it started from. Other disks mounted inside the folder 
 
 ## Explore
 
-**Analyse** shows the folders on the left and, on the right, the map, the largest files, the types and the sizes of the folder you are in.
+**Analyse** shows one folder at a time: its contents on the left, the same contents as a map on the right.
 
-- Click a tile, a file or a row to see it everywhere. Open a folder in the map to go inside; the path above the map leads back.
-- Click a type or a size to filter the folders. Active filters appear above the tree, each with a cross to remove it.
-- The search field looks at file and folder names.
+- Click a folder in the list or in the map to open it; the path above leads back. Click a file to select it in both.
+- **Contenu** lists what is in the folder, **Plus gros fichiers** the largest files in it and below. Click **Nom** or **Taille** to sort, again to reverse.
+- Click a type under the map to list its largest files. Click it again, or its cross above the list, to see every type.
+- The search field looks at the names in this folder and below.
+- What cannot be cleaned has no box, and says why: **protégé**, **verrouillé** or **autre disque**.
+
+You can explore while the scan is still running. Sizes then count what was found so far, and **en cours** marks the folders that are not finished. The boxes appear at the end. If you cancel, this partial view is not kept.
 
 By default sizes are **the space really used on the disk**. In **Réglages** you can show the size of the contents instead. The two differ for sparse files, such as virtual disks, and for very small files.
 
@@ -28,7 +32,7 @@ A file with several names (hard links) is counted once.
 
 ## Clean
 
-Tick files or folders, then press **Nettoyer…**. **Nettoyage** lists what will go, with the total. Untick what you want to keep. A lock marks what will stay in place, and the line says why.
+Tick files or folders, then press **Vérifier et nettoyer**. **Nettoyage** lists what will go, with the total. Untick what you want to keep. A lock marks what will stay in place, and the line says why.
 
 **Mettre à la corbeille** moves the items to your desktop's trash, where you can restore them. The space is freed only when you empty the trash; **Ouvrir la corbeille** opens it afterwards.
 
@@ -52,7 +56,7 @@ The report gives the total, then only what stayed in place and why. **éléments
 
 ## Keyboard
 
-`Tab` moves between controls. In the folder tree: arrows move, open and close, `Space` ticks, `Enter` opens. In the folder chooser: up and down change folder, right goes into the list of what it contains, left goes back up. `Escape` closes a dialog without doing anything.
+`Tab` moves between controls. In the list: up and down move, `Enter` or right opens a folder, left goes back up, `Space` ticks. In the folder chooser: up and down change folder, right goes into the list of what it contains, left goes back up. `Escape` closes a dialog without doing anything.
 
 ## Your data
 

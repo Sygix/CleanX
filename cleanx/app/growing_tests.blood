@@ -1,0 +1,207 @@
+namespace cleanx.app
+
+priv fn some_entries(names: [(str, u64)], first: u64) -> Vec<cleanx.core.Entry> {
+    [entry_of(names[at].0, names[at].1 == 0, names[at].1, first + at) for at in 0..names.len()]
+}
+
+priv fn read_in_part(steps: u64) -> cleanx.core.Builder {
+    let b = cleanx.core.Builder.new(b"/data", entry_of("", true, 0, 1))
+    if steps > 0 { let _ = b.add_dir(cleanx.core.ROOT, some_entries([("a", 0), ("b", 0), ("c", 0), ("note.txt", 50)], 2)) }
+    if steps > 1 { let _ = b.add_dir(cleanx.core.NodeId { ix: 1 }, some_entries([("one.mkv", 300), ("two.mkv", 100)], 10)) }
+    if steps > 2 { let _ = b.add_dir(cleanx.core.NodeId { ix: 2 }, some_entries([("three.mkv", 900)], 20)) }
+    if steps > 3 { let _ = b.add_dir(cleanx.core.NodeId { ix: 3 }, some_entries([("four.txt", 5000)], 30)) }
+    b
+}
+
+priv fn glimpse(steps: u64, move place: Place) -> Analysis {
+    let b = read_in_part(steps)
+    let copy = b.start_copy()
+    while b.copy_more(mut copy, 4) {}
+    Analysis.new(copy.finish(), .Disk, place)
+}
+
+priv fn pass_time(mut rig: Rig, ms: u64) {
+    change_scan(mut rig.state) { move scan => Walk { elapsed_ms: scan.elapsed_ms + ms, ..scan } }
+    send(mut rig, .Tick)
+}
+
+priv fn asked_place(mut rig: Rig) -> Option<Place> {
+    let place: Option<Place> = .None
+    for order in std.mem.take(mut rig.orders) { if order is .Look { place: wanted, .. } { place = .Some(wanted.clone()) } }
+    place
+}
+
+priv fn see(mut rig: Rig, steps: u64) {
+    pass_time(mut rig, 10_000)
+    let .Some(place) = asked_place(mut rig) else { return }
+    let ticket = if rig.state.job is .Scanning(scan) { scan.ticket } else { 0 }
+    tell(mut rig, .Glimpsed { ticket, seen: .Some(glimpse(steps, place)), took_ms: 1 })
+}
+
+priv fn finish_scan(mut rig: Rig) {
+    let .Scanning(scan) = rig.state.job else { return }
+    let found = Found.Tree(Analysis.new(read_in_part(4).finish(), .Disk, Place {}))
+    let started_at = std.time.Timestamp { ns: 0 }
+    tell(mut rig, .Scanned(ScanRun { ticket: scan.ticket, path: b"/data", started_at, duration_ms: 1, counts: cleanx.scan.Counts {}, found }))
+}
+
+priv fn shown_names(s: State) -> Vec<str> {
+    let shown_now = if s.growing is .Some(_) { s.growing } else { s.analysis }
+    let .Some(a) = shown_now else { return [] }
+    [shown(a.tree.name(id)) for id in a.rows]
+}
+
+priv fn scanning_rig(steps: u64) -> Rig {
+    let rig = Rig { state: State.new(.Some(b"/home/me")) }
+    scan_of(mut rig, b"/data")
+    see(mut rig, steps)
+    rig
+}
+
+test "a short scan shows only its result, and a long one is looked at once at a time, at most twice a second" {
+    let rig = Rig { state: State.new(.Some(b"/home/me")) }
+    scan_of(mut rig, b"/data")
+    pass_time(mut rig, FIRST_LOOK_MS - 1)
+    assert asked_place(mut rig) is .None
+    pass_time(mut rig, 1)
+    assert asked_place(mut rig) is .Some(_)
+    pass_time(mut rig, 60_000)
+    assert asked_place(mut rig) is .None
+    tell(mut rig, .Glimpsed { ticket: 1, seen: .Some(glimpse(1, Place {})), took_ms: 200 })
+    rig.orders.clear()
+    pass_time(mut rig, 1599)
+    assert asked_place(mut rig) is .None
+    pass_time(mut rig, 1)
+    assert asked_place(mut rig) is .Some(_)
+    tell(mut rig, .Glimpsed { ticket: 1, seen: .Some(glimpse(2, Place {})), took_ms: 0 })
+    rig.orders.clear()
+    pass_time(mut rig, 499)
+    assert asked_place(mut rig) is .None
+}
+
+test "what was opened, selected and typed during a scan survives the next look and the final result" {
+    let rig = scanning_rig(2)
+    assert shown_names(rig.state) == ["a", "note.txt", "b", "c"]
+    send(mut rig, .Row { at: 0, event: .Select })
+    send(mut rig, .Row { at: 1, event: .Select })
+    send(mut rig, .SortBy { key: .Name })
+    send(mut rig, .Search { text: "tw" })
+    for step in 0u64..3 {
+        if step == 1 { see(mut rig, 3) }
+        if step == 2 { finish_scan(mut rig) }
+        let now = if rig.state.growing is .Some(_) { rig.state.growing } else { rig.state.analysis }
+        let .Some(a) = now else { assert false; return }
+        assert a.place.folder.ix == 1 && a.text == "tw" && a.place.sort.key == .Name
+        assert a.selected is .Some(id) && a.tree.name(id) == b"two.mkv"
+        assert shown_names(rig.state) == ["one.mkv", "two.mkv"]
+    }
+    assert rig.state.growing is .None && total(rig.state) == 6350
+    let typed = if rig.state.analysis is .Some(a) { a.revision } else { 0 }
+    send(mut rig, .SearchDue { revision: typed })
+    assert shown_names(rig.state) == ["two.mkv"]
+}
+
+test "a look made for a place that was left is thrown away and asked again when it would cost a new search" {
+    let rig = scanning_rig(2)
+    pass_time(mut rig, 10_000)
+    let .Some(before) = asked_place(mut rig) else { assert false; return }
+    send(mut rig, .KeepCategory { category: .Videos })
+    tell(mut rig, .Glimpsed { ticket: 1, seen: .Some(glimpse(3, before)), took_ms: 1 })
+    assert shown_names(rig.state) == ["one.mkv", "two.mkv"] && rig.orders.any({ order => order is .Discard { .. } })
+    see(mut rig, 3)
+    assert shown_names(rig.state) == ["three.mkv", "one.mkv", "two.mkv"]
+}
+
+test "a result that arrives during a search is arranged by a helper before the window shows it" {
+    let rig = scanning_rig(3)
+    send(mut rig, .KeepCategory { category: .Videos })
+    rig.orders.clear()
+    finish_scan(mut rig)
+    assert rig.state.analysis is .None && shown_names(rig.state) == ["three.mkv", "one.mkv", "two.mkv"]
+    let order = rig.orders.pop() catch { std.NotFound {} => .ReadVolumes }
+    assert order is .Arrange { .. }
+    if provide { Quiet, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } { answer_to(move order) } is .Some(news) {
+        tell(mut rig, move news)
+    }
+    assert total(rig.state) == 6350 && rig.state.growing is .None && rig.state.job is .Idle
+    assert shown_names(rig.state) == ["three.mkv", "one.mkv", "two.mkv"]
+}
+
+test "rows keep their place while the pointer is over the list, and take their order once it has left" {
+    let rig = scanning_rig(2)
+    send(mut rig, .Row { at: 2, event: .Point })
+    see(mut rig, 3)
+    assert shown_names(rig.state) == ["a", "note.txt", "b", "c"]
+    if rig.state.growing is .Some(a) { assert a.tree.size(a.rows[2], .Disk) == 900 }
+    finish_scan(mut rig)
+    send(mut rig, .Tick)
+    assert shown_names(rig.state) == ["a", "note.txt", "b", "c"] && rig.state.awaits_work()
+    send(mut rig, .Row { at: 2, event: .Unpoint })
+    send(mut rig, .Tick)
+    assert shown_names(rig.state) == ["c", "b", "a", "note.txt"] && !rig.state.awaits_work()
+}
+
+test "nothing can be ticked or cleaned from a scan that is still running" {
+    let rig = scanning_rig(3)
+    let .Some(a) = rig.state.growing else { assert false; return }
+    let ids = a.rows.clone()
+    for at in 0..ids.len() {
+        send(mut rig, .Row { at, event: .Check })
+        send(mut rig, .Mark { id: ids[at] })
+    }
+    rig.state.explore { mut shown_now => for id in ids { shown_now.mark(id) } }
+    send(mut rig, .Go { screen: .Cleanup })
+    let .Some(b) = rig.state.growing else { assert false; return }
+    assert b.marked.is_empty() && marked_ids(rig.state).is_empty()
+    assert rig.state.cleanup is .Empty && !rig.orders.any({ order => order is .Study { .. } })
+}
+
+test "a cancelled scan takes its partial view away, and a late look changes nothing" {
+    let rig = scanning_rig(2)
+    send(mut rig, .Cancel)
+    assert rig.state.growing is .None && rig.state.screen == .Home && rig.orders.any({ order => order is .Discard { .. } })
+    scan_of(mut rig, b"/other")
+    tell(mut rig, .Glimpsed { ticket: 1, seen: .Some(glimpse(3, Place {})), took_ms: 1 })
+    assert rig.state.growing is .None && rig.state.job is .Scanning(_)
+}
+
+test "the previous result comes back when the scan that was to replace it is cancelled" {
+    let rig = scanning_rig(1)
+    finish_scan(mut rig)
+    send(mut rig, .Rescan)
+    see(mut rig, 1)
+    assert rig.state.growing is .Some(_)
+    send(mut rig, .Cancel)
+    assert rig.state.screen == .Analysis && total(rig.state) == 6350 && rig.state.growing is .None
+}
+
+test "the level rises with the folders that are finished" {
+    let rig = scanning_rig(1)
+    for done in 0u64..3 {
+        see(mut rig, done + 1)
+        let .Scanning(scan) = rig.state.job else { assert false; return }
+        assert scan.stages == .Some(cleanx.look.Stages { done, total: 3 })
+    }
+}
+
+test "during a scan the list, the map and the cancel button are inside the smallest window, without boxes" {
+    let rig = scanning_rig(3)
+    send(mut rig, .Changed { info: ui.WindowInfo { w: 900.0, h: 600.0 } })
+    let w = scene_of(rig)
+    for id in [row(0), map_id(), sort_id(), cancel_scan_id()] {
+        let .Some(at) = w.rect_of(id) else { assert false; return }
+        assert at.w > 0.0 && at.x >= 0.0 && at.y >= 0.0 && at.x + at.w <= 900.0 && at.y + at.h <= 600.0
+    }
+    assert w.rect_of(review_id()) is .None
+}
+
+test "a wheel turn over the list does not leave it held after the pointer is gone" {
+    let rig = provide { Quiet } { opened(wide_disk(1000)) }
+    let w = scene_of(rig)
+    let .Some(at) = w.rect_of(row(3)) else { assert false; return }
+    act(mut w, mut rig, .Move { x: at.x + 200.0, y: at.y + 10.0 })
+    assert rig.state.analysis is .Some(a) && a.is_pointed()
+    act(mut w, mut rig, .Wheel { x: at.x + 200.0, y: at.y + 10.0, dy: 6000.0 })
+    act(mut w, mut rig, .Move { x: 2.0, y: 2.0 })
+    assert rig.state.analysis is .Some(b) && !b.is_pointed()
+}

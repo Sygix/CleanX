@@ -35,11 +35,11 @@ priv fn act(mut w: ui.Scene<Msg>, mut rig: Rig, input: ui.Input) {
 
 priv fn type_key(mut w: ui.Scene<Msg>, mut rig: Rig, key: ui.KeyIn) { act(mut w, mut rig, .Key { key }) }
 
-priv fn selected_path(rig: Rig) -> str { if rig.state.analysis is .Some(a) { shown(a.tree.path(a.selected)) } else { "" } }
+priv fn selected_path(rig: Rig) -> str { if rig.state.analysis is .Some(a) && a.selected is .Some(id) { shown(a.tree.path(id)) } else { "" } }
 
-priv fn filter_of(rig: Rig) -> cleanx.core.Filter { if rig.state.analysis is .Some(a) { a.filter.clone() } else { cleanx.core.Filter {} } }
+priv fn folder_path(rig: Rig) -> str { if rig.state.analysis is .Some(a) { shown(a.tree.path(a.place.folder)) } else { "" } }
 
-priv fn row(at: u64) -> ui.Id { cleanx.look.row_id(tree_id(), at) }
+priv fn row(at: u64) -> ui.Id { cleanx.look.row_id(rows_id(), at) }
 
 priv fn scene_of(rig: Rig) -> ui.Scene<Msg> {
     let w = ui.Scene.open<Msg>(4096, rig.state.width, rig.state.height)
@@ -53,37 +53,37 @@ priv fn click(mut w: ui.Scene<Msg>, mut rig: Rig, x: f32, y: f32) {
     act(mut w, mut rig, .Up { x, y })
 }
 
-test "the tree is one stop for Tab and follows the usual keys, with the focus on the selected row" {
+test "the list is one stop for Tab and follows the usual keys, with the focus on the selected row" {
     let rig = provide { Quiet } { opened(small_disk()) }
     let w = scene_of(rig)
     act(mut w, mut rig, .Focus { id: row(0) })
     type_key(mut w, mut rig, .Down)
-    assert selected_path(rig) == "/data/films" && w.focused() == row(1)
-    type_key(mut w, mut rig, .Right)
-    type_key(mut w, mut rig, .Right)
-    assert selected_path(rig) == "/data/films/long.mkv" && w.focused() == row(2)
-    type_key(mut w, mut rig, .Space)
-    assert marked_ids(rig.state) == [node_at(rig.state, "/data/films/long.mkv")]
-    type_key(mut w, mut rig, .Left)
-    assert selected_path(rig) == "/data/films"
+    assert selected_path(rig) == "/data/notes.txt" && w.focused() == row(1)
+    type_key(mut w, mut rig, .Home)
     type_key(mut w, mut rig, .Enter)
-    let .Some(a) = rig.state.analysis else { assert false; return }
-    assert a.viewed == node_at(rig.state, "/data/films") && w.focused() == row(1)
+    assert folder_path(rig) == "/data/films" && w.focused() == row(0)
     type_key(mut w, mut rig, .End)
-    assert selected_path(rig) == "/data/notes.txt" && w.focused() == row(4)
+    assert selected_path(rig) == "/data/films/court.mkv" && w.focused() == row(1)
+    type_key(mut w, mut rig, .Space)
+    assert marked_ids(rig.state) == [node_at(rig.state, "/data/films/court.mkv")]
+    type_key(mut w, mut rig, .Left)
+    assert folder_path(rig) == "/data" && selected_path(rig) == "/data/films" && w.focused() == row(0)
     type_key(mut w, mut rig, .Tab)
-    assert w.focused() == panel_id(rig.state)
+    assert w.focused() == map_id()
 }
 
-test "a click selects the row under the pointer and the box in front of its name marks it" {
+test "clicking a folder opens it, clicking a file selects it, and the box only ticks" {
     let rig = provide { Quiet } { opened(small_disk()) }
     let w = scene_of(rig)
-    let .Some(at) = w.rect_of(row(2)) else { assert false; return }
-    let y = at.y + at.h * 0.5
-    click(mut w, mut rig, at.x + at.w * 0.5, y)
-    assert selected_path(rig) == "/data/notes.txt" && marked_ids(rig.state).is_empty()
-    click(mut w, mut rig, at.x + 58.0, y)
-    assert marked_ids(rig.state) == [node_at(rig.state, "/data/notes.txt")]
+    let .Some(file) = w.rect_of(row(1)) else { assert false; return }
+    let box_x = file.x + 34.0
+    click(mut w, mut rig, file.x + file.w * 0.5, file.y + file.h * 0.5)
+    assert selected_path(rig) == "/data/notes.txt" && folder_path(rig) == "/data" && marked_ids(rig.state).is_empty()
+    let .Some(folder) = w.rect_of(row(0)) else { assert false; return }
+    click(mut w, mut rig, box_x, folder.y + folder.h * 0.5)
+    assert marked_ids(rig.state) == [node_at(rig.state, "/data/films")] && folder_path(rig) == "/data"
+    click(mut w, mut rig, folder.x + folder.w * 0.5, folder.y + folder.h * 0.5)
+    assert folder_path(rig) == "/data/films" && row_names(rig.state) == ["long.mkv", "court.mkv"]
 }
 
 test "a folder of 100,000 entries builds only the rows in view, at the top and at the end" {
@@ -91,18 +91,19 @@ test "a folder of 100,000 entries builds only the rows in view, at the top and a
     let w = scene_of(rig)
     let .Some(a) = rig.state.analysis else { assert false; return }
     let few = w.node_count()
-    assert a.rows.len() == 100_001 && few < 1500
+    assert a.rows.len() == 100_000 && few < 1500
     act(mut w, mut rig, .Focus { id: row(0) })
     type_key(mut w, mut rig, .End)
-    assert selected_path(rig).starts_with("/data/f") && w.node_count() < 1500 && w.focused() == row(100_000)
+    assert selected_path(rig).starts_with("/data/f") && w.node_count() < 1500 && w.focused() == row(99_999)
     let .Some(b) = rig.state.analysis else { assert false; return }
-    assert b.list.shown().end == 100_001 && b.list.shown().first > 99_000
+    assert b.list.shown().end == 100_000 && b.list.shown().first > 99_000
 }
 
 test "the arrows bring back a selection that was scrolled out of sight" {
     let rig = provide { Quiet } { opened(wide_disk(1000)) }
     let w = scene_of(rig)
     act(mut w, mut rig, .Focus { id: row(0) })
+    type_key(mut w, mut rig, .Home)
     send(mut rig, .Row { at: 0, event: .Scroll { dy: 9000.0 } })
     let .Some(a) = rig.state.analysis else { assert false; return }
     assert !a.shows_selected()
@@ -111,22 +112,34 @@ test "the arrows bring back a selection that was scrolled out of sight" {
     assert b.shows_selected()
 }
 
-test "the map, the types and the sizes act on the tree, and picking again or clearing undoes it" {
+test "the map opens and selects like the list, and a type keeps its largest files until it is picked again" {
     let rig = provide { Quiet } { opened(small_disk()) }
-    send(mut rig, .Map { event: .Pick(1) })
-    assert selected_path(rig) == "/data/notes.txt"
-    send(mut rig, .PickExtension { at: 0 })
-    assert row_names(rig.state) == ["films", "long.mkv", "court.mkv"]
-    send(mut rig, .PickBucket { at: 0 })
-    assert filter_of(rig).max < std.u64.MAX && filter_of(rig).extension is .Some(_)
-    send(mut rig, .PickExtension { at: 0 })
-    assert filter_of(rig).extension is .None && row_names(rig.state).contains("notes.txt")
-    send(mut rig, .ClearFilter { part: .All })
-    assert filter_of(rig).is_empty()
+    send(mut rig, .Map { event: .Open(1) })
+    assert selected_path(rig) == "/data/notes.txt" && folder_path(rig) == "/data"
+    send(mut rig, .KeepCategory { category: .Videos })
+    assert row_names(rig.state) == ["long.mkv", "court.mkv"]
+    send(mut rig, .SortBy { key: .Name })
+    assert row_names(rig.state) == ["court.mkv", "long.mkv"]
+    send(mut rig, .SortBy { key: .Name })
+    assert row_names(rig.state) == ["long.mkv", "court.mkv"]
+    send(mut rig, .KeepCategory { category: .Videos })
+    assert row_names(rig.state) == ["notes.txt", "long.mkv", "court.mkv"]
     send(mut rig, .Map { event: .Open(0) })
     let .Some(a) = rig.state.analysis else { assert false; return }
-    assert a.viewed == node_at(rig.state, "/data/films") && a.is_open(a.viewed) && a.charts.tile_ids.len() == 2
-    assert a.selected_tile() is .None
+    assert folder_path(rig) == "/data/films" && a.place.listing == .Contents && a.charts.tile_ids.len() == 2
+}
+
+test "pointing at a row lights the tile that holds it, and pointing at a tile lights its row" {
+    let rig = provide { Quiet } { opened(small_disk()) }
+    send(mut rig, .KeepCategory { category: .Videos })
+    send(mut rig, .Row { at: 1, event: .Point })
+    let .Some(a) = rig.state.analysis else { assert false; return }
+    assert a.lit_tile() == .Some(0)
+    send(mut rig, .Row { at: 1, event: .Unpoint })
+    send(mut rig, .ShowListing { listing: .Contents })
+    send(mut rig, .Map { event: .Hover(.Some(1)) })
+    let .Some(b) = rig.state.analysis else { assert false; return }
+    assert b.is_lit(node_at(rig.state, "/data/notes.txt")) && !b.is_lit(node_at(rig.state, "/data/films"))
 }
 
 test "every part of the analysis stays inside the window from the smallest size up" {
@@ -136,7 +149,7 @@ test "every part of the analysis stays inside the window from the smallest size 
         send(mut rig, .Changed { info: ui.WindowInfo { w, h } })
         send(mut rig, .Mark { id: node_at(rig.state, "/data/films") })
         let scene = scene_of(rig)
-        for id in [row(0), panel_id(rig.state), sort_id(), tree_id(), review_id()] {
+        for id in [row(0), map_id(), sort_id(), rows_id(), review_id()] {
             let .Some(at) = scene.rect_of(id) else { assert false; return }
             assert at.w > 0.0 && at.h > 0.0 && at.x >= 0.0 && at.y >= 0.0 && at.x + at.w <= w && at.y + at.h <= h
         }

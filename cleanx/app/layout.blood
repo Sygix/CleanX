@@ -3,30 +3,23 @@ namespace cleanx.app
 pub const HEADER_H: f32 = 40.0
 pub const BANNER_H: f32 = 42.0
 pub const SUMMARY_H: f32 = 56.0
+pub const SCAN_H: f32 = 104.0
 pub const TOOLS_H: f32 = 34.0
 pub const LINE_H: f32 = 28.0
+pub const SHARES_H: f32 = 60.0
 pub const FOOTER_H: f32 = 56.0
 pub const GAP: f32 = cleanx.look.SPACE_L
 priv const PAGE_PAD: f32 = cleanx.look.SPACE_XL
 pub const COLUMN_GAP: f32 = cleanx.look.SPACE_XXL
 priv const MIN_BODY_H: f32 = 240.0
-priv const SPLIT_FROM_H: f32 = 520.0
-priv const WIDE_FROM_W: f32 = 760.0
-priv const TREE_PART: f32 = 0.47
-priv const MAP_PART: f32 = 0.58
-
-@derive(Copy, Eq, Show)
-pub enum ShapeKind { Compact, Split, Wide }
+priv const LIST_PART: f32 = 0.56
 
 @derive(Copy, Eq, Show)
 pub struct Shape {
-    pub kind: ShapeKind
     pub room: f32
     pub body_h: f32
-    pub tree_w: f32
+    pub list_w: f32
     pub side_w: f32
-    pub map_h: f32
-    pub details_h: f32
     pub rows_w: f32
     pub rows_h: f32
 }
@@ -35,18 +28,16 @@ pub fn room_of(s: State) -> f32 { s.width - 2.0 * PAGE_PAD }
 
 pub fn shape_of(s: State) -> Shape {
     let room = room_of(s)
-    let taken = 2.0 * PAGE_PAD + HEADER_H + SUMMARY_H + TOOLS_H + FOOTER_H + 4.0 * GAP
+    let growing = s.growing is .Some(_)
+    let taken = 2.0 * PAGE_PAD + HEADER_H + (if growing { SCAN_H } else { SUMMARY_H }) + TOOLS_H + FOOTER_H + 4.0 * GAP
     taken += (s.notices.len() + if s.responsive { 0 } else { 1 }).to_f32() * (BANNER_H + GAP)
-    if s.analysis is .Some(a) && !a.unreadable.is_empty() { taken += BANNER_H + GAP }
+    if !growing && s.analysis is .Some(a) && !a.unreadable.is_empty() { taken += BANNER_H + GAP }
     let body_h = std.f32.max(s.height - taken, MIN_BODY_H)
-    let tree_w = std.f32.floor((room - COLUMN_GAP) * TREE_PART)
-    let side_w = room - COLUMN_GAP - tree_w
-    let kind: ShapeKind = if body_h < SPLIT_FROM_H { .Compact } else if side_w < WIDE_FROM_W { .Split } else { .Wide }
-    let map_h = if kind == .Compact { body_h } else { std.f32.floor((body_h - GAP) * MAP_PART) }
+    let list_w = std.f32.floor((room - COLUMN_GAP) * LIST_PART)
     Shape {
-        kind, room, body_h, tree_w, side_w, map_h
-        details_h: if kind == .Compact { body_h } else { body_h - GAP - map_h }
-        rows_w: tree_w - cleanx.look.SCROLL_MARK_W - cleanx.look.SPACE_XS
-        rows_h: body_h - LINE_H - GAP
+        room, body_h, list_w
+        side_w: room - COLUMN_GAP - list_w
+        rows_w: list_w - cleanx.look.SCROLL_MARK_W - cleanx.look.SPACE_XS
+        rows_h: body_h - TOOLS_H - GAP
     }
 }

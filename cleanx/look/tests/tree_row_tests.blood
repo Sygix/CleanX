@@ -28,6 +28,29 @@ test "the arrow, the checkbox and the rest of the row each do their own thing" {
     assert after(.Leaf, .Wheel { x: plan.name, y: 15.0, dy: 40.0 }) == .Some(.Scroll { dy: 40.0 })
 }
 
+fn sent_by(lit: bool, inputs: [ui.Input]) -> Vec<cleanx.look.stage_tests.Sent> {
+    let s = cleanx.look.stage_tests.stage()
+    s.row.lit = lit
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 600.0, 100.0)
+    cleanx.look.stage_tests.show(mut w, s, draw_row)
+    for input in inputs { w.input_with(mut s, input, draw_row, cleanx.look.stage_tests.note) }
+    s.sent
+}
+
+test "a row says that the pointer is over it, then that it left" {
+    assert sent_by(false, [.Move { x: 300.0, y: 15.0 }]) == [cleanx.look.stage_tests.Sent.Row { at: 5, event: .Point }]
+    assert sent_by(true, [.Move { x: 300.0, y: 15.0 }, .Move { x: 310.0, y: 15.0 }]).is_empty()
+    assert sent_by(true, [.Move { x: 300.0, y: 15.0 }, .Move { x: 300.0, y: 90.0 }]) == [cleanx.look.stage_tests.Sent.Row { at: 5, event: .Unpoint }]
+}
+
+test "a double click acts once" {
+    let arrow = cleanx.look.plan_row(1, 600.0).arrow + 8.0
+    for (x, event) in [(300.0f32, cleanx.look.RowEvent.Select), (arrow, cleanx.look.RowEvent.Toggle)] {
+        let twice = [ui.Input.Down { x, y: 15.0 }, .Up { x, y: 15.0 }, .Down { x, y: 15.0 }, .Up { x, y: 15.0 }]
+        assert sent_by(false, twice) == [cleanx.look.stage_tests.Sent.Row { at: 5, event }]
+    }
+}
+
 test "the keyboard moves, opens, closes, checks and selects like a file tree" {
     assert after(.Closed, .Key { key: .Down }) == .Some(.Next)
     assert after(.Closed, .Key { key: .Up }) == .Some(.Previous)

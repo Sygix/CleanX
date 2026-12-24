@@ -18,7 +18,7 @@ fn draw_crowd(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage
 
 fn hit_id() -> ui.Id { ui.key("map").child("map").child("tiles") }
 
-test "clicking a tile picks the item drawn there and moving over it hovers it" {
+test "clicking a tile opens the item drawn there and moving over it hovers it" {
     let rects = cleanx.look.tiles(items(30), 600.0, 368.0)
     for i in [0u64, 7, 29] {
         let s = cleanx.look.stage_tests.stage()
@@ -30,7 +30,7 @@ test "clicking a tile picks the item drawn there and moving over it hovers it" {
         w.input_with(mut s, .Down { x, y }, draw_map, cleanx.look.stage_tests.note)
         assert s.sent.len() == 2
         assert s.sent[0] == .Map(.Hover(.Some(i)))
-        assert s.sent[1] == .Map(.Pick(i))
+        assert s.sent[1] == .Map(.Open(i))
     }
 }
 

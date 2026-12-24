@@ -3,12 +3,6 @@ namespace cleanx.app
 @derive(Copy, Eq, Show)
 pub enum Screen { Home, Analysis, Cleanup, Settings }
 
-@derive(Copy, Eq, Show)
-pub enum Panel { Map, Files, Extensions, Sizes }
-
-@derive(Copy, Eq, Show)
-pub enum FilterPart { Text, Size, Extension, All }
-
 @derive(Eq, Show)
 pub enum Msg {
     Go { screen: Screen }
@@ -33,18 +27,16 @@ pub enum Msg {
     Rescan
     Search { text: str }
     SearchDue { revision: u64 }
-    PickMinimum { size: u64 }
-    PickBucket { at: u64 }
-    PickExtension { at: u64 }
-    ClearFilter { part: FilterPart }
-    PickSort { sort: cleanx.core.Sort }
+    ClearSearch
+    SortBy { key: cleanx.core.SortKey }
+    ShowListing { listing: Listing }
+    KeepCategory { category: Category }
     Row { at: u64, event: cleanx.look.RowEvent }
     Map { event: cleanx.look.MapEvent }
     ShowSelected
     Mark { id: cleanx.core.NodeId }
-    Select { id: cleanx.core.NodeId }
-    ViewFolder { id: cleanx.core.NodeId }
-    ShowPanel { panel: Panel }
+    PointAway
+    OpenFolder { id: cleanx.core.NodeId }
     ShowGaps { open: bool }
     Clean { mode: cleanx.cleanup.Mode }
     Answer { answer: cleanx.look.Answer }
@@ -67,6 +59,11 @@ pub enum Fetched<T, E> {
 @derive(Copy, Eq, Show)
 pub enum Stop { Keep, Cancel, Leave }
 
+@derive(Copy, Eq, Show)
+pub enum Focus { Stop, List, Elsewhere }
+
+pub const FIRST_LOOK_MS: u64 = 400
+
 pub struct Walk {
     pub ticket: u64
     pub path: Vec<u8> = []
@@ -74,6 +71,9 @@ pub struct Walk {
     pub counts: cleanx.scan.Counts = cleanx.scan.Counts {}
     pub since_ns: Option<u64> = .None
     pub elapsed_ms: u64 = 0
+    pub stages: Option<cleanx.look.Stages> = .None
+    pub looking: bool = false
+    pub next_look_ms: u64 = FIRST_LOOK_MS
 }
 
 pub struct Item {
@@ -190,6 +190,8 @@ pub struct State {
     pub opens_trash: bool = false
     pub home: Home = Home {}
     pub analysis: Option<Analysis> = .None
+    pub growing: Option<Analysis> = .None
+    pub focus: Focus = .Elsewhere
     pub cleanup: Cleanup = .Empty
     pub settings: cleanx.history.Settings = cleanx.history.Settings {}
     pub settings_read: bool = false
@@ -220,4 +222,12 @@ pub fn State.is_busy(s: State) -> bool { !(s.job is .Idle) }
 
 pub fn State.can_scan(s: State) -> bool { s.job is .Idle }
 
-pub fn State.awaits_work(s: State) -> bool { s.is_busy() || s.cleanup is .Waiting { .. } }
+pub fn State.is_pointed(s: State) -> bool {
+    let shown = if s.growing is .Some(_) { s.growing } else { s.analysis }
+    if shown is .Some(a) { a.is_pointed() } else { false }
+}
+
+pub fn State.awaits_work(s: State) -> bool {
+    let held = if s.analysis is .Some(a) { a.is_held() } else { false }
+    s.is_busy() || s.cleanup is .Waiting { .. } || held
+}

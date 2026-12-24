@@ -48,7 +48,7 @@ test "a bar fills on its way, turns back at once when its value changes and then
     assert rest == 100.0 && !w.wants_frame()
 }
 
-test "a tile can be picked where it is going before it gets there" {
+test "a tile can be opened where it is going before it gets there" {
     let s = cleanx.look.stage_tests.stage()
     let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(16, 600.0, 400.0)
     cleanx.look.stage_tests.show(mut w, s, draw_map)
@@ -57,5 +57,5 @@ test "a tile can be picked where it is going before it gets there" {
     assert w.wants_frame()
     let goal = cleanx.look.tiles(items(true), 600.0, 372.0)[3]
     w.input_with(mut s, .Down { x: goal.x + goal.w * 0.5, y: goal.y + goal.h * 0.5 }, draw_map, cleanx.look.stage_tests.note)
-    assert s.sent[s.sent.len() - 1] == .Map(.Pick(3))
+    assert s.sent[s.sent.len() - 1] == .Map(.Open(3))
 }

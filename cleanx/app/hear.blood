@@ -12,6 +12,7 @@ pub fn hear(mut s: State, move news: News, mut cmds: ui.Cmds<Msg>, mut orders: V
         .Folder { request, found } => hear_folder(mut s, request, found, mut orders)
         .Guard { request, found } => hear_guard(mut s, request, found, mut orders)
         .Studied { request, analysis, lesson } => hear_lesson(mut s, request, analysis, lesson, mut cmds, mut orders)
+        .Glimpsed { ticket, seen, took_ms } => hear_glimpse(mut s, ticket, seen, took_ms, mut cmds, mut orders)
         .Scanned(run) => hear_scan(mut s, run, mut cmds, mut orders)
         .Surveyed { ticket, survey } => hear_survey(mut s, ticket, survey, mut cmds)
         .Cleaned { ticket, report } => hear_cleanup(mut s, ticket, report, mut cmds, mut orders)
@@ -63,7 +64,7 @@ priv fn hear_lesson(
     }
     measure(mut s, mut orders)
     if s.screen == .Cleanup && s.cleanup is .Empty { review(mut s, mut orders) }
-    if s.screen == .Analysis && !(s.job is .Scanning(_)) { focus_tree(s, mut cmds) }
+    if s.screen == .Analysis && !(s.job is .Scanning(_)) { focus_list(mut s, mut cmds) }
 }
 
 priv fn hear_settings(mut s: State, move found: Result<cleanx.history.Settings, cleanx.history.StoreError>) {
@@ -99,22 +100,70 @@ priv fn record_of(run: ScanRun) -> cleanx.history.ScanRecord {
     }
 }
 
+priv const REST_MS: u64 = 500
+priv const REST_PER_LOOK: u64 = 8
+
+priv fn hear_glimpse(mut s: State, ticket: u64, move seen: Option<Analysis>, took_ms: u64, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    let running = if s.job is .Scanning(scan) { scan.ticket == ticket } else { false }
+    let .Some(growing) = move seen else {
+        if running { change_scan(mut s) { move scan => Walk { looking: false, next_look_ms: scan.elapsed_ms + REST_MS, ..scan } } }
+        return
+    }
+    if !running {
+        orders.push(.Discard { analysis: growing })
+        return
+    }
+    if wide_place(s) is .Some(place) && place != growing.place {
+        orders.push(.Discard { analysis: growing })
+        change_scan(mut s) { move scan => Walk { looking: false, ..scan } }
+        return
+    }
+    let stages = growing.stages()
+    change_scan(mut s) { move scan => Walk { stages, looking: false, next_look_ms: scan.elapsed_ms + std.num.max(REST_MS, took_ms * REST_PER_LOOK), ..scan } }
+    take_over(mut s, mut growing, mut orders)
+    s.growing = .Some(growing)
+    fit_list(mut s)
+    if s.focus == .List { refocus(s, mut cmds) }
+}
+
+priv fn take_over(mut s: State, mut next: Analysis, mut orders: Vec<Order>) {
+    if move std.mem.replace(mut s.growing, .None) is .Some(before) {
+        next.follow(before)
+        orders.push(.Discard { analysis: before })
+    }
+}
+
+priv fn wide_place(s: State) -> Option<Place> {
+    if s.growing is .Some(shown) && shown.place.is_wide() { .Some(shown.place.clone()) } else { .None }
+}
+
 priv fn hear_scan(mut s: State, move run: ScanRun, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
-    let .Scanning(scan) = s.job else { return }
-    if scan.ticket != run.ticket { return }
+    let running = if s.job is .Scanning(scan) { scan.ticket == run.ticket } else { false }
+    if !running {
+        if move run.found is .Tree(analysis) { orders.push(.Discard { analysis }) }
+        return
+    }
+    if wide_place(s) is .Some(place) {
+        let is_arranged = if run.found is .Tree(analysis) { analysis.place == place } else { true }
+        if !is_arranged {
+            orders.push(.Arrange { run, place })
+            return
+        }
+    }
     s.job = .Idle
     orders.push(.RecordScan { record: record_of(run) })
     let ScanRun { path, found, .. } = move run
     match move found {
         .Tree(analysis) => {
-            s.analysis = .Some(analysis)
+            take_over(mut s, mut analysis, mut orders)
+            if move std.mem.replace(mut s.analysis, .Some(analysis)) is .Some(before) { orders.push(.Discard { analysis: before }) }
             s.lent = .None
             s.cleanup = .Empty
             s.spared = []
             s.late = []
             fit_list(mut s)
             measure(mut s, mut orders)
-            if s.screen == .Analysis { focus_tree(s, mut cmds) }
+            if s.screen == .Analysis && s.focus != .Elsewhere { focus_list(mut s, mut cmds) }
         }
         .Cancelled => abandon(mut s, .ScanCancelled { path }, mut cmds, mut orders)
         .Failed(why) => abandon(mut s, .ScanFailed { path, why }, mut cmds, mut orders)
@@ -122,11 +171,12 @@ priv fn hear_scan(mut s: State, move run: ScanRun, mut cmds: ui.Cmds<Msg>, mut o
 }
 
 priv fn abandon(mut s: State, move notice: Notice, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    if move std.mem.replace(mut s.growing, .None) is .Some(analysis) { orders.push(.Discard { analysis }) }
     notify(mut s, notice)
     if s.screen == .Cleanup { review(mut s, mut orders) }
     if s.screen != .Analysis { return }
     if s.analysis is .Some(_) || s.lent is .Some(_) {
-        focus_tree(s, mut cmds)
+        focus_list(mut s, mut cmds)
     } else {
         s.screen = .Home
         cmds.focus(start_id())

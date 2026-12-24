@@ -7,7 +7,7 @@ priv fn way_on(stop: Stop) -> ui.Id {
         .Partial => cleanx.app.gaps_id()
         .Tree | .Filtered => cleanx.app.sort_id()
         .Nowhere | .None | .Empty | .Settings => ui.key("root")
-        .Scan | .ScanVolume => cleanx.app.cancel_scan_id()
+        .Scan | .ScanVolume | .Begun | .Exploring => cleanx.app.cancel_scan_id()
         .Cleaning | .Survey => cleanx.app.cancel_clean_id()
         .Review | .Refused => cleanx.app.erase_id()
         .Confirm | .Changed => cleanx.app.confirm_cancel_id()
@@ -49,7 +49,7 @@ test "a screen moves only while something is being read or erased, and never wit
                     w.input_with(mut state, .Tick { now_ns: second * 1_000_000_000 }, cleanx.app.draw, on)
                     let _ = w.step_with(state, mut shell, ui.OutlineText {}, cleanx.app.draw)
                 }
-                let works = stop.0 is .Scan | .ScanVolume | .Survey | .Cleaning
+                let works = stop.0 is .Scan | .ScanVolume | .Begun | .Exploring | .Survey | .Cleaning
                 assert "${stop.1} ${w.wants_frame()}" == "${stop.1} ${works && motion is .Full}"
             }
         }

@@ -2,10 +2,12 @@ namespace cleanx.look
 
 priv const NARROW: f32 = 560.0
 priv const CANCEL_ROOM: f32 = 112.0
-priv const UNKNOWN_LEVEL: f32 = 0.5
 
 @derive(Copy, Eq, Show)
 pub enum ScanState { Running, Cancelling }
+
+@derive(Copy, Eq, Show)
+pub struct Stages { pub done: u64, pub total: u64 }
 
 fn ScanState.flow(state: ScanState) -> Flow { match state { .Running => .Running, .Cancelling => .Stopping } }
 
@@ -18,6 +20,7 @@ pub struct ScanProgress {
     pub bytes: u64
     pub elapsed_ms: u64
     pub expected: Option<u64> = .None
+    pub stages: Option<Stages> = .None
     pub state: ScanState = .Running
     pub title: str = "Analyse en cours"
     pub size: Size = .Medium
@@ -26,7 +29,7 @@ pub struct ScanProgress {
 fn ScanProgress.level(scan: ScanProgress) -> f32 {
     match scan.expected {
         .Some(whole) => 0.08 + 0.87 * ratio(scan.bytes, whole)
-        .None => UNKNOWN_LEVEL
+        .None => if scan.stages is .Some(stages) { ratio(stages.done, stages.total) } else { 0.0 }
     }
 }
 
@@ -61,7 +64,7 @@ priv fn scan_head<Msg>(mut v: ui.View<Msg>, scan: ScanProgress, room: f32, look:
                 v.describe(0, "$title, ${scan.place}")
             }
         }
-        button(mut v, "cancel", "Annuler", Button { state: scan.state.button() }, look, move cancel)
+        button(mut v, "cancel", "Arrêter", Button { state: scan.state.button() }, look, move cancel)
     }
 }
 

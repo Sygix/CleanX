@@ -1,0 +1,83 @@
+namespace cleanx.app
+
+priv fn sort_button(key: cleanx.core.SortKey, sort: cleanx.core.Sort) -> cleanx.look.Button {
+    let sign: Option<cleanx.look.Sign> = if sort.key != key { .None } else if sort.descending { .Some(.Open) } else { .Some(.Up) }
+    cleanx.look.Button { variant: .Ghost, size: .Small, sign }
+}
+
+priv fn draw_list_head(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    v.row("head", ui.Box { h: .Fixed(TOOLS_H), gap: cleanx.look.SPACE_S, align: .Center }) { mut v =>
+        let listings = [Listing.Contents, Listing.Files { category: .None }]
+        let tabs = cleanx.look.Segmented { options: ["Contenu", "Plus gros fichiers"], selected: if a.place.listing is .Contents { 0 } else { 1 } }
+        cleanx.look.segmented(mut v, "listing", tabs, look) { at => .ShowListing { listing: listings[at] } }
+        if a.place.listing is .Files { category: .Some(kept) } {
+            cleanx.look.chip(mut v, "category", kept.label(), look, .KeepCategory { category: kept })
+        }
+        v.space()
+        cleanx.look.button(mut v, "name", "Nom", sort_button(.Name, a.place.sort), look, .SortBy { key: .Name })
+        cleanx.look.button(mut v, "size", "Taille", sort_button(.Size, a.place.sort), look, .SortBy { key: .Size })
+    }
+}
+
+priv fn row_note(a: Analysis, id: cleanx.core.NodeId) -> str {
+    match a.barrier(id) {
+        .Locked => return "verrouillé"
+        .Protected => return "protégé"
+        .OtherDisk => return "autre disque"
+        .None => ()
+    }
+    if a.tree.is_awaited(id) { return "en cours" }
+    let above = a.tree.parent(id) ?? id
+    if above == a.place.folder { "" } else { below(a.tree.path(a.place.folder), a.tree.path(above)) }
+}
+
+priv fn row_at(a: Analysis, id: cleanx.core.NodeId) -> cleanx.look.TreeRow {
+    let size = a.tree.size(id, a.mode)
+    let whole = a.tree.size(a.place.folder, a.mode)
+    cleanx.look.TreeRow {
+        name: cleanx.look.display_name(a.tree.name(id))
+        kind: a.tree.kind(id)
+        depth: 0
+        disclosure: if a.is_folder(id) { .Closed } else { .Leaf }
+        check: a.check_of(id)
+        size
+        share: if whole == 0 { 0.0 } else { (size.to_f64() / whole.to_f64()).to_f32() }
+        selected: a.selected == .Some(id)
+        checkable: a.can_mark(id)
+        note: row_note(a, id)
+        lit: a.is_lit(id)
+    }
+}
+
+priv fn draw_no_rows(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let folder = a.place.folder
+    if a.is_searching() {
+        let nothing = cleanx.look.EmptyState { sign: .Search, title: "Aucun résultat", detail: "Aucun nom ne correspond dans ce dossier." }
+        cleanx.look.empty_state(mut v, "nothing", nothing, .Some(cleanx.look.Action { label: "Effacer la recherche", msg: Msg.ClearSearch }), look)
+        return
+    }
+    let title = if a.tree.is_awaited(folder) { "Lecture en cours" } else if a.barrier(folder) == .Locked { "Dossier verrouillé" } else { "Rien ici" }
+    cleanx.look.empty_state(mut v, "nothing", cleanx.look.EmptyState { sign: .Folder, title, detail: "" }, .None, look)
+}
+
+priv fn draw_list(a: Analysis, shape: Shape, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    draw_list_head(a, look, mut v)
+    if a.rows.is_empty() {
+        draw_no_rows(a, look, mut v)
+        return
+    }
+    v.row("list", ui.Box { h: .Fixed(shape.rows_h), gap: cleanx.look.SPACE_XS }) { mut v =>
+        let seen = a.list.shown()
+        v.list("rows", ui.Box { w: .Fixed(shape.rows_w), h: .Fixed(shape.rows_h) }, seen) { mut v =>
+            for at in seen.first..seen.end {
+                cleanx.look.tree_row(mut v, at, row_at(a, a.rows[at]), shape.rows_w, look) { event => .Row { at, event } }
+            }
+        }
+        let offset = a.list.offset().to_f32() / ui.engine.units(1.0).to_f32()
+        cleanx.look.scroll_mark(mut v, "mark", offset, a.rows.len().to_f32() * cleanx.look.ROW_H, shape.rows_h, look)
+        if !a.shows_selected() {
+            v.key(.Up, ui.Mods {}, .ShowSelected)
+            v.key(.Down, ui.Mods {}, .ShowSelected)
+        }
+    }
+}

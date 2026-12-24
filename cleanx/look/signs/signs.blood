@@ -1,9 +1,9 @@
 namespace cleanx.look
 
 @derive(Copy, Eq, Show)
-pub enum Sign { Folder, File, Link, Special, Disk, Search, Trash, Erase, Check, Dash, Cross, Info, Warning, Stop, Retry, Closed, Open, Minimize, Maximize, Restore, Lock, Back }
+pub enum Sign { Folder, File, Link, Special, Disk, Search, Trash, Erase, Check, Dash, Cross, Info, Warning, Stop, Retry, Closed, Open, Minimize, Maximize, Restore, Lock, Back, Up }
 
-pub const SIGNS: [Sign; 22] = [.Folder, .File, .Link, .Special, .Disk, .Search, .Trash, .Erase, .Check, .Dash, .Cross, .Info, .Warning, .Stop, .Retry, .Closed, .Open, .Minimize, .Maximize, .Restore, .Lock, .Back]
+pub const SIGNS: [Sign; 23] = [.Folder, .File, .Link, .Special, .Disk, .Search, .Trash, .Erase, .Check, .Dash, .Cross, .Info, .Warning, .Stop, .Retry, .Closed, .Open, .Minimize, .Maximize, .Restore, .Lock, .Back, .Up]
 
 @derive(Copy)
 struct Pen { x: f32, y: f32, scale: f32, ink: ui.Color }
@@ -88,6 +88,7 @@ fn draw_sign(mut c: ui.canvas.Ctx, sign: Sign, pen: Pen) {
         .Closed => pen.path(mut c, [(6.0, 4.0), (10.0, 8.0), (6.0, 12.0)], 1.6)
         .Back => pen.path(mut c, [(10.0, 4.0), (6.0, 8.0), (10.0, 12.0)], 1.6)
         .Open => pen.path(mut c, [(4.0, 6.0), (8.0, 10.0), (12.0, 6.0)], 1.6)
+        .Up => pen.path(mut c, [(4.0, 10.0), (8.0, 6.0), (12.0, 10.0)], 1.6)
         .Minimize => pen.path(mut c, [(4.0, 11.0), (12.0, 11.0)], 1.4)
         .Maximize => pen.path(mut c, [(4.0, 4.0), (12.0, 4.0), (12.0, 12.0), (4.0, 12.0), (4.0, 4.0)], 1.4)
         .Lock => {

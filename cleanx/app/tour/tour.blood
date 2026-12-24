@@ -5,14 +5,14 @@ priv const BASE: str = "/home/camille"
 @derive(Copy, Eq, Show)
 pub enum Stop {
     Home, First, Volumes, Browser, Notices, None, Scan, ScanVolume, Tree, Filtered, Partial, Gaps, Nowhere
-    Empty, Review, Refused, Survey, Confirm, Changed, Cleaning, Trashed, Erased, Settings, Forget
+    Begun, Exploring, Empty, Review, Refused, Survey, Confirm, Changed, Cleaning, Trashed, Erased, Settings, Forget
 }
 
-const STOPS: [(Stop, str); 24] = [
+const STOPS: [(Stop, str); 26] = [
     (.Home, "accueil"), (.First, "accueil-premier"), (.Volumes, "accueil-lecture"), (.Browser, "accueil-parcourir")
     (.Notices, "accueil-messages"), (.None, "analyse-vide"), (.Scan, "analyse-en-cours"), (.ScanVolume, "analyse-volume")
     (.Tree, "analyse"), (.Filtered, "analyse-filtre"), (.Partial, "analyse-partielle"), (.Gaps, "analyse-illisibles")
-    (.Nowhere, "analyse-sans-resultat"), (.Empty, "nettoyage-vide"), (.Review, "nettoyage"), (.Refused, "nettoyage-refus")
+    (.Nowhere, "analyse-sans-resultat"), (.Begun, "analyse-debut"), (.Exploring, "analyse-exploration"), (.Empty, "nettoyage-vide"), (.Review, "nettoyage"), (.Refused, "nettoyage-refus")
     (.Survey, "nettoyage-verification"), (.Confirm, "nettoyage-confirmation"), (.Changed, "nettoyage-change")
     (.Cleaning, "nettoyage-en-cours"), (.Trashed, "nettoyage-corbeille"), (.Erased, "nettoyage-definitif")
     (.Settings, "reglages"), (.Forget, "reglages-effacer")
@@ -131,21 +131,18 @@ priv fn Trip.reach_analysis(mut t: Trip, stop: Stop)
     match stop {
         .Tree => {
             t.mark(CHOSEN[..3])
-            t.send(.Select { id: t.find("Vidéos/Vacances 2025/Plage au lever du soleil 1.mp4") })
         }
         .Filtered => {
             t.mark(CHOSEN[..1])
-            t.send(.Map { event: .Pick(1) })
-            t.send(.PickExtension { at: 1 })
-            t.send(.PickMinimum { size: 100_000_000 })
-            t.send(.ShowPanel { panel: .Extensions })
+            t.send(.KeepCategory { category: .Videos })
         }
-        .Partial => t.send(.ViewFolder { id: t.find("Projets") })
+        .Partial => t.send(.OpenFolder { id: t.find("Projets") })
         .Gaps => t.send(.ShowGaps { open: true })
+        .Begun => t.explore(3)
+        .Exploring => t.explore(24)
         .Nowhere => {
             t.send(.Search { text: "vacances 1999" })
             t.send(.SearchDue { revision: 1 })
-            t.send(.ShowPanel { panel: .Sizes })
         }
         _ => {
             t.mark(CHOSEN)
@@ -155,6 +152,43 @@ priv fn Trip.reach_analysis(mut t: Trip, stop: Stop)
             t.reach_cleanup(stop)
         }
     }
+}
+
+priv fn partly_read(whole: cleanx.core.Tree, folders: u64) -> cleanx.core.Tree {
+    let b = cleanx.core.Builder.new(whole.path(cleanx.core.ROOT), entry("", true, 4096, 1))
+    let waiting: Vec<(cleanx.core.NodeId, cleanx.core.NodeId)> = [(cleanx.core.ROOT, cleanx.core.ROOT)]
+    let at: u64 = 0
+    while at < std.num.min(waiting.len(), folders) {
+        let (from, to) = waiting[at]
+        at += 1
+        if at % 5 == 0 { continue }
+        let members = [child for child in whole.children(from)]
+        let first = b.add_dir(to, [
+            entry(std.text.from_utf8_lossy(whole.name(id)), whole.kind(id) is .Dir, if whole.kind(id) is .Dir { 4096 } else { whole.size(id, .Disk) }, id.ix.to_u64() + 1)
+            for id in members
+        ]).ix
+        for i in 0..members.len() {
+            if whole.kind(members[i]) is .Dir { waiting.push((members[i], cleanx.core.NodeId { ix: first + i.to_u32() })) }
+        }
+    }
+    let copy = b.start_copy()
+    while b.copy_more(mut copy, 4096) {}
+    copy.finish()
+}
+
+priv fn Trip.explore(mut t: Trip, folders: u64) {
+    let .Some(whole) = t.state.analysis else { return }
+    let seen = cleanx.app.Analysis.new(partly_read(whole.tree, folders), .Disk, cleanx.app.Place {})
+    t.send(.Rescan)
+    t.orders.clear()
+    let .Scanning(scan) = t.state.job else { return }
+    let ticket = scan.ticket
+    let root = cleanx.core.ROOT
+    let counts = cleanx.scan.Counts {
+        files: seen.tree.file_count(root), folders: seen.tree.dir_count(root), bytes: seen.tree.size(root, .Disk), errors: 0
+    }
+    t.state.job = .Scanning(cleanx.app.Walk { ticket, path: std.bytes.of_str(BASE), counts, elapsed_ms: 100 * folders })
+    t.tell(.Glimpsed { ticket, seen: .Some(seen), took_ms: 1 })
 }
 
 priv fn Trip.reach_cleanup(mut t: Trip, stop: Stop)

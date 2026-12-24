@@ -1,99 +1,33 @@
 namespace cleanx.app
 
-priv const DETAILS: [Panel; 3] = [.Files, .Extensions, .Sizes]
-priv const WITH_MAP: [Panel; 4] = [.Map, .Files, .Extensions, .Sizes]
 priv const SCROLL_ROOM: f32 = 10.0
-
-priv fn panel_label(panel: Panel) -> str {
-    match panel {
-        .Map => "Carte"
-        .Files => "Gros fichiers"
-        .Extensions => "Types"
-        .Sizes => "Tailles"
-    }
-}
-
-priv fn draw_trail(a: Analysis, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    let trail = a.trail(a.viewed)
-    let names = [if id == cleanx.core.ROOT { shown(last_name(a.tree.path(id))) } else { shown(a.tree.name(id)) } for id in trail]
-    cleanx.look.breadcrumb(mut v, "trail", names, width, look) { at => .ViewFolder { id: trail[at] } }
-}
-
-priv fn draw_map(a: Analysis, size: ui.Size, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    draw_trail(a, size.w, look, mut v)
-    let present = [
-        cleanx.look.LegendEntry { label: c.label(), series: c.series() } for c in CATEGORIES
-        if a.charts.tiles.any({ tile => tile.series == c.series() })
-    ]
-    let marks = cleanx.look.MapMarks { hovered: a.hovered, selected: a.selected_tile() }
-    let map = ui.Size { w: size.w, h: size.h - LINE_H - GAP }
-    cleanx.look.treemap(mut v, "treemap", "Carte du dossier affiché", a.charts.tiles, marks, present, map, look) { event => .Map { event } }
-}
-
-priv fn draw_files(a: Analysis, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    if a.charts.files.is_empty() { cleanx.look.words(mut v, "none", "Aucun fichier dans ce dossier.", cleanx.look.Words { quiet: true }, look) }
-    v.scroll("files", ui.Box { h: .Fill }) { mut v =>
-        for at in 0..a.charts.files.len() {
-            let id = a.charts.files[at]
-            let row = cleanx.look.Row {
-                title: cleanx.look.display_name(a.tree.name(id)), trailing: cleanx.core.format_bytes(a.tree.size(id, a.mode))
-                sign: .Some(.File), selected: a.selected == id
-            }
-            cleanx.look.row(mut v, "file $at", row, width - SCROLL_ROOM, look, .Select { id })
-        }
-    }
-}
-
-priv fn draw_types(a: Analysis, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    if a.charts.bars.is_empty() { cleanx.look.words(mut v, "none", "Aucun fichier dans ce dossier.", cleanx.look.Words { quiet: true }, look) }
-    v.scroll("types", ui.Box { h: .Fill }) { mut v =>
-        cleanx.look.bar_ranking(mut v, "bars", a.charts.bars, a.selected_extension(), width - SCROLL_ROOM, look) { at => .PickExtension { at } }
-    }
-}
-
-priv fn draw_sizes(a: Analysis, size: ui.Size, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    cleanx.look.histogram(mut v, "sizes", a.charts.sizes, a.selected_bucket(), size, look) { at => .PickBucket { at } }
-}
-
-priv fn draw_details(a: Analysis, panels: [Panel], open: Panel, size: ui.Size, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    let tabs = cleanx.look.Segmented {
-        options: [panel_label(panel) for panel in panels], selected: panels.find_index({ panel => panel == open }) ?? 0, size: .Small
-    }
-    cleanx.look.segmented(mut v, "tabs", tabs, look) { at => .ShowPanel { panel: panels[at] } }
-    let rest = ui.Size { w: size.w, h: size.h - LINE_H - GAP }
-    match open {
-        .Map => draw_map(a, rest, look, mut v)
-        .Files => draw_files(a, rest.w, look, mut v)
-        .Extensions => draw_types(a, rest.w, look, mut v)
-        .Sizes => draw_sizes(a, rest, look, mut v)
-    }
-}
+priv const SHARES_IN_ROW: u64 = 3
 
 priv fn part(width: f32, height: f32) -> ui.Box { ui.Box { w: .Fixed(width), h: .Fixed(height), gap: GAP } }
 
-priv fn draw_side(a: Analysis, shape: Shape, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    let w = shape.side_w
-    let map = ui.Size { w: w, h: shape.map_h }
-    let open: Panel = if a.panel == .Map { .Files } else { a.panel }
-    let half = std.f32.floor((w - COLUMN_GAP) * 0.5)
-    match shape.kind {
-        .Compact => v.col("details", part(w, shape.body_h)) { mut v => draw_details(a, WITH_MAP, a.panel, map, look, mut v) }
-        .Split => {
-            v.col("map", part(w, shape.map_h)) { mut v => draw_map(a, map, look, mut v) }
-            let size = ui.Size { w: w, h: shape.details_h }
-            v.col("details", part(w, shape.details_h)) { mut v => draw_details(a, DETAILS, open, size, look, mut v) }
-        }
-        .Wide => {
-            v.col("map", part(w, shape.map_h)) { mut v => draw_map(a, map, look, mut v) }
-            let size = ui.Size { w: half, h: shape.details_h }
-            v.row("both", ui.Box { gap: COLUMN_GAP }) { mut v =>
-                v.col("files", part(half, shape.details_h)) { mut v =>
-                    v.row("title", ui.Box { h: .Fixed(LINE_H), align: .Center }) { mut v => cleanx.look.words(mut v, "text", "Gros fichiers", cleanx.look.Words { variant: .Title }, look) }
-                    draw_files(a, size.w, look, mut v)
+priv fn draw_shares(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let kept: Option<Category> = if a.place.listing is .Files { category } { category } else { .None }
+    v.col("shares", ui.Box { h: .Fixed(SHARES_H), gap: cleanx.look.SPACE_XS }) { mut v =>
+        for line in 0..CATEGORIES.len() / SHARES_IN_ROW {
+            v.row_ix(line, ui.Box { h: .Hug, gap: cleanx.look.SPACE_XS }) { mut v =>
+                for at in line * SHARES_IN_ROW..std.num.min((line + 1) * SHARES_IN_ROW, a.charts.shares.len()) {
+                    let share = a.charts.shares[at]
+                    let label = "${share.category.label()} ${cleanx.core.format_bytes(share.size)}"
+                    let variant: cleanx.look.ButtonVariant = if kept == .Some(share.category) { .Secondary } else { .Ghost }
+                    cleanx.look.button(mut v, "share $at", label, cleanx.look.Button { variant, size: .Small }, look, .KeepCategory { category: share.category })
                 }
-                let kinds: Panel = if open == .Files { .Extensions } else { open }
-                v.col("details", part(half, shape.details_h)) { mut v => draw_details(a, DETAILS[1..], kinds, size, look, mut v) }
             }
         }
     }
+}
+
+priv fn draw_map(a: Analysis, size: ui.Size, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let present = [
+        cleanx.look.LegendEntry { label: c.label(), series: c.series() } for c in CATEGORIES
+        if a.charts.shares.any({ share => share.category == c })
+    ]
+    let marks = cleanx.look.MapMarks { hovered: a.lit_tile(), selected: a.selected_tile() }
+    let map = ui.Size { w: size.w, h: size.h - SHARES_H - GAP }
+    cleanx.look.treemap(mut v, "treemap", "Carte du dossier affiché", a.charts.tiles, marks, present, map, look) { event => .Map { event } }
+    draw_shares(a, look, mut v)
 }

@@ -32,42 +32,50 @@ priv fn bench_builder(nodes: u64) -> Builder {
 
 priv fn bench_tree() -> Tree { bench_builder(1_000_000).finish() }
 
-priv fn bench_rows(mut b: std.perf.Bencher, filter: Filter, sort: Sort) -> u64 {
-    let tree = bench_tree()
-    let open: Set<NodeId> = Set.new()
-    open.insert(ROOT)
-    open.insert(NodeId { ix: 1 })
-    let shown: u64 = 0
-    while b.step() { shown = tree.visible_rows(open, filter, sort, .Disk).len() }
-    shown
-}
-
 pub fn bench_build_and_finish_1m(mut b: std.perf.Bencher) -> u64 {
     let total: u64 = 0
     while b.step() { total = bench_tree().size(ROOT, .Disk) }
     total
 }
 
-pub fn bench_rows_100k_by_size(mut b: std.perf.Bencher) -> u64 { bench_rows(mut b, Filter {}, .Largest) }
-
-pub fn bench_rows_100k_by_name(mut b: std.perf.Bencher) -> u64 { bench_rows(mut b, Filter {}, .Name) }
-
-pub fn bench_rows_filtered_1m(mut b: std.perf.Bencher) -> u64 {
-    bench_rows(mut b, Filter { text: b".json", min: 1_000_000 }, .Largest)
+pub fn bench_sort_100k(mut b: std.perf.Bencher) -> u64 {
+    let tree = bench_tree()
+    let ids = [child for child in tree.children(NodeId { ix: 1 })]
+    let shown: u64 = 0
+    while b.step() { shown = tree.sorted(ids, Sort {}, .Disk).len() }
+    shown
 }
 
-pub fn bench_top_files_1m(mut b: std.perf.Bencher) -> u64 {
+pub fn bench_search_1m(mut b: std.perf.Bencher) -> u64 {
     let tree = bench_tree()
     let found: u64 = 0
-    while b.step() { found = tree.top_files(ROOT, 100, .Disk).len() }
+    while b.step() { found = tree.largest(ROOT, 1000, .Disk, { id => tree.is_named(id, b".json") }).found }
     found
 }
 
-pub fn bench_by_extension_1m(mut b: std.perf.Bencher) -> u64 {
+pub fn bench_largest_files_1m(mut b: std.perf.Bencher) -> u64 {
     let tree = bench_tree()
     let found: u64 = 0
-    while b.step() { found = tree.by_extension(ROOT, 12, .Disk).len() }
+    while b.step() { found = tree.largest(ROOT, 100, .Disk, { id => tree.kind(id) != .Dir }).found }
     found
+}
+
+pub fn bench_tally_1m(mut b: std.perf.Bencher) -> u64 {
+    let tree = bench_tree()
+    let total: u64 = 0
+    while b.step() { total = tree.tally(6, .Disk, { id => id.at() % 6 }).total(tree, ROOT, 0) }
+    total
+}
+
+pub fn bench_copy_1m(mut b: std.perf.Bencher) -> u64 {
+    let builder = bench_builder(1_000_000)
+    let total: u64 = 0
+    while b.step() {
+        let copy = builder.start_copy()
+        while builder.copy_more(mut copy, 8192) {}
+        total = copy.finish().len()
+    }
+    total
 }
 
 pub fn bench_reclaimable_1m(mut b: std.perf.Bencher) -> u64 {

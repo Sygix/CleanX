@@ -82,15 +82,18 @@ priv fn job_hint(s: State) -> str {
     "${amount(scan.counts.errors, "dossier illisible", "dossiers illisibles")} pour l’instant."
 }
 
+priv fn scan_facts(scan: Walk, size: cleanx.look.Size) -> cleanx.look.ScanProgress {
+    cleanx.look.ScanProgress {
+        place: shown(scan.path), files: scan.counts.files, folders: scan.counts.folders, bytes: scan.counts.bytes
+        elapsed_ms: scan.elapsed_ms, expected: scan.expected, stages: scan.stages, size
+    }
+}
+
 priv fn draw_job(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     let width = std.f32.min(room_of(s), PROGRESS_W)
     v.col("job", ui.Box { h: .Fill, gap: GAP, align: .Center, justify: .Center }) { mut v =>
         if s.job is .Scanning(scan) {
-            let progress = cleanx.look.ScanProgress {
-                place: shown(scan.path), files: scan.counts.files, folders: scan.counts.folders, bytes: scan.counts.bytes
-                elapsed_ms: scan.elapsed_ms, expected: scan.expected, size: .Large
-            }
-            cleanx.look.scan_progress(mut v, "scan", progress, width, look, .Cancel)
+            cleanx.look.scan_progress(mut v, "scan", scan_facts(scan, .Large), width, look, .Cancel)
         }
         let hint = job_hint(s)
         if hint != "" { cleanx.look.words(mut v, "hint", hint, cleanx.look.Words { quiet: true }, look) }
@@ -114,6 +117,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 }
             }
         }
+        if s.is_pointed() { v.on_input { move e => if e.kind is .Move { .Send(.PointAway) } else { .Pass } } }
         match s.screen {
             .Home => draw_browser(s, look, mut v)
             .Analysis => draw_gaps(s, look, mut v)

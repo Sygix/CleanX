@@ -25,7 +25,13 @@ pub fn carry_out(own: OwnFolders, move order: Order, dials: Dials) -> Option<New
         .ReadFolder { request, path } => .Some(.Folder { request, found: try cleanx.scan.subfolders(path) })
         .ReadGuard { request, root } => .Some(.Guard { request, found: try read_guard(own, root) })
         .Study { request, analysis, study } => .Some(carry_study(request, analysis, study))
-        .Scan { ticket, path, mode } => .Some(.Scanned(timed_scan(ticket, path, mode, dials.scan)))
+        .Scan { ticket, path, mode } => .Some(.Scanned(timed_scan(own, ticket, path, mode, dials.scan)))
+        .Look { ticket, place, mode } => .Some(look_at_scan(ticket, place, mode, dials.scan))
+        .Arrange { run, place } => .Some(.Scanned(arranged(run, place)))
+        .Discard { analysis } => {
+            let _ = move analysis
+            .None
+        }
         .Survey { ticket, items } => .Some(.Surveyed { ticket, survey: survey_again(items, dials.scan) })
         .Clean { ticket, plan, mode } => .Some(.Cleaned { ticket, report: cleanx.cleanup.execute(plan, mode, dials.cleanup) })
         .StopScan { .. } | .StopCleaning { .. } => .None
@@ -150,15 +156,43 @@ priv fn cancelled_scan(path: [u8], counts: cleanx.scan.Counts, elapsed_ms: u64) 
     }
 }
 
-priv fn timed_scan(ticket: u64, move path: Vec<u8>, mode: cleanx.core.SizeMode, progress: cleanx.scan.Progress) -> ScanRun
-    needs { cleanx.scan.Source, std.sys.Clock, std.tasks.Tasks }
+priv fn arranged(move run: ScanRun, place: Place) -> ScanRun {
+    let ScanRun { ticket, path, started_at, duration_ms, counts, found } = move run
+    let fitted: Found = match move found {
+        .Tree(analysis) => {
+            analysis.show_place(place)
+            .Tree(analysis)
+        }
+        other => other
+    }
+    ScanRun { ticket, path, started_at, duration_ms, counts, found: fitted }
+}
+
+priv fn look_at_scan(ticket: u64, move place: Place, mode: cleanx.core.SizeMode, progress: cleanx.scan.Progress) -> News needs { std.sys.Clock } {
+    let start = std.sys.Clock.now()
+    let seen: Option<Analysis> = if move progress.peek() is .Some(tree) { .Some(Analysis.new(tree, mode, place)) } else { .None }
+    .Glimpsed { ticket, seen, took_ms: std.sys.Clock.now().saturating_sub(start) / 1_000_000 }
+}
+
+priv fn analysis_of(own: OwnFolders, move tree: cleanx.core.Tree, mode: cleanx.core.SizeMode, duration_ms: u64) -> Analysis
+    needs { cleanx.platform.Mounts, cleanx.platform.Places }
+{
+    let guard = (try read_guard(own, tree.path(cleanx.core.ROOT))).ok()
+    let a = Analysis.new(tree, mode, Place {})
+    a.guard = guard
+    a.duration_ms = duration_ms
+    a
+}
+
+priv fn timed_scan(own: OwnFolders, ticket: u64, move path: Vec<u8>, mode: cleanx.core.SizeMode, progress: cleanx.scan.Progress) -> ScanRun
+    needs { cleanx.scan.Source, cleanx.platform.Mounts, cleanx.platform.Places, std.sys.Clock, std.tasks.Tasks }
 {
     let started_at = std.sys.Clock.wall()
     let start = std.sys.Clock.now()
     let outcome = cleanx.scan.run(path, cleanx.scan.ScanOptions {}, progress)
     let duration_ms = std.sys.Clock.now().saturating_sub(start) / 1_000_000
     let found: Found = match move outcome {
-        .Complete(tree) | .Partial(tree) => .Tree(Analysis.new(tree, duration_ms, mode))
+        .Complete(tree) | .Partial(tree) => .Tree(analysis_of(own, tree, mode, duration_ms))
         .Cancelled => .Cancelled
         .Failed(why) => .Failed(why)
     }

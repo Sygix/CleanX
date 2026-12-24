@@ -1,5 +1,7 @@
 namespace cleanx.app
 
+priv const MAX_CHIP: u64 = 16
+
 pub fn shown(bytes: [u8]) -> str { cleanx.look.display_name(bytes) }
 
 pub fn amount(count: u64, one: str, many: str) -> str {
@@ -162,4 +164,15 @@ pub fn report_title(report: cleanx.cleanup.Report) -> str {
 pub fn report_advice(report: cleanx.cleanup.Report) -> str {
     let done = report.entries.any({ entry => is_done(entry.outcome) })
     if report.mode == .Trash && done { "Videz-la pour libérer la place." } else { "" }
+}
+
+priv fn shortened(text: str) -> str {
+    let end: u64 = 0
+    let count: u64 = 0
+    while end < text.len() {
+        if count == MAX_CHIP { return "${text[..end]}…" }
+        end = std.text.next_grapheme(text, end)
+        count += 1
+    }
+    text.clone()
 }

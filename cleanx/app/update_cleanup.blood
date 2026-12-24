@@ -5,8 +5,9 @@ priv fn go(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>, mut orders: Vec
     s.screen = screen
     s.showing_gaps = false
     if screen == .Home { refresh_home(mut s, mut orders) }
+    s.explore { mut a => a.unpoint() }
     if screen == .Cleanup { review(mut s, mut orders) }
-    if screen == .Analysis && !(s.job is .Scanning(_)) { focus_tree(s, mut cmds) }
+    if screen == .Analysis && !(s.job is .Scanning(_)) { focus_list(mut s, mut cmds) }
 }
 
 priv fn marked_ids(s: State) -> Vec<cleanx.core.NodeId> {

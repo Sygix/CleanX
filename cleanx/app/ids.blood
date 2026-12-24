@@ -8,8 +8,6 @@ priv fn answer_id(dialog: str, key: str) -> ui.Id {
     cleanx.look.control_id(cleanx.look.dialog_body_id(ui.key(ROOT_KEY).child(dialog)).child("actions"), key)
 }
 
-priv fn details_id() -> ui.Id { screen_id(.Analysis).child("body").child("right").child("details") }
-
 priv fn screen_key(screen: Screen) -> str {
     match screen { .Home => "home", .Analysis => "analysis", .Cleanup => "cleaning", .Settings => "options" }
 }
@@ -28,12 +26,9 @@ pub fn cancel_scan_id() -> ui.Id {
 }
 priv fn list_id() -> ui.Id { screen_id(.Cleanup).child("middle").child("cleanup") }
 pub fn cancel_clean_id() -> ui.Id { cleanx.look.control_id(list_id().child("work"), "cancel") }
-pub fn tree_id() -> ui.Id { screen_id(.Analysis).child("body").child("tree").child("list").child("rows") }
-pub fn sort_id() -> ui.Id { screen_id(.Analysis).child("tools").child("sort").index(0).child("hit") }
-pub fn panel_id(s: State) -> ui.Id {
-    if shape_of(s).kind == .Compact { return details_id().child("tabs").index(0).child("hit") }
-    cleanx.look.map_id(screen_id(.Analysis).child("body").child("right").child("map"), "treemap")
-}
+pub fn rows_id() -> ui.Id { screen_id(.Analysis).child("body").child("files").child("list").child("rows") }
+pub fn sort_id() -> ui.Id { cleanx.look.control_id(screen_id(.Analysis).child("body").child("files").child("head"), "size") }
+pub fn map_id() -> ui.Id { cleanx.look.map_id(screen_id(.Analysis).child("body").child("map"), "treemap") }
 pub fn gaps_id() -> ui.Id { cleanx.look.control_id(screen_id(.Analysis).child("partial").child("banner"), "action") }
 pub fn gaps_close_id() -> ui.Id { answer_id("gaps", "close") }
 pub fn erase_id() -> ui.Id { cleanx.look.control_id(list_id().child("actions"), "erase") }

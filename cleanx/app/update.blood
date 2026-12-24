@@ -3,6 +3,16 @@ namespace cleanx.app
 priv const SEARCH_PAUSE_MS: i64 = 180
 priv const MAX_NOTICES: u64 = 2
 
+pub fn State.explore(mut s: State, change: |mut Analysis| -> ()) {
+    let taken = std.mem.replace(mut s.growing, .None)
+    if move taken is .Some(growing) {
+        change(mut growing)
+        s.growing = .Some(growing)
+    } else if !(s.job is .Scanning(_)) {
+        s.with_analysis { mut a => change(mut a) }
+    }
+}
+
 pub fn State.with_analysis(mut s: State, change: |mut Analysis| -> ()) {
     let taken = std.mem.replace(mut s.analysis, .None)
     if move taken is .Some(analysis) {
@@ -32,7 +42,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
         .Go { screen } => go(mut s, screen, mut cmds, mut orders)
         .Changed { info } => notice_window(mut s, info, mut orders)
         .Opened | .Frame { .. } => ()
-        .Tick => { if s.stalled && s.job is .Cleaning(sweep) && sweep.stop == .Leave { cmds.quit() } }
+        .Tick => tick(mut s, mut cmds, mut orders)
         .Arrived => { s.arrivals += 1 }
         .Close => close(mut s, mut cmds, mut orders)
         .DismissNotice { at } => dismiss(mut s, at)
@@ -52,22 +62,35 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
         .Cancel => stop_job(mut s, .Cancel, mut cmds, mut orders)
         .Rescan => rescan(mut s, mut cmds, mut orders)
         .Search { text } => search(mut s, text, mut cmds)
-        .SearchDue { revision } => s.with_analysis { mut a => a.apply_search(revision) }
-        .PickMinimum { size } => s.with_analysis { mut a => a.set_range(size, std.u64.MAX) }
-        .PickBucket { at } => s.with_analysis { mut a => a.keep_bucket(at) }
-        .PickExtension { at } => s.with_analysis { mut a => a.keep_extension(at) }
-        .ClearFilter { part } => s.with_analysis { mut a => a.clear_filter(part) }
-        .PickSort { sort } => s.with_analysis { mut a => a.set_sort(sort) }
-        .Row { at, event } => use_row(mut s, at, event, mut cmds, mut orders)
-        .Map { event } => s.with_analysis { mut a => a.apply_map(event) }
-        .ShowSelected => {
-            s.with_analysis { mut a => a.show_selected() }
-            focus_tree(s, mut cmds)
+        .SearchDue { revision } => s.explore { mut a => a.apply_search(revision) }
+        .ClearSearch => s.explore { mut a => a.clear_search() }
+        .SortBy { key } => {
+            s.focus = .Elsewhere
+            s.explore { mut a => a.sort_by(key) }
         }
-        .Select { id } => s.with_analysis { mut a => a.select(id) }
+        .ShowListing { listing } => {
+            s.focus = .Elsewhere
+            s.explore { mut a => a.show_listing(listing) }
+        }
+        .KeepCategory { category } => {
+            s.focus = .Elsewhere
+            s.explore { mut a => a.keep_category(category) }
+        }
+        .Row { at, event } => use_row(mut s, at, event, mut cmds, mut orders)
+        .Map { event } => {
+            if !(event is .Hover(_)) { s.focus = .Elsewhere }
+            s.explore { mut a => a.apply_map(event) }
+        }
+        .ShowSelected => {
+            s.explore { mut a => a.show_selected() }
+            focus_list(mut s, mut cmds)
+        }
+        .PointAway => s.explore { mut a => a.unpoint() }
         .Mark { id } => mark(mut s, id, mut orders)
-        .ViewFolder { id } => s.with_analysis { mut a => a.view_folder(id) }
-        .ShowPanel { panel } => s.with_analysis { mut a => a.panel = panel }
+        .OpenFolder { id } => {
+            s.focus = .Elsewhere
+            s.explore { mut a => a.open(id) }
+        }
         .ShowGaps { open } => {
             s.showing_gaps = open
             cmds.focus(if open { gaps_close_id() } else { gaps_id() })
@@ -108,26 +131,51 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
     }
 }
 
-pub fn focus_tree(s: State, mut cmds: ui.Cmds<Msg>) {
-    if s.analysis is .Some(a) && a.cursor is .Some(at) { cmds.focus(cleanx.look.row_id(tree_id(), at)) }
+priv fn change_scan(mut s: State, change: |move Walk| -> Walk) {
+    match move std.mem.replace(mut s.job, .Idle) {
+        .Scanning(scan) => { s.job = .Scanning(change(move scan)) }
+        other => { s.job = other }
+    }
+}
+
+priv fn tick(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    if s.stalled && s.job is .Cleaning(sweep) && sweep.stop == .Leave { cmds.quit() }
+    s.with_analysis { mut a => a.settle() }
+    let .Scanning(scan) = s.job else { return }
+    if s.screen != .Analysis || scan.looking || scan.elapsed_ms < scan.next_look_ms { return }
+    let place = if s.growing is .Some(a) { a.place.clone() } else { Place {} }
+    orders.push(.Look { ticket: scan.ticket, place, mode: s.settings.size_mode })
+    change_scan(mut s) { move running => Walk { looking: true, ..running } }
+}
+
+priv fn refocus(s: State, mut cmds: ui.Cmds<Msg>) {
+    let shown = if s.growing is .Some(_) { s.growing } else { s.analysis }
+    if shown is .Some(a) && !a.rows.is_empty() { cmds.focus(cleanx.look.row_id(rows_id(), a.cursor ?? a.list.shown().first)) }
+}
+
+pub fn focus_list(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.focus = .List
+    refocus(s, mut cmds)
 }
 
 priv fn use_row(mut s: State, at: u64, event: cleanx.look.RowEvent, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
     if event is .Leave { back } {
-        cmds.focus(if back { sort_id() } else { panel_id(s) })
+        s.focus = .Elsewhere
+        cmds.focus(if back { sort_id() } else { map_id() })
         return
     }
     if event is .Check {
+        if s.job is .Scanning(_) { return }
         withdraw(mut s, mut orders)
         s.cleanup = .Empty
     }
-    s.with_analysis { mut a => a.apply_row(at, event) }
-    if !(event is .Scroll { .. }) { focus_tree(s, mut cmds) }
+    s.explore { mut a => a.apply_row(at, event) }
+    if !(event is .Scroll { .. } | .Point | .Unpoint | .Check) { focus_list(mut s, mut cmds) }
 }
 
 pub fn fit_list(mut s: State) {
     let list_h = shape_of(s).rows_h
-    s.with_analysis { mut a => a.set_list_height(list_h) }
+    s.explore { mut a => a.set_list_height(list_h) }
 }
 
 priv fn notice_window(mut s: State, info: ui.WindowInfo, mut orders: Vec<Order>) {
@@ -173,7 +221,8 @@ priv fn save(mut s: State, settings: cleanx.history.Settings, mut orders: Vec<Or
 
 priv fn search(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) {
     let revision: u64 = 0
-    s.with_analysis { mut a => revision = a.type_search(text) }
+    s.focus = .Elsewhere
+    s.explore { mut a => revision = a.type_search(text) }
     cmds.after(std.time.millis(SEARCH_PAUSE_MS), .SearchDue { revision })
 }
 
