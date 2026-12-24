@@ -52,7 +52,7 @@ priv fn draw_scene(mut t: std.Tape) -> Scene {
         if outside { above_root.push(id) }
         seen.push(seen_at(what, path, path, .Some(id)))
     }
-    scene.safe = Safe { mounts, home, trash, data, seen, above_root }
+    scene.safe = Safe { root: scene.root.clone(), mounts, home, trash, data, seen, above_root }
     scene.picked = [t.pick(scene.sketches.len()) for _ in 0..t.uint_span(1, 7)]
     scene
 }
@@ -274,7 +274,7 @@ test "a tree whose path is not clear gives nothing to erase" {
     let sketches: Vec<Sketch> = [Sketch { parent: 0, name: b"", ino: 1 }, Sketch { parent: 0, name: b"x", ino: 2 }]
     for root in [b"data".to_vec(), b"/data/../usr".to_vec(), b"/data/.".to_vec(), b"/da\0ta".to_vec()] {
         let odd = build(root, sketches)
-        let made = plan(odd.tree, [odd.ids[1]], linux(Safe {}))
+        let made = plan(odd.tree, [odd.ids[1]], linux(Safe { root: root.clone() }))
         assert made.items().len() == 0
         assert made.refused()[0].why == .UnclearPath
     }

@@ -17,6 +17,7 @@ priv struct Place {
 priv struct Landmark { what: Protected, reach: Reach, at: Vec<u8> }
 
 pub struct Guard {
+    priv root: Vec<u8>
     priv os: std.os.Os
     priv places: Vec<Place>
     priv rules: Vec<Rule>
@@ -45,10 +46,10 @@ priv fn strength(what: Protected, reach: Reach) -> u8 {
 }
 
 priv fn assemble(
-    os: std.os.Os, mounts: [Vec<u8>], move places: Vec<Place>, move above_root: Vec<cleanx.core.Identity>
+    os: std.os.Os, root: [u8], mounts: [Vec<u8>], move places: Vec<Place>, move above_root: Vec<cleanx.core.Identity>
 ) -> Guard fails { GuardError } {
     let .Some(points) = mount_rules(os, mounts) else { fail .MountsUnreadable(.Malformed) }
-    let guard = Guard { os, places: [], rules: [], mounts: points, landmarks: Map.new(), above_root }
+    let guard = Guard { root: root.to_vec(), os, places: [], rules: [], mounts: points, landmarks: Map.new(), above_root }
     for place in places {
         let .Some(given) = path_key(os, place.path) else { fail .Unclear(place.path.clone()) }
         let .Some(real) = path_key(os, place.found.path) else { fail .Unclear(place.found.path.clone()) }
@@ -98,7 +99,7 @@ pub fn Guard.read(root: [u8], home: [u8], trash: [Vec<u8>], data: [u8]) -> Guard
     for folder in LINUX_OPEN { places.push(locate(.SystemFolder, folder)?) }
     let above = identities_above(root)?
     let mounts = try { cleanx.platform.Mounts.all()? } catch { error => fail .MountsUnreadable(error) }
-    assemble(std.os.target(), mounts, places, above)?
+    assemble(std.os.target(), root, mounts, places, above)?
 }
 
 priv fn check_places(places: [Place]) needs { cleanx.platform.Places } fails { Refusal } {

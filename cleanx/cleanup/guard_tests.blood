@@ -61,6 +61,15 @@ test "a scan that starts inside a second path to a system folder erases nothing"
     }
 }
 
+test "a guard read for one root accepts nothing from a scan of another" {
+    let known: Vec<cleanx.platform.FakePlace> = [found(b"/usr", b"/usr", 50), found(b"/mnt/top", b"/mnt/top", 50)]
+    provide { cleanx.platform.Mounts.Memory([b"/"]), cleanx.platform.Places.Memory(known) } {
+        let guard = read_for(homes(b"/data").tree)?
+        assert answer(homes(b"/data"), 1, guard) is .None
+        assert answer(homes(b"/mnt/top/share"), 1, guard) == .Some(.PlaceChanged(b"/mnt/top/share"))
+    }
+}
+
 test "a home given through a link is protected at both of its paths" {
     let known: Vec<cleanx.platform.FakePlace> = [found(b"/home/me", b"/data/homes/me", 90)]
     let built = homes(b"/data")

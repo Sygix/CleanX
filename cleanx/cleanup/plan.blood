@@ -51,6 +51,8 @@ priv fn check_below(tree: cleanx.core.Tree, id: cleanx.core.NodeId, guard: Guard
 
 priv fn check_node(tree: cleanx.core.Tree, id: cleanx.core.NodeId, guard: Guard) -> Item fails { Refusal } {
     let .Some(parent) = tree.parent(id) else { fail .ScanRoot }
+    let root = tree.path(cleanx.core.ROOT)
+    if root != guard.root { fail .PlaceChanged(root) }
     let path = tree.path(id)
     check_path(guard.os, path, guard.rules, guard.mounts)?
     check_landmark(guard, tree, id, .Same)?

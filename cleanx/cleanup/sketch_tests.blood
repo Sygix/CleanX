@@ -84,6 +84,7 @@ priv fn is_inside(sketches: [Sketch], at: u64, dir: u64) -> bool {
 }
 
 priv struct Safe {
+    root: Vec<u8> = b"/data"
     mounts: Vec<Vec<u8>> = [b"/", b"/data/disk"]
     home: Vec<u8> = b"/home/me"
     trash: Vec<Vec<u8>> = [b"/home/me/.local/share/Trash"]
@@ -105,7 +106,7 @@ priv fn guard_on(os: std.os.Os, safe: Safe) -> Guard fails { GuardError } {
     let places: Vec<Place> = [seen_at(.Home, safe.home, safe.home, .None), seen_at(.CleanxData, safe.data, safe.data, .None)]
     for folder in safe.trash { places.push(seen_at(.TrashFolder, folder, folder, .None)) }
     for place in safe.seen { places.push(place.clone()) }
-    assemble(os, safe.mounts, places, safe.above_root.clone())?
+    assemble(os, safe.root, safe.mounts, places, safe.above_root.clone())?
 }
 
 priv fn linux(safe: Safe) -> Guard { solid_guard(.Linux, safe) }
@@ -113,5 +114,5 @@ priv fn linux(safe: Safe) -> Guard { solid_guard(.Linux, safe) }
 priv fn solid_guard(os: std.os.Os, safe: Safe) -> Guard {
     let built = (try guard_on(os, safe)).ok()
     assert built.is_some()
-    built.unwrap_or(Guard { os, places: [], rules: [], mounts: [], landmarks: Map.new(), above_root: [] })
+    built.unwrap_or(Guard { root: [], os, places: [], rules: [], mounts: [], landmarks: Map.new(), above_root: [] })
 }
