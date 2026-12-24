@@ -59,6 +59,7 @@ priv fn hear_lesson(
     s.lent = .None
     s.access.locked = cleanx.access.locked_folders(analysis.tree)
     s.analysis = .Some(analysis)
+    s.with_analysis { mut a => a.search_typed() }
     if lesson is .Completed(added) { s.access.end = .Read(added) }
     fit_list(mut s)
     learn(mut s, lesson, mut cmds, mut orders)

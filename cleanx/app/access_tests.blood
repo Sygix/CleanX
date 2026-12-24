@@ -236,3 +236,65 @@ test "a folder that holds a locked one has no box, before and after the reading"
         }
     }
 }
+
+priv fn wide_closed_disk() -> cleanx.scan.MemoryTree {
+    let disk = wide_disk(100_000)
+    let vault = disk.add(0, entry_of("coffre", true, 0, 500_000))
+    disk.block(vault, .Unreadable { errno: std.os.EACCES })
+    disk
+}
+
+priv fn keeper_of_wide_disk() -> cleanx.access.FakeAdministrator {
+    let disk = cleanx.scan.MemoryTree.new(entry_of("", true, 0, 500_001))
+    let data = disk.add(0, entry_of("data", true, 0, 1))
+    let vault = disk.add(data, entry_of("coffre", true, 0, 500_000))
+    let _ = disk.add(vault, entry_of("or", false, 700, 500_002))
+    cleanx.access.FakeAdministrator { tree: disk }
+}
+
+priv fn wide_rig() -> Rig needs { std.tasks.Tasks, std.sys.Clock, std.sys.Process, cleanx.platform.Rights } {
+    let rig = Rig { state: State.new(.Some(b"/home/me")) }
+    scan_of(mut rig, b"/data")
+    settle_with(mut rig, keeper_of_wide_disk(), wide_closed_disk())
+    rig
+}
+
+priv fn lend_to_the_reading(mut rig: Rig) needs { std.tasks.Tasks, std.sys.Clock, std.sys.Process, cleanx.platform.Rights } {
+    send(mut rig, .AskAccess)
+    send(mut rig, .Authorize)
+    let .Some(order) = rig.orders.try_pop() else { return }
+    let news: Option<News> = provide { cleanx.scan.Source.Memory(wide_closed_disk()), cleanx.access.Administrator.Memory(keeper_of_wide_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
+        answer_to(move order)
+    }
+    if move news is .Some(reading) { tell(mut rig, move reading) }
+}
+
+test "the largest files asked before a locked folder joined the tree are those of the completed tree" {
+    provide { Quiet } {
+        let rig = wide_rig()
+        send(mut rig, .ShowListing { listing: .Files { category: .None } })
+        assert rig.state.is_hunting()
+        lend_to_the_reading(mut rig)
+        assert rig.state.lent is .Some(_)
+        send(mut rig, .Tick)
+        settle_with(mut rig, keeper_of_wide_disk(), wide_closed_disk())
+        for _ in 0..2 {
+            assert !rig.state.awaits_work() && row_names(rig.state).len() == 100 && row_names(rig.state)[0] == "or"
+            send(mut rig, .Tick)
+        }
+    }
+}
+
+test "a search typed just before a locked folder joined the tree runs on the completed tree" {
+    provide { Quiet } {
+        let rig = wide_rig()
+        send(mut rig, .Search { text: "or" })
+        let typed = if rig.state.analysis is .Some(a) { a.revision } else { 0 }
+        lend_to_the_reading(mut rig)
+        assert rig.state.lent is .Some(_)
+        send(mut rig, .SearchDue { revision: typed })
+        settle_with(mut rig, keeper_of_wide_disk(), wide_closed_disk())
+        for _ in 0..3 { send(mut rig, .Tick) }
+        assert !rig.state.awaits_work() && row_names(rig.state) == ["or"]
+    }
+}

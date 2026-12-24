@@ -3,6 +3,7 @@ namespace cleanx.app
 priv const NODES: u64 = 2048
 priv const LAST_WAIT_NS: u64 = 6_000_000_000
 priv const TICK_MS: i64 = 100
+priv const HUNT_MS: i64 = 8
 
 priv fn advanced(move walk: Walk, controls: Controls, now_ns: u64) -> Walk {
     let since = walk.since_ns ?? now_ns
@@ -43,7 +44,7 @@ priv fn declare(s: State, desk: Desk, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.on_change { info => .Changed { info } }
     sh.on_close(.Close)
     sh.on_quit(.Close)
-    if s.awaits_work() { sh.every("tick", std.time.millis(TICK_MS), .Tick) }
+    if s.awaits_work() { sh.every("tick", std.time.millis(if s.is_hunting() { HUNT_MS } else { TICK_MS }), .Tick) }
     if s.window != 0 { sh.at("opened", 1, .Opened) }
     if desk.has_news() { sh.at("news", s.arrivals + 1, .Arrived) }
 }

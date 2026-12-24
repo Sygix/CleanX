@@ -268,7 +268,12 @@ pub fn State.is_pointed(s: State) -> bool {
     if shown is .Some(a) { a.is_pointed() } else { false }
 }
 
+pub fn State.is_hunting(s: State) -> bool {
+    let shown = if s.growing is .Some(_) { s.growing } else { s.analysis }
+    if shown is .Some(a) { a.is_hunting() } else { false }
+}
+
 pub fn State.awaits_work(s: State) -> bool {
     let held = if s.analysis is .Some(a) { a.is_held() } else { false }
-    s.is_busy() || s.cleanup is .Waiting { .. } || held
+    s.is_busy() || s.cleanup is .Waiting { .. } || held || s.is_hunting()
 }

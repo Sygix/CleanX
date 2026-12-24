@@ -5,6 +5,7 @@ priv const START_H: f32 = 300.0
 priv const MOST_FILES: u64 = 100
 priv const MOST_FOUND: u64 = 1000
 priv const MAPPED: u64 = 80
+priv const HUNTED_AT_ONCE: u64 = 80_000
 
 @derive(Copy, Eq, Show)
 pub enum Listing { Contents, Files { category: Option<Category> } }
@@ -54,6 +55,7 @@ pub struct Analysis {
     pub list: ui.VList
     pub charts: Charts = Charts {}
     priv tally: cleanx.core.Tally
+    priv hunt: Option<cleanx.core.Hunt> = .None
     priv guard: Option<cleanx.cleanup.Guard> = .None
     priv holders: Set<cleanx.core.NodeId> = Set.new<cleanx.core.NodeId>()
     priv holds_locked: Set<cleanx.core.NodeId>
@@ -165,6 +167,11 @@ priv fn rebuild_list(mut a: Analysis, offset: i64) {
 
 priv fn refresh_rows(mut a: Analysis) {
     let found = find_rows(a)
+    show_rows(mut a, move found)
+}
+
+priv fn show_rows(mut a: Analysis, move found: cleanx.core.Largest) {
+    a.hunt = .None
     a.rows = a.tree.sorted(found.ids, a.place.sort, a.mode)
     a.found = found.found
     a.held = false
@@ -172,10 +179,31 @@ priv fn refresh_rows(mut a: Analysis) {
     rebuild_list(mut a, a.list.offset())
 }
 
-priv fn start_rows(mut a: Analysis) {
-    refresh_rows(mut a)
+priv fn show_top(mut a: Analysis) {
     let _ = a.list.scroll_to(0)
     reveal(mut a)
+}
+
+priv fn start_rows(mut a: Analysis) {
+    if a.place.is_wide() {
+        a.hunt = .Some(a.tree.hunt(a.place.folder, most_rows(a), a.mode))
+        a.advance()
+        return
+    }
+    refresh_rows(mut a)
+    show_top(mut a)
+}
+
+pub fn Analysis.is_hunting(a: Analysis) -> bool { a.hunt is .Some(_) }
+
+pub fn Analysis.advance(mut a: Analysis) {
+    let .Some(hunt) = move std.mem.replace(mut a.hunt, .None) else { return }
+    if !hunt.advance(a.tree, HUNTED_AT_ONCE, { id => is_wanted(a, id) }) {
+        a.hunt = .Some(hunt)
+        return
+    }
+    show_rows(mut a, hunt.finish())
+    show_top(mut a)
 }
 
 priv fn category_at(a: Analysis, id: cleanx.core.NodeId) -> Category { CATEGORIES[a.tally.group(id)] }
@@ -284,7 +312,9 @@ pub fn Analysis.keep_category(mut a: Analysis, category: Category) {
 pub fn Analysis.sort_by(mut a: Analysis, key: cleanx.core.SortKey) {
     let descending = if a.place.sort.key == key { !a.place.sort.descending } else { key == .Size }
     a.place.sort = cleanx.core.Sort { key, descending }
-    start_rows(mut a)
+    a.rows = a.tree.sorted(a.rows, a.place.sort, a.mode)
+    rebuild_list(mut a, 0)
+    reveal(mut a)
 }
 
 pub fn Analysis.type_search(mut a: Analysis, text: str) -> u64 {
@@ -294,7 +324,10 @@ pub fn Analysis.type_search(mut a: Analysis, text: str) -> u64 {
 }
 
 pub fn Analysis.apply_search(mut a: Analysis, revision: u64) {
-    if revision != a.revision { return }
+    if revision == a.revision { a.search_typed() }
+}
+
+pub fn Analysis.search_typed(mut a: Analysis) {
     let wanted = cleanx.core.folded(std.bytes.of_str(std.text.trim(a.text)))
     if wanted == a.place.wanted { return }
     a.place.wanted = wanted
@@ -344,7 +377,7 @@ pub fn Analysis.follow(mut a: Analysis, before: Analysis) {
     a.revision = before.revision
     a.list_h = before.list_h
     a.pointed = before.pointed
-    if a.is_pointed() {
+    if a.is_pointed() && !before.is_hunting() {
         a.rows = in_known_order(before.rows, a.rows)
         a.held = true
     }

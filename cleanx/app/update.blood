@@ -147,6 +147,7 @@ priv fn change_scan(mut s: State, change: |move Walk| -> Walk) {
 priv fn tick(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
     if s.stalled && s.job is .Cleaning(sweep) && sweep.stop == .Leave { cmds.quit() }
     s.with_analysis { mut a => a.settle() }
+    s.explore { mut a => a.advance() }
     let .Scanning(scan) = s.job else { return }
     if s.screen != .Analysis || scan.looking || scan.elapsed_ms < scan.next_look_ms { return }
     let place = if s.growing is .Some(a) { a.place.clone() } else { Place {} }

@@ -109,6 +109,33 @@ test "a folder of 100,000 entries builds only the rows in view, at the top and a
     assert b.list.shown().end == 100_000 && b.list.shown().first > 99_000
 }
 
+test "a long search keeps the rows shown until its own are ready, and a newer one takes its place" {
+    let rig = provide { Quiet } { opened(wide_disk(100_000)) }
+    for text in ["f1999", "f19999"] {
+        send(mut rig, .Search { text: text.clone() })
+        let .Some(a) = rig.state.analysis else { assert false; return }
+        send(mut rig, .SearchDue { revision: a.revision })
+        assert row_names(rig.state).len() == 100_000 && rig.state.awaits_work()
+        send(mut rig, .SortBy { key: .Name })
+    }
+    let ticks: u64 = 0
+    while rig.state.awaits_work() && ticks < 10 {
+        send(mut rig, .Tick)
+        ticks += 1
+    }
+    let names = row_names(rig.state)
+    assert ticks < 10 && names.len() == 10 && names[0] == "f199999" && names[9] == "f199990"
+}
+
+test "opening a folder gives up the search that was running" {
+    let rig = provide { Quiet } { opened(wide_disk(100_000)) }
+    send(mut rig, .KeepCategory { category: .Images })
+    assert rig.state.awaits_work()
+    send(mut rig, .OpenFolder { id: cleanx.core.ROOT })
+    send(mut rig, .Tick)
+    assert !rig.state.awaits_work() && row_names(rig.state).len() == 100_000
+}
+
 test "the arrows bring back a selection that was scrolled out of sight" {
     let rig = provide { Quiet } { opened(wide_disk(1000)) }
     let w = scene_of(rig)
