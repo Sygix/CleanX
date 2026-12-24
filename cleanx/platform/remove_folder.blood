@@ -18,12 +18,12 @@ priv const DT_DIR: u8 = 4
 priv const ESTALE: i32 = 116
 
 priv fn freed_bytes(st: std.sys.CStat) -> u64 {
-    if is_dir(st) || std.sys.stat_nlink(st) == 1 { std.sys.stat_blocks(st).to_u64() * 512 } else { 0 }
+    if is_dir(st) || std.sys.stat_nlink(st) == 1 { std.sys.stat_blocks(st).to_u64().saturating_mul(512) } else { 0 }
 }
 
 priv fn count_removed(mut report: RemoveReport, st: std.sys.CStat) {
     report.removed += 1
-    report.bytes += freed_bytes(st)
+    report.bytes = report.bytes.saturating_add(freed_bytes(st))
 }
 
 priv fn remove_entry(dir: std.os.DirFd, name: [u8], mut report: RemoveReport) -> i32 needs { std.os.Libc } {
