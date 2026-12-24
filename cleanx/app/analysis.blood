@@ -247,9 +247,15 @@ pub fn Analysis.view_folder(mut a: Analysis, id: cleanx.core.NodeId) {
 
 priv fn folders_of(tree: cleanx.core.Tree) -> Set<cleanx.core.NodeId> {
     let folders: Set<cleanx.core.NodeId> = Set.new<cleanx.core.NodeId>()
-    for ix in 0..tree.len() {
-        let id = cleanx.core.NodeId { ix: ix.to_u32() }
-        if tree.kind(id) is .Dir { let _ = folders.insert(id) }
+    let _ = folders.insert(cleanx.core.ROOT)
+    let pending: Vec<cleanx.core.NodeId> = [cleanx.core.ROOT]
+    while pending.try_pop() is .Some(folder) {
+        for child in tree.children(folder) {
+            if tree.kind(child) is .Dir {
+                let _ = folders.insert(child)
+                pending.push(child)
+            }
+        }
     }
     folders
 }
