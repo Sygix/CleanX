@@ -125,7 +125,7 @@ priv fn is_acknowledged(text: cleanx.look.Confirmation) -> bool {
 }
 
 priv fn launch(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
-    if !(s.job is .Idle) { return }
+    if !(s.job is .Idle) || s.lent is .Some(_) { return }
     match move std.mem.replace(mut s.cleanup, .Empty) {
         .Ready(review) if review.mode == .Trash => send_plan(mut s, review, mut cmds, mut orders)
         .Asking(question) if is_acknowledged(question.text) => send_plan(mut s, question.review, mut cmds, mut orders)

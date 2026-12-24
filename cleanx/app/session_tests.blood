@@ -208,3 +208,40 @@ test "a size mode chosen while a cleanup runs does not lose what the cleanup rem
         assert total(rig.state) == 2650 && marked_ids(rig.state).is_empty()
     }
 }
+
+priv fn asked(mut rig: Rig)
+    needs {
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
+        cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+    }
+{
+    settle(mut rig)
+    scan_of(mut rig, b"/data")
+    settle(mut rig)
+    send(mut rig, .Mark { id: node_at(rig.state, "/data/films") })
+    send(mut rig, .Go { screen: .Cleanup })
+    settle(mut rig)
+    send(mut rig, .PickMode { mode: .Permanent })
+    send(mut rig, .Clean)
+}
+
+test "a confirmed deletion waits for the analysis to come back, so that what it erases leaves the tree" {
+    provide {
+        Quiet, cleanx.scan.Source.Memory(small_disk()), cleanx.platform.Volumes.Memory([]), cleanx.platform.Mounts.Memory([b"/"])
+        cleanx.platform.Places.Memory([]), cleanx.platform.Trash.Memory([]), cleanx.platform.Remover.Memory(erasable())
+        Journal.Memory(cleanx.history.Settings {}, .None)
+    } {
+        let rig = Rig { state: State.new(""), orders: first_orders() }
+        asked(mut rig)
+        let look = rig.orders.pop() catch { std.NotFound {} => .ReadVolumes }
+        send(mut rig, .PickSize { mode: .Apparent })
+        let .Some(seen) = carry_out(own_folders(), move look, Dials.new()) else { assert false; return }
+        tell(mut rig, move seen)
+        confirm(mut rig)
+        assert is_confirming(rig.state) && !asks_to_erase(rig)
+        settle(mut rig)
+        confirm(mut rig)
+        settle(mut rig)
+        assert total(rig.state) == 10 && marked_ids(rig.state).is_empty()
+    }
+}
