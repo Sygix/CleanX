@@ -243,3 +243,18 @@ test "the pointer tells a button from a text field and from the page" {
     act(mut w, mut rig, .Move { x: 2.0, y: 2.0 })
     assert w.pointer_cursor() == .Default
 }
+
+test "a path typed quickly keeps its order" {
+    let letters = [47u32, 117, 115, 114, 47, 115, 104, 97, 114, 101, 47, 100, 111, 99, 47, 103, 105, 116]
+    for burst in [1u64, 2, 3, 5, 18] {
+        let rig = Rig { state: State.new("") }
+        let w = scene_of(rig)
+        let .Some(at) = w.rect_of(path_id()) else { assert false; return }
+        click(mut w, mut rig, at.x + 30.0, at.y + at.h * 0.5)
+        for i in 0..letters.len() {
+            w.input_with(mut rig, .Key { key: .Char { ch: letters[i] } }, draw_rig, on)
+            if (i + 1) % burst == 0 { show_frame(mut w, rig) }
+        }
+        assert rig.state.home.path == "/usr/share/doc/git"
+    }
+}

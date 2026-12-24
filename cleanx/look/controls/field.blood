@@ -28,7 +28,7 @@ priv fn field_line<Msg>(mut v: ui.View<Msg>, f: Field, width: f32, look: Look, s
         let slack = (height - LINE_H) * 0.5
         let inner = v.style(ui.Style {
             font: BODY
-            color: .Some(if f.value == "" { look.quiet } else { look.text })
+            color: .Some(if f.value == "" { ui.Color.clear() } else { look.text })
             caret_ink: .Some(look.accent_ink)
             bg: .Some(ui.Color.clear())
             radius: RADIUS_CONTROL
@@ -38,8 +38,11 @@ priv fn field_line<Msg>(mut v: ui.View<Msg>, f: Field, width: f32, look: Look, s
             v.describe(ui.DISABLED, "${f.label}, ${f.value}")
             paint_fitted(mut v, f.value, ui.Rect.new(left, slack, width - left - f.size.pad_x(), LINE_H), BODY, look.text)
         } else {
-            v.field("input", if f.hint == "" { f.label } else { f.hint }, f.value, ui.FieldSpec { w: .Fill, h: .Fill, style: inner }) { move text => send(text) }
-            v.describe(0, f.label)
+            v.field("input", f.label, f.value, ui.FieldSpec { w: .Fill, h: .Fill, style: inner }) { move text => send(text) }
+            if f.value == "" {
+                v.stack("hint", ui.Box.fill()) { mut v => paint_fitted(mut v, if f.hint == "" { f.label } else { f.hint }, ui.Rect.new(left, slack, width - left - f.size.pad_x(), LINE_H), BODY, look.quiet) }
+                v.decorative()
+            }
         }
         if searching {
             v.canvas_static("sign", ui.Size { w: left, h: height }) { mut c => draw_sign(mut c, .Search, Pen.at(SPACE_S, (height - side) * 0.5, side, look.quiet)) }
