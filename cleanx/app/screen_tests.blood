@@ -7,7 +7,7 @@ priv fn wide_disk(entries: u64) -> cleanx.scan.MemoryTree {
 }
 
 priv fn opened(move disk: cleanx.scan.MemoryTree) -> Rig needs { std.tasks.Tasks, std.sys.Clock, std.sys.Process } {
-    let rig = Rig { state: State.new("") }
+    let rig = Rig { state: State.new(.Some(b"/home/me")) }
     provide { cleanx.scan.Source.Memory(disk), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
         scan_of(mut rig, b"/data")
         settle(mut rig)
@@ -133,7 +133,7 @@ test "every part of the analysis stays inside the window from the smallest size 
     let sizes: [(f32, f32); 5] = [(900.0, 600.0), (1000.0, 700.0), (1280.0, 800.0), (1600.0, 1000.0), (2560.0, 1440.0)]
     for (w, h) in sizes {
         let rig = provide { Quiet } { opened(small_disk()) }
-        send(mut rig, .Resized { w, h })
+        send(mut rig, .Changed { info: ui.WindowInfo { w, h } })
         send(mut rig, .Mark { id: node_at(rig.state, "/data/films") })
         let scene = scene_of(rig)
         for id in [row(0), panel_id(rig.state), sort_id(), tree_id(), review_id()] {
@@ -144,7 +144,7 @@ test "every part of the analysis stays inside the window from the smallest size 
 }
 
 test "the figure of a whole volume is expected only when no other volume shares its space" {
-    let rig = Rig { state: State.new("") }
+    let rig = Rig { state: State.new(.Some(b"/home/me")) }
     let shared = cleanx.platform.Volume { mount_point: b"/backup", ..some_volume() }
     let other = cleanx.platform.Volume { mount_point: b"/other", group: "y", ..some_volume() }
     tell(mut rig, .Volumes { found: .Ok([some_volume(), shared, other]) })
@@ -152,42 +152,8 @@ test "the figure of a whole volume is expected only when no other volume shares 
     assert expected_bytes(rig.state, b"/data") is .None && expected_bytes(rig.state, b"/other/below") is .None
 }
 
-priv fn folder_row(rig: Rig, at: u64) -> ui.Id {
-    cleanx.look.dialog_body_id(ui.key(ROOT_KEY).child("browser")).child("names ${rig.state.last_ticket}").child("name $at")
-}
-
-test "a folder opened from a scrolled list shows its own folders from the first one" {
-    let rig = Rig { state: State.new("") }
-    send(mut rig, .Browse)
-    let many = [std.bytes.of_str("folder $at") for at in 0..40]
-    let request = rig.state.last_ticket
-    tell(mut rig, .Folder { request, found: .Ok(cleanx.scan.Subfolders { path: b"/", names: many }) })
-    let w = scene_of(rig)
-    let .Some(first) = w.rect_of(folder_row(rig, 0)) else { assert false; return }
-    act(mut w, mut rig, .Wheel { x: first.x + 20.0, y: first.y + 20.0, dy: 600.0 })
-    let .Some(moved) = w.rect_of(folder_row(rig, 0)) else { assert false; return }
-    assert moved.y < first.y - 100.0
-    send(mut rig, .BrowseInto { at: 20 })
-    let opened = rig.state.last_ticket
-    tell(mut rig, .Folder { request: opened, found: .Ok(cleanx.scan.Subfolders { path: b"/home", names: [b"camille", b"noa"] }) })
-    w.invalidate()
-    show_frame(mut w, rig)
-    show_frame(mut w, rig)
-    let .Some(shown_at) = w.rect_of(folder_row(rig, 0)) else { assert false; return }
-    assert shown_at.y == first.y
-}
-
-test "Escape closes the folder browser and gives the focus back to its button" {
-    let rig = Rig { state: State.new("") }
-    let w = scene_of(rig)
-    act(mut w, mut rig, .Activate { id: browse_id() })
-    assert rig.state.home.browser is .Some(_) && w.focused() == browser_close_id()
-    type_key(mut w, mut rig, .Escape)
-    assert rig.state.home.browser is .None && w.focused() == browse_id()
-}
-
 test "clearing the history asks first, with the focus on the way out" {
-    let rig = Rig { state: State.new("") }
+    let rig = Rig { state: State.new(.Some(b"/home/me")) }
     let w = scene_of(rig)
     send(mut rig, .Go { screen: .Settings })
     w = scene_of(rig)
@@ -207,19 +173,18 @@ test "the permanent deletion dialog erases nothing on Escape and gives the focus
         Journal.Memory(cleanx.history.Settings {}, .None)
     } {
         settle(mut rig)
-        send(mut rig, .PickMode { mode: .Permanent })
-        send(mut rig, .Clean)
+        send(mut rig, .Clean { mode: .Permanent })
         settle(mut rig)
     }
     let w = scene_of(rig)
     act(mut w, mut rig, .Focus { id: confirm_cancel_id() })
     assert w.focused() == confirm_cancel_id()
     type_key(mut w, mut rig, .Escape)
-    assert !is_confirming(rig.state) && rig.orders.is_empty() && w.focused() == clean_id()
+    assert !is_confirming(rig.state) && rig.orders.is_empty() && w.focused() == erase_id()
 }
 
 test "the title bar appears only when the system draws none" {
-    let rig = Rig { state: State.new("") }
+    let rig = Rig { state: State.new(.Some(b"/home/me")) }
     let close = page_id().child("header").child("bar").child("frame").child("close")
     let w = scene_of(rig)
     assert w.rect_of(close) is .None
@@ -232,29 +197,3 @@ test "the title bar appears only when the system draws none" {
     }
 }
 
-test "the pointer tells a button from a text field and from the page" {
-    let rig = Rig { state: State.new("/data") }
-    let w = scene_of(rig)
-    for (id, cursor) in [(path_id(), ui.PointerCursor.Text), (browse_id(), ui.PointerCursor.Pointer)] {
-        let .Some(at) = w.rect_of(id) else { assert false; return }
-        act(mut w, mut rig, .Move { x: at.x + at.w * 0.5, y: at.y + at.h * 0.5 })
-        assert w.pointer_cursor() == cursor
-    }
-    act(mut w, mut rig, .Move { x: 2.0, y: 2.0 })
-    assert w.pointer_cursor() == .Default
-}
-
-test "a path typed quickly keeps its order" {
-    let letters = [47u32, 117, 115, 114, 47, 115, 104, 97, 114, 101, 47, 100, 111, 99, 47, 103, 105, 116]
-    for burst in [1u64, 2, 3, 5, 18] {
-        let rig = Rig { state: State.new("") }
-        let w = scene_of(rig)
-        let .Some(at) = w.rect_of(path_id()) else { assert false; return }
-        click(mut w, mut rig, at.x + 30.0, at.y + at.h * 0.5)
-        for i in 0..letters.len() {
-            w.input_with(mut rig, .Key { key: .Char { ch: letters[i] } }, draw_rig, on)
-            if (i + 1) % burst == 0 { show_frame(mut w, rig) }
-        }
-        assert rig.state.home.path == "/usr/share/doc/git"
-    }
-}

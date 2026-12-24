@@ -33,30 +33,61 @@ pub fn carry_out(own: OwnFolders, move order: Order, dials: Dials) -> Option<New
             .Some(.Written { task: .Record, done: try Journal.record_scan(cancelled_scan(path, counts, elapsed_ms)) })
         }
         .RecordCleanup { record } => .Some(.Written { task: .Record, done: try Journal.record_cleanup(record) })
+        .OpenTrash => .Some(.TrashOpened { done: open_trash() })
         .ClearHistory => .Some(.Written { task: .Clear, done: try Journal.clear() })
     }
 }
 
-priv fn date_of(at: std.time.Timestamp) -> str needs { std.sys.Clock } {
-    let local = std.time.local(at) catch { std.sys.IoError { .. } => return "date inconnue" }
-    std.time.format_civil(local, "%d/%m/%Y %H:%M")
+priv const DAY_NS: i64 = 86_400_000_000_000
+priv const MONTHS: [str; 12] = [
+    "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"
+]
+
+priv fn number_in(moment: std.time.DateTime, part: str) -> u64 { std.text.parse_u64(std.time.format_civil(moment, part)) ?? 0 }
+
+priv fn day_words(moment: std.time.DateTime, today: std.time.DateTime, yesterday: std.time.DateTime) -> str {
+    let day = std.time.format_civil(moment, "%Y%m%d")
+    if day == std.time.format_civil(today, "%Y%m%d") { return "aujourd’hui" }
+    if day == std.time.format_civil(yesterday, "%Y%m%d") { return "hier" }
+    let month = MONTHS[std.num.clamp(number_in(moment, "%m"), 1, 12) - 1]
+    let year = number_in(moment, "%Y")
+    "${number_in(moment, "%d")} $month${if year == number_in(today, "%Y") { "" } else { " $year" }}"
+}
+
+priv fn date_of(at: std.time.Timestamp, now: std.time.Timestamp) -> str needs { std.sys.Clock } {
+    try {
+        let moment = std.time.local(at)?
+        let day = day_words(moment, std.time.local(now)?, std.time.local(std.time.Timestamp { ns: now.ns - DAY_NS })?)
+        "$day, ${std.time.format_civil(moment, "%H:%M")}"
+    } catch { std.sys.IoError { .. } => "date inconnue" }
+}
+
+priv const OPENING_NS: u64 = 10_000_000_000
+
+priv fn open_trash() -> bool needs { std.sys.Process } {
+    let open = std.sys.command("gio")
+    for word in ["open", "trash:///"] { std.sys.arg(mut open, word) }
+    std.sys.timeout(mut open, OPENING_NS)
+    let _ = std.sys.Process.run(open) catch { std.sys.IoError { .. } | std.sys.Nonzero { .. } => return false }
+    true
 }
 
 priv fn past_events() -> Vec<PastEvent> needs { Journal, std.sys.Clock } fails { cleanx.history.StoreError } {
     let past: Vec<PastEvent> = []
+    let now = std.sys.Clock.wall()
     for event in Journal.recent(SHOWN_EVENTS)? {
         let at = match event {
             .Scan(record) => record.started_at
             .Cleanup(record) => record.at
         }
-        past.push(PastEvent { event: event.clone(), date: date_of(at) })
+        past.push(PastEvent { event: event.clone(), date: date_of(at, now) })
     }
     past
 }
 
 priv fn carry_study(request: u64, move analysis: Analysis, move study: Study) -> News {
     let lesson: Lesson = match move study {
-        .Plan { mode, guard } => .Planned(review_of(analysis, mode, guard))
+        .Plan { guard } => .Planned(review_of(analysis, guard))
         .Forget { gone } => {
             analysis.forget(gone)
             .Refreshed
@@ -73,13 +104,31 @@ priv fn surveyed(tree: cleanx.core.Tree, plan: cleanx.cleanup.Plan) -> Vec<Surve
     [Surveyed { path: item.path.clone(), is_folder: item.expect.dir, before: tree.contents(item.id) } for item in plan.items()]
 }
 
-priv fn review_of(a: Analysis, mode: cleanx.cleanup.Mode, guard: cleanx.cleanup.Guard) -> Review {
+priv fn item_of(tree: cleanx.core.Tree, root: [u8], item: cleanx.cleanup.Item, at: u64) -> Item {
+    let is_folder = item.expect.dir
+    Item {
+        id: item.id
+        at
+        name: cleanx.look.display_name(last_name(item.path))
+        place: if above(item.path) is .Some(folder) && folder.len() > root.len() { below(root, folder) } else { "" }
+        size: item.size
+        files: if is_folder { tree.file_count(item.id) } else { 0 }
+        is_folder
+    }
+}
+
+priv fn review_of(a: Analysis, guard: cleanx.cleanup.Guard) -> Review {
     let plan = cleanx.cleanup.plan(a.tree, a.marked.items(), guard)
-    let items = plan.items()
-    let largest_first = [at for at in 0u64..items.len()]
-    largest_first.sort_by { x, y => items[y].size.cmp(items[x].size) }
+    let root = a.tree.path(cleanx.core.ROOT)
+    let chosen = plan.items()
+    let items = [item_of(a.tree, root, chosen[at], at) for at in 0u64..chosen.len()]
+    items.sort_by { x, y => y.size.cmp(x.size) }
+    let refused = [Refused {
+        name: if a.tree.contains(entry.id) { below(root, a.tree.path(entry.id)) } else { "" }
+        why: "Restera en place : ${refusal_text(entry.why)}."
+    } for entry in plan.refused()]
     let seen = surveyed(a.tree, plan)
-    Review { plan, mode, largest_first, seen }
+    Review { plan, items, refused, seen }
 }
 
 priv fn cancelled_scan(path: [u8], counts: cleanx.scan.Counts, elapsed_ms: u64) -> cleanx.history.ScanRecord needs { std.sys.Clock } {

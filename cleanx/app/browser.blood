@@ -1,0 +1,202 @@
+namespace cleanx.app
+
+priv const TYPING_PAUSE_MS: i64 = 200
+
+pub fn Browser.target(b: Browser) -> Vec<u8> {
+    match b.typed {
+        .Settled => b.here.at.clone()
+        .Checking { .. } => std.bytes.of_str(std.text.trim(b.text))
+        .Wrong { .. } => []
+    }
+}
+
+pub fn Browser.current(b: Browser) -> Option<u64> {
+    let .Some(beside) = b.beside else { return .None }
+    let .Ready(folders) = beside.folders else { return .None }
+    let name = last_name(b.here.at)
+    folders.find_index({ folder => folder.name.view_of().eq(name) })
+}
+
+pub fn Browser.beside_rows(b: Browser) -> u64 {
+    let .Some(level) = b.beside else { return 1 }
+    level.count() + (if b.current() is .None { 1 } else { 0 })
+}
+
+pub fn Browser.shows_current(b: Browser) -> bool {
+    let .Some(level) = b.beside else { return true }
+    let seen = level.list.shown()
+    let at = b.current() ?? 0
+    at >= seen.first && at < seen.end
+}
+
+priv fn Level.count(l: Level) -> u64 { if l.folders is .Ready(folders) { folders.len() } else { 0 } }
+
+priv fn lay(mut level: Level, rows: u64, height: f32, wanted: Option<u64>) {
+    let offset = level.list.offset()
+    level.list = list_of(rows, height)
+    let _ = level.list.scroll_to(offset)
+    if wanted is .Some(row) { bring_into_view(mut level.list, row, height) }
+}
+
+priv fn with_level(mut s: State, side: Side, change: |mut Level| -> ()) {
+    with_browser(mut s) { mut browser =>
+        if side == .Inside {
+            change(mut browser.here)
+        } else if move std.mem.replace(mut browser.beside, .None) is .Some(level) {
+            change(mut level)
+            browser.beside = .Some(level)
+        }
+    }
+}
+
+pub fn lay_columns(mut s: State) {
+    let height = folders_h(s)
+    let .Some(browser) = s.home.browser else { return }
+    let current = browser.current() ?? 0
+    let rows = browser.beside_rows()
+    let inside = browser.here.count()
+    with_level(mut s, .Beside) { mut level => lay(mut level, rows, height, .Some(current)) }
+    with_level(mut s, .Inside) { mut level => lay(mut level, inside, height, .None) }
+}
+
+priv fn focus_inside(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
+    let height = folders_h(s)
+    with_level(mut s, .Inside) { mut level => bring_into_view(mut level.list, at, height) }
+    cmds.focus(inside_id(at))
+}
+
+priv fn ask_level(mut s: State, at: [u8], mut orders: Vec<Order>) -> Level {
+    let request = take_ticket(mut s)
+    orders.push(.ReadFolder { request, path: at.to_vec() })
+    Level { request, at: at.to_vec(), list: list_of(0, 0.0) }
+}
+
+priv fn level_at(mut s: State, mut known: Vec<Level>, at: [u8], mut orders: Vec<Order>) -> Level {
+    for i in 0..known.len() {
+        if known[i].at.view_of().eq(at) { return known.swap_remove(i) catch { std.NotFound {} => ask_level(mut s, at, mut orders) } }
+    }
+    ask_level(mut s, at, mut orders)
+}
+
+priv fn known_levels(mut s: State) -> Vec<Level> {
+    let known: Vec<Level> = []
+    if move std.mem.replace(mut s.home.browser, .None) is .Some(browser) {
+        let Browser { here, beside, .. } = move browser
+        known.push(here)
+        if move beside is .Some(level) { known.push(level) }
+    }
+    known
+}
+
+priv fn visit(mut s: State, move path: Vec<u8>, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    let known = known_levels(mut s)
+    let beside: Option<Level> = .None
+    if above(path) is .Some(parent) { beside = .Some(level_at(mut s, mut known, parent, mut orders)) }
+    let here = level_at(mut s, mut known, path, mut orders)
+    s.home.browser = .Some(Browser { text: shown(path), here, beside })
+    lay_columns(mut s)
+    cmds.focus(current_folder_id())
+}
+
+priv fn with_browser(mut s: State, change: |mut Browser| -> ()) {
+    if move std.mem.replace(mut s.home.browser, .None) is .Some(browser) {
+        change(mut browser)
+        s.home.browser = .Some(browser)
+    }
+}
+
+priv fn type_folder(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) {
+    let request = take_ticket(mut s)
+    with_browser(mut s) { mut browser =>
+        browser.typed = if std.text.trim(text).is_empty() { .Settled } else { .Checking { request } }
+        browser.text = text.clone()
+    }
+    cmds.after(std.time.millis(TYPING_PAUSE_MS), .FolderDue { request })
+}
+
+priv fn check_typed(mut s: State, request: u64, mut orders: Vec<Order>) {
+    let .Some(browser) = s.home.browser else { return }
+    if browser.typed == (.Checking { request }) { orders.push(.ReadFolder { request, path: browser.target() }) }
+}
+
+priv fn hear_typed(mut s: State, move found: Result<cleanx.scan.Subfolders, cleanx.scan.ScanFailure>, mut orders: Vec<Order>) {
+    let .Some(browser) = s.home.browser else { return }
+    let text = browser.text.clone()
+    let typed = browser.target()
+    let here = match move found {
+        .Ok(folder) => Level { request: 0, at: folder.path, folders: .Ready(folder.folders), list: list_of(0, 0.0) }
+        .Err(why) => if why is .Denied {
+            Level { request: 0, at: typed, folders: .Failed(why), list: list_of(0, 0.0) }
+        } else {
+            with_browser(mut s) { mut wrong => wrong.typed = .Wrong { why } }
+            return
+        }
+    }
+    let known = known_levels(mut s)
+    let beside: Option<Level> = .None
+    if above(here.at) is .Some(parent) { beside = .Some(level_at(mut s, mut known, parent, mut orders)) }
+    s.home.browser = .Some(Browser { text, here, beside })
+    lay_columns(mut s)
+}
+
+priv fn hear_folder(
+    mut s: State, request: u64, move found: Result<cleanx.scan.Subfolders, cleanx.scan.ScanFailure>, mut orders: Vec<Order>,
+) {
+    if s.home.browser is .Some(browser) && browser.typed == (.Checking { request }) {
+        hear_typed(mut s, found, mut orders)
+        return
+    }
+    let folders: Fetched<Vec<cleanx.scan.Subfolder>, cleanx.scan.ScanFailure> = match move found {
+        .Ok(folder) => .Ready(folder.folders)
+        .Err(why) => .Failed(why)
+    }
+    if move std.mem.replace(mut s.home.browser, .None) is .Some(browser) {
+        if browser.here.request == request {
+            browser.here.folders = folders
+        } else if move std.mem.replace(mut browser.beside, .None) is .Some(level) {
+            if level.request == request { level.folders = folders }
+            browser.beside = .Some(level)
+        }
+        s.home.browser = .Some(browser)
+    }
+    lay_columns(mut s)
+}
+
+priv fn folder_in(level: Level, at: u64) -> Option<Vec<u8>> {
+    let .Ready(folders) = level.folders else { return .None }
+    if at < folders.len() { .Some(child_path(level.at, folders[at].name)) } else { .None }
+}
+
+priv fn folder_at(browser: Browser, side: Side, at: u64) -> Option<Vec<u8>> {
+    if side == .Inside { return folder_in(browser.here, at) }
+    if browser.beside is .Some(level) { folder_in(level, at) } else { .None }
+}
+
+priv fn use_folder(
+    mut s: State, side: Side, at: u64, event: cleanx.look.FolderEvent, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>,
+) {
+    let .Some(browser) = s.home.browser else { return }
+    let next: Option<Vec<u8>> = .None
+    match event {
+        .Leave { back } => cmds.focus(if back { folder_field_id() } else { browser_close_id() })
+        .Open => next = folder_at(browser, side, at)
+        .Into => match side {
+            .Beside => { if folder_at(browser, .Inside, 0) is .Some(_) { focus_inside(mut s, 0, mut cmds) } }
+            .Inside => next = folder_at(browser, side, at)
+        }
+        .Out => match side {
+            .Beside => next = above(browser.here.at)
+            .Inside => cmds.focus(current_folder_id())
+        }
+        .Scroll { dy } => with_level(mut s, side) { mut level => let _ = level.list.scroll_by(dy) }
+        .Previous | .Next => {
+            if event is .Previous && at == 0 { return }
+            let to = if event is .Next { at + 1 } else { at - 1 }
+            match side {
+                .Beside => next = folder_at(browser, side, to)
+                .Inside => { if folder_at(browser, side, to) is .Some(_) { focus_inside(mut s, to, mut cmds) } }
+            }
+        }
+    }
+    if next is .Some(path) { visit(mut s, path, mut cmds, mut orders) }
+}

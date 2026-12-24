@@ -1,7 +1,7 @@
 namespace cleanx.app.tour
 
-priv const MIB: u64 = 1_048_576
-priv const GIB: u64 = 1_073_741_824
+priv const MO: u64 = 1_000_000
+priv const GO: u64 = 1_000_000_000
 
 struct Disk { tree: cleanx.scan.MemoryTree, known: Vec<cleanx.platform.FakeEntry> = [], ids: Vec<(str, u64)> = [], next: u64 = 1, seed: u64 = 11 }
 
@@ -82,7 +82,7 @@ fn invented_disk(base: str) -> Disk {
         let folder = d.folder(base, shelf.path)
         for i in 1..=shelf.count {
             let part = d.random(1000) + 20
-            let size = std.num.max(shelf.largest * MIB * part / 1020 / (1 + i / 6), 4096)
+            let size = std.num.max(shelf.largest * MO * part / 1020 / (1 + i / 6), 4096)
             let name = if shelf.extension == "" { "${shelf.stem}-$i" } else { "${shelf.stem} $i.${shelf.extension}" }
             let _ = d.put(folder, "$base/${shelf.path}", name, false, size)
         }
@@ -100,31 +100,42 @@ fn close_folders(mut d: Disk, base: str) {
 priv fn volume(at: str, fs: str, total: u64, used: u64, kind: cleanx.platform.VolumeKind, group: str) -> cleanx.platform.Volume {
     cleanx.platform.Volume {
         mount_point: std.bytes.of_str(at), fs: fs.clone(), kind, group: group.clone()
-        space: cleanx.platform.Space { total: total * GIB, used: used * GIB, available: (total - used) * GIB }
+        space: cleanx.platform.Space { total: total * GO, used: used * GO, available: (total - used) * GO }
     }
 }
 
 fn volumes() -> Vec<cleanx.platform.Volume> {
     [
-        volume("/", "btrfs", 512, 431, .Local, "a"), volume("/home", "btrfs", 512, 431, .Local, "a")
+        volume("/", "btrfs", 512, 407, .Local, "a"), volume("/home", "btrfs", 512, 407, .Local, "a")
+        volume("/snapshots", "btrfs", 512, 407, .Local, "a"), volume("/boot/efi", "vfat", 1, 0, .Local, "d")
         volume("/mnt/Archives photo", "xfs", 4000, 1530, .Local, "b"), volume("/media/Clé USB", "exfat", 64, 62, .Removable, "c")
     ]
 }
 
 fn past(now: std.time.Timestamp) -> Vec<cleanx.app.PastEvent> {
     let scan = cleanx.history.ScanRecord {
-        path: b"/home/camille".to_vec(), started_at: now, duration_ms: 4200, outcome: .Complete, bytes: 187 * GIB, files: 81_220, folders: 9_410, errors: 0
+        path: b"/home/camille".to_vec(), started_at: now, duration_ms: 4200, outcome: .Complete, bytes: 187 * GO, files: 81_220, folders: 9_410, errors: 0
     }
     let clean = cleanx.history.CleanupRecord {
-        at: now, mode: .Trash, counts: cleanx.history.CleanupCounts { trashed: 12 }, bytes_freed: 0, bytes_trashed: 9 * GIB
+        at: now, mode: .Trash, counts: cleanx.history.CleanupCounts { trashed: 12 }, bytes_freed: 0, bytes_trashed: 9 * GO
     }
     [
-        cleanx.app.PastEvent { date: "14/11/2026 18:22", event: .Cleanup(clean.clone()) }
-        cleanx.app.PastEvent { date: "14/11/2026 18:19", event: .Scan(scan.clone()) }
-        cleanx.app.PastEvent { date: "02/11/2026 09:41", event: .Scan(cleanx.history.ScanRecord { path: b"/".to_vec(), outcome: .Partial, bytes: 68 * GIB, ..scan.clone() }) }
-        cleanx.app.PastEvent { date: "27/10/2026 21:03", event: .Cleanup(cleanx.history.CleanupRecord {
-            mode: .Permanent, bytes_freed: 31 * GIB, counts: cleanx.history.CleanupCounts { deleted: 3, failed: 1 }, ..clean
+        cleanx.app.PastEvent { date: "hier, 18:22", event: .Cleanup(clean.clone()) }
+        cleanx.app.PastEvent { date: "hier, 18:19", event: .Scan(scan.clone()) }
+        cleanx.app.PastEvent { date: "2 novembre, 09:41", event: .Scan(cleanx.history.ScanRecord { path: b"/".to_vec(), outcome: .Partial, bytes: 68 * GO, ..scan.clone() }) }
+        cleanx.app.PastEvent { date: "27 octobre, 21:03", event: .Cleanup(cleanx.history.CleanupRecord {
+            mode: .Permanent, bytes_freed: 31 * GO, counts: cleanx.history.CleanupCounts { deleted: 3, failed: 1 }, ..clean
         }) }
-        cleanx.app.PastEvent { date: "27/10/2026 20:55", event: .Scan(cleanx.history.ScanRecord { path: b"/media/Cl\xc3\xa9 USB".to_vec(), outcome: .Cancelled, ..scan }) }
+        cleanx.app.PastEvent { date: "27 octobre, 20:55", event: .Scan(cleanx.history.ScanRecord { path: b"/media/Cl\xc3\xa9 USB".to_vec(), outcome: .Cancelled, ..scan }) }
     ]
+}
+
+fn folders_in(path: [u8]) -> cleanx.scan.Subfolders {
+    let names: Vec<str> = if path.ends_with(b"/Documents") {
+        ["Comptes", "Études", "Factures", "Famille", "Voyages"]
+    } else {
+        ["Bureau", "Documents", "Images", "Machines virtuelles", "Musique", "Projets", "Téléchargements", "Vidéos", ".cache", ".local"]
+    }
+    let folders = [cleanx.scan.Subfolder { name: std.bytes.of_str(name), locked: name == "Études" } for name in names]
+    cleanx.scan.Subfolders { path: path.to_vec(), folders }
 }

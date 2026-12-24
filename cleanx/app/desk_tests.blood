@@ -118,7 +118,7 @@ test "leaving finishes the history even when the window has to do the work itsel
     } {
         let desk = Desk.open()
         let controls = Controls.new()
-        let state = State.new("")
+        let state = State.new(.Some(b"/home/me"))
         desk.tend(own_folders(), .Journal)
         desk.give(mut controls, .RecordCancelled { path: b"/data", counts: cleanx.scan.Counts {}, elapsed_ms: 1 })
         wind_up(mut state, desk, mut controls, own_folders())
@@ -135,8 +135,8 @@ test "leaving does not wait for a cleanup that is still in the queue" {
     } {
         let desk = Desk.open()
         let controls = Controls.new()
-        let state = State.new("")
-        state.job = .Cleaning { ticket: 1, mode: .Trash, total: 0, done: 0, stop: .Keep }
+        let state = State.new(.Some(b"/home/me"))
+        state.job = .Cleaning(Sweep { ticket: 1, mode: .Trash, items: [] })
         desk.give(mut controls, .ReadGuard { request: 1, root: b"/data" })
         wind_up(mut state, desk, mut controls, own_folders())
         assert desk.is_working()

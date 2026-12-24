@@ -1,0 +1,186 @@
+namespace cleanx.app
+
+priv fn folders_named(names: [str]) -> Vec<cleanx.scan.Subfolder> {
+    [cleanx.scan.Subfolder { name: std.bytes.of_str(name) } for name in names]
+}
+
+priv fn answer_folders(mut rig: Rig, tree: [(str, Vec<str>)]) {
+    while !rig.orders.is_empty() {
+        let waiting = std.mem.take(mut rig.orders)
+        for order in move waiting {
+            if order is .ReadFolder { request, path } {
+                let found: Result<cleanx.scan.Subfolders, cleanx.scan.ScanFailure> = .Err(.NotFound)
+                for folder in tree {
+                    if shown(path) == folder.0 { found = .Ok(cleanx.scan.Subfolders { path: path.clone(), folders: folders_named(folder.1) }) }
+                }
+                tell(mut rig, .Folder { request, found })
+            }
+        }
+    }
+}
+
+priv fn homes() -> Vec<(str, Vec<str>)> {
+    [
+        ("/", ["home", "usr"]), ("/home", ["me", "noa"]), ("/home/me", ["Documents", "Images", "Vid\u{e9}os"]), ("/home/noa", [])
+        ("/home/me/Documents", ["Comptes"]), ("/home/me/Images", []), ("/home/me/Vid\u{e9}os", []), ("/home/me/Documents/Comptes", [])
+    ]
+}
+
+priv fn browsing() -> Rig {
+    let rig = Rig { state: State.new(.Some(b"/home/me")) }
+    send(mut rig, .Browse)
+    answer_folders(mut rig, homes())
+    rig
+}
+
+priv fn target(rig: Rig) -> str { if rig.state.home.browser is .Some(browser) { shown(browser.target()) } else { "" } }
+
+priv fn move_by(mut rig: Rig, side: Side, at: u64, event: cleanx.look.FolderEvent) {
+    send(mut rig, .Folder { side, at, event })
+    answer_folders(mut rig, homes())
+}
+
+test "one click on either side of the chooser moves there, and what is already known is not read again" {
+    let rig = browsing()
+    assert target(rig) == "/home/me"
+    move_by(mut rig, .Inside, 0, .Open)
+    assert target(rig) == "/home/me/Documents"
+    send(mut rig, .Folder { side: .Beside, at: 1, event: .Open })
+    assert target(rig) == "/home/me/Images" && rig.orders.len() == 1
+    answer_folders(mut rig, homes())
+    move_by(mut rig, .Beside, 1, .Out)
+    assert target(rig) == "/home/me" && rig.state.home.browser is .Some(browser) && browser.current() == .Some(0)
+    move_by(mut rig, .Beside, 0, .Out)
+    move_by(mut rig, .Beside, 0, .Out)
+    assert target(rig) == "/"
+    move_by(mut rig, .Beside, 0, .Out)
+    assert target(rig) == "/"
+    send(mut rig, .ScanBrowsed)
+    assert rig.state.job is .Scanning(walk) && walk.path == b"/" && rig.state.home.browser is .None
+}
+
+test "a typed folder moves the columns, and a wrong one is told and cannot be analysed" {
+    let rig = browsing()
+    send(mut rig, .TypeFolder { text: "/home/me/Docu" })
+    let early = rig.state.last_ticket
+    send(mut rig, .TypeFolder { text: "/home/me/Documents" })
+    send(mut rig, .FolderDue { request: early })
+    assert rig.orders.is_empty()
+    send(mut rig, .FolderDue { request: rig.state.last_ticket })
+    answer_folders(mut rig, homes())
+    assert target(rig) == "/home/me/Documents" && rig.state.home.browser is .Some(browser) && browser.typed == .Settled && browser.current() == .Some(0)
+    send(mut rig, .TypeFolder { text: "/home/lui" })
+    send(mut rig, .FolderDue { request: rig.state.last_ticket })
+    answer_folders(mut rig, homes())
+    assert rig.state.home.browser is .Some(wrong) && wrong.typed == (.Wrong { why: .NotFound })
+    send(mut rig, .ScanBrowsed)
+    assert rig.state.job is .Idle
+    send(mut rig, .TypeFolder { text: "/usr" })
+    send(mut rig, .ScanBrowsed)
+    assert rig.state.job is .Scanning(walk) && walk.path == b"/usr"
+}
+
+test "a locked folder can be chosen, so that access can be asked for" {
+    let rig = browsing()
+    send(mut rig, .TypeFolder { text: "/root" })
+    let request = rig.state.last_ticket
+    tell(mut rig, .Folder { request, found: .Err(.Denied) })
+    assert target(rig) == "/root" && rig.state.home.browser is .Some(browser) && browser.here.folders is .Failed(.Denied)
+}
+
+test "the chooser opens on the list, follows the arrows, and Escape gives the focus back" {
+    let rig = Rig { state: State.new(.Some(b"/home/me")) }
+    let w = scene_of(rig)
+    act(mut w, mut rig, .Activate { id: browse_id() })
+    answer_folders(mut rig, homes())
+    w.invalidate()
+    show_frame(mut w, rig)
+    assert w.focused() == current_folder_id()
+    type_key(mut w, mut rig, .Down)
+    answer_folders(mut rig, homes())
+    w.invalidate()
+    show_frame(mut w, rig)
+    assert target(rig) == "/home/noa"
+    assert w.focused() == current_folder_id()
+    type_key(mut w, mut rig, .Up)
+    answer_folders(mut rig, homes())
+    w.invalidate()
+    show_frame(mut w, rig)
+    type_key(mut w, mut rig, .Right)
+    assert w.focused() == inside_id(0)
+    type_key(mut w, mut rig, .Down)
+    assert w.focused() == inside_id(1)
+    type_key(mut w, mut rig, .Tab)
+    assert w.focused() == browser_close_id()
+    type_key(mut w, mut rig, .Escape)
+    assert rig.state.home.browser is .None && w.focused() == browse_id()
+}
+
+test "the current folder is in sight even far down a long list, and a huge folder builds few rows" {
+    let many = ["dossier ${at + 10_000}" for at in 0..20_000]
+    let tree = [("/data", many), ("/data/dossier 15000", []), ("/data/dossier 15001", []), ("/", ["data"])]
+    let rig = Rig { state: State.new(.Some(b"/data/dossier 15000")) }
+    send(mut rig, .Browse)
+    answer_folders(mut rig, tree)
+    let w = scene_of(rig)
+    act(mut w, mut rig, .Focus { id: current_folder_id() })
+    for path in ["/data/dossier 15000", "/data/dossier 15001"] {
+        assert target(rig) == path && w.focused() == current_folder_id()
+        let .Some(at) = w.rect_of(current_folder_id()) else { assert false; return }
+        let .Some(list) = w.rect_of(chooser_id().child("columns").child("beside").child("list").child("rows")) else { assert false; return }
+        assert at.y >= list.y - 0.5 && at.y + at.h <= list.y + list.h + 0.5 && w.node_count() < 1000
+        type_key(mut w, mut rig, .Down)
+        answer_folders(mut rig, tree)
+        w.invalidate()
+        show_frame(mut w, rig)
+    }
+}
+
+test "arrows find the current folder again after the list was scrolled away" {
+    let many = ["dossier ${at + 100}" for at in 0..300]
+    let tree = [("/data", many), ("/data/dossier 110", []), ("/", ["data"])]
+    let rig = Rig { state: State.new(.Some(b"/data/dossier 110")) }
+    send(mut rig, .Browse)
+    answer_folders(mut rig, tree)
+    send(mut rig, .Folder { side: .Beside, at: 0, event: .Scroll { dy: 5000.0 } })
+    let w = scene_of(rig)
+    assert w.rect_of(current_folder_id()) is .None
+    type_key(mut w, mut rig, .Down)
+    assert w.rect_of(current_folder_id()) is .Some(_) && w.focused() == current_folder_id()
+}
+
+test "the pointer tells a button from a text field and from the page" {
+    let rig = browsing()
+    let w = scene_of(rig)
+    for (id, cursor) in [(folder_field_id(), ui.PointerCursor.Text), (browser_close_id(), ui.PointerCursor.Pointer)] {
+        let .Some(at) = w.rect_of(id) else { assert false; return }
+        act(mut w, mut rig, .Move { x: at.x + at.w * 0.5, y: at.y + at.h * 0.5 })
+        assert w.pointer_cursor() == cursor
+    }
+    act(mut w, mut rig, .Move { x: 2.0, y: 2.0 })
+    assert w.pointer_cursor() == .Default
+}
+
+priv fn type_quickly(mut w: ui.Scene<Msg>, mut rig: Rig, field: ui.Id, burst: u64) {
+    let letters = [47u32, 117, 115, 114, 47, 115, 104, 97, 114, 101, 47, 100, 111, 99, 47, 103, 105, 116]
+    let .Some(at) = w.rect_of(field) else { return }
+    click(mut w, mut rig, at.x + 30.0, at.y + at.h * 0.5)
+    for i in 0..letters.len() {
+        w.input_with(mut rig, .Key { key: .Char { ch: letters[i] } }, draw_rig, on)
+        if (i + 1) % burst == 0 { show_frame(mut w, rig) }
+    }
+}
+
+test "a path or a search typed quickly keeps its order" {
+    for burst in [1u64, 2, 3, 5, 18] {
+        let rig = browsing()
+        send(mut rig, .TypeFolder { text: "" })
+        let w = scene_of(rig)
+        type_quickly(mut w, mut rig, folder_field_id(), burst)
+        assert rig.state.home.browser is .Some(browser) && browser.text == "/usr/share/doc/git"
+        let found = provide { Quiet } { opened(small_disk()) }
+        let other = scene_of(found)
+        type_quickly(mut other, mut found, cleanx.look.field_id(screen_id(.Analysis).child("tools"), "search"), burst)
+        assert found.state.analysis is .Some(a) && a.text == "/usr/share/doc/git"
+    }
+}

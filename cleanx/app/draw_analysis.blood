@@ -123,7 +123,7 @@ priv fn draw_gap_list(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) 
         for at in 0..listed {
             let id = a.unreadable[at]
             let entry = cleanx.look.Entry { title: shown(a.tree.path(id)), detail: gap_reason(a.tree.gap(id)), sign: .Folder, tone: .Warning }
-            cleanx.look.entry(mut v, "gap $at", entry, .None, cleanx.look.dialog_room(.Large) - SCROLL_ROOM, look)
+            cleanx.look.entry(mut v, "gap $at", entry, cleanx.look.dialog_room(.Large) - SCROLL_ROOM, look)
         }
         draw_more(a.unreadable.len(), listed, look, mut v)
     }

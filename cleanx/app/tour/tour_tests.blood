@@ -2,18 +2,18 @@ namespace cleanx.app.tour
 
 priv fn way_on(stop: Stop) -> ui.Id {
     match stop {
-        .Browser => cleanx.app.browser_close_id()
+        .Browser => cleanx.app.current_folder_id()
         .Gaps => cleanx.app.gaps_close_id()
         .Partial => cleanx.app.gaps_id()
         .Tree | .Filtered => cleanx.app.sort_id()
         .Nowhere | .None | .Empty | .Settings => ui.key("root")
-        .Scan | .ScanVolume | .Survey => cleanx.app.cancel_scan_id()
-        .Cleaning => cleanx.app.cancel_clean_id()
-        .Review | .Refused => cleanx.app.clean_id()
+        .Scan | .ScanVolume => cleanx.app.cancel_scan_id()
+        .Cleaning | .Survey => cleanx.app.cancel_clean_id()
+        .Review | .Refused => cleanx.app.erase_id()
         .Confirm | .Changed => cleanx.app.confirm_cancel_id()
         .Trashed | .Erased => cleanx.app.report_close_id()
         .Forget => cleanx.app.clear_cancel_id()
-        .Home | .First | .Volumes | .Notices => cleanx.app.browse_id()
+        .Home | .First | .Volumes | .Notices => cleanx.app.start_id()
     }
 }
 
@@ -27,6 +27,31 @@ test "every stop reaches its own screen or dialog, whose way on is inside the sm
             let _ = w.step_with(state, mut shell, ui.OutlineText {}, cleanx.app.draw)
             let .Some(at) = w.rect_of(way_on(stop.0)) else { assert stop.1 == ""; return }
             assert at.w > 0.0 && at.x >= 0.0 && at.y >= 0.0 && at.x + at.w <= 900.0 && at.y + at.h <= 600.0
+        }
+    }
+}
+
+priv fn on(mut s: cleanx.app.State, move msg: cleanx.app.Msg, move cmds: ui.Cmds<cleanx.app.Msg>) -> ui.Cmds<cleanx.app.Msg> {
+    let orders: Vec<cleanx.app.Order> = []
+    cleanx.app.update(mut s, move msg, mut cmds, mut orders)
+    cmds
+}
+
+test "a screen moves only while something is being read or erased, and never with reduced motion" {
+    provide { std.sys.Clock.Test, std.tasks.PoolTasks } {
+        for motion in [ui.MotionPref.Full, ui.MotionPref.Reduced] {
+            for stop in STOPS {
+                let state = visit(Request { stop: stop.0, width: 900.0, height: 600.0 })
+                let w = ui.Scene.open<cleanx.app.Msg>(4096, 900.0, 600.0)
+                w.prefer(motion)
+                let shell = ui.FakeShell {}
+                for second in 1u64..5 {
+                    w.input_with(mut state, .Tick { now_ns: second * 1_000_000_000 }, cleanx.app.draw, on)
+                    let _ = w.step_with(state, mut shell, ui.OutlineText {}, cleanx.app.draw)
+                }
+                let works = stop.0 is .Scan | .ScanVolume | .Survey | .Cleaning
+                assert "${stop.1} ${w.wants_frame()}" == "${stop.1} ${works && motion is .Full}"
+            }
         }
     }
 }

@@ -37,7 +37,7 @@ priv fn draw_files(a: Analysis, width: f32, look: cleanx.look.Look, mut v: ui.Vi
             let id = a.charts.files[at]
             let row = cleanx.look.Row {
                 title: cleanx.look.display_name(a.tree.name(id)), trailing: cleanx.core.format_bytes(a.tree.size(id, a.mode))
-                sign: .Some(.File), size: .Small, state: if a.selected == id { .Selected } else { .Ready }
+                sign: .Some(.File), selected: a.selected == id
             }
             cleanx.look.row(mut v, "file $at", row, width - SCROLL_ROOM, look, .Select { id })
         }

@@ -33,8 +33,9 @@ priv fn visit(request: Request) -> cleanx.app.State needs { std.sys.Clock, std.t
         cleanx.platform.Trash.Memory(known.clone()), cleanx.platform.Remover.Memory(known)
         cleanx.app.Journal.Memory(cleanx.history.Settings {}, .None)
     } {
-        let trip = Trip { state: cleanx.app.State.new("") }
-        trip.send(.Resized { w: request.width, h: request.height })
+        let trip = Trip { state: cleanx.app.State.new(.Some(std.bytes.of_str("/home/camille"))) }
+        trip.state.opens_trash = true
+        trip.send(.Changed { info: ui.WindowInfo { w: request.width, h: request.height } })
         trip.reach(request.stop)
         trip.state
     }

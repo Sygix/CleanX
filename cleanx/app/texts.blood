@@ -54,22 +54,22 @@ pub fn sentence(text: str) -> str {
     "${std.text.upper(text[..end])}${text[end..]}."
 }
 
-pub fn notice_banner(notice: Notice) -> cleanx.look.Banner {
+pub fn notice_banner(notice: Notice, personal: Option<Vec<u8>>) -> cleanx.look.Banner {
     match notice {
         .ScanFailed { path, why } => cleanx.look.Banner {
-            variant: .Error, title: "L’analyse de ${short_path(path)} a échoué", detail: sentence(scan_failure_text(why))
+            variant: .Error, title: "« ${short_text(place_name(personal, path))} » n’a pas pu être analysé", detail: sentence(scan_failure_text(why))
         }
-        .ScanCancelled { path } => cleanx.look.Banner { variant: .Info, title: "Analyse annulée", detail: short_path(path) }
+        .ScanCancelled { path } => cleanx.look.Banner { variant: .Info, title: "Analyse annulée", detail: short_text(place_name(personal, path)) }
         .History { task, why } => cleanx.look.Banner { variant: .Warning, title: history_title(task), detail: sentence(store_error_text(why)) }
         .HistoryCleared => cleanx.look.Banner { variant: .Success, title: "L’historique est effacé" }
+        .TrashUnopened => cleanx.look.Banner { variant: .Warning, title: "La corbeille n’a pas pu être ouverte", detail: "Ouvrez-la depuis vos fichiers." }
     }
 }
 
 priv const LONGEST_PATH: u64 = 60
 
-priv fn short_path(path: [u8]) -> str {
-    let text = cleanx.look.display_name(path)
-    if text.len() <= LONGEST_PATH { return text }
+priv fn short_text(text: str) -> str {
+    if text.len() <= LONGEST_PATH { return text.clone() }
     let start = text.len() - LONGEST_PATH
     while start < text.len() && (text.byte(start) & 0xc0) == 0x80 { start += 1 }
     "…${text[start..]}"
@@ -89,13 +89,13 @@ pub fn guard_failure_text(why: GuardFailure) -> str {
 
 priv fn protected_text(what: cleanx.cleanup.Protected) -> str {
     match what {
-        .Mount => "un disque monté"
+        .Mount => "un autre disque"
         .SystemFolder => "un dossier du système"
         .Home => "le dossier personnel"
         .TrashFolder => "la corbeille"
         .CleanxData => "les données de CleanX"
         .Unreadable => "un dossier que l’analyse n’a pas pu lire"
-        .Subvolume => "un sous-volume"
+        .Subvolume => "un volume séparé"
     }
 }
 
@@ -105,12 +105,11 @@ pub fn refusal_text(why: cleanx.cleanup.Refusal) -> str {
         .NotInTree => "il n’est plus dans l’analyse"
         .UnclearPath => "son chemin est ambigu"
         .Protected { what, relation, at } => {
-            let link = match relation {
-                .Same => "c’est"
-                .Holds => "il contient"
-                .Inside => "il est dans"
+            match relation {
+                .Same => "c’est ${protected_text(what)}"
+                .Holds => "contient ${protected_text(what)} (${shown(last_name(at))})"
+                .Inside => "se trouve dans ${protected_text(what)} (${shown(last_name(at))})"
             }
-            "$link ${protected_text(what)} (${shown(at)})"
         }
         .MountsUnreadable { error } => "la liste des disques est indisponible : ${platform_error_text(error)}"
         .MountFound => "un disque y est monté"
@@ -142,39 +141,24 @@ pub fn outcome_text(entry: cleanx.cleanup.ItemReport) -> str {
     }
 }
 
-pub fn scan_word(outcome: cleanx.history.ScanOutcome) -> str {
-    match outcome {
-        .Complete => "analyse complète"
-        .Partial => "analyse incomplète"
-        .Cancelled => "analyse annulée"
-        .Failed => "analyse impossible"
+pub fn is_done(outcome: cleanx.cleanup.Outcome) -> bool { outcome is .Trashed { .. } | .Deleted }
+
+pub fn last_cleanup_words(record: cleanx.history.CleanupRecord) -> str {
+    if record.mode == .Trash {
+        return "Dernier nettoyage : ${amount(record.counts.trashed, "élément", "éléments")} à la corbeille, ${cleanx.core.format_bytes(record.bytes_trashed)}"
+    }
+    "Dernier nettoyage : ${amount(record.counts.deleted, "élément supprimé", "éléments supprimés")}, ${cleanx.core.format_bytes(record.bytes_freed)}"
+}
+
+pub fn report_title(report: cleanx.cleanup.Report) -> str {
+    let done = report.entries.any({ entry => is_done(entry.outcome) })
+    match report.mode {
+        .Trash => if done { "${cleanx.core.format_bytes(report.trashed())} à la corbeille" } else { "Rien n’est parti à la corbeille" }
+        .Permanent => if done || report.freed() > 0 { "${cleanx.core.format_bytes(report.freed())} libérés" } else { "Rien n’a été supprimé" }
     }
 }
 
-pub fn cleanup_words(record: cleanx.history.CleanupRecord) -> str {
-    let c = record.counts
-    let left = c.partly_deleted + c.changed + c.refused + c.failed
-    let done = if record.mode == .Trash {
-        amount(c.trashed, "élément mis à la corbeille", "éléments mis à la corbeille")
-    } else {
-        amount(c.deleted, "élément supprimé", "éléments supprimés")
-    }
-    if left == 0 { done } else { "$done, ${amount(left, "resté en place", "restés en place")}" }
-}
-
-pub fn report_banner(report: cleanx.cleanup.Report) -> cleanx.look.Banner {
-    let done: u64 = 0
-    for entry in report.entries { if entry.outcome is .Trashed { .. } | .Deleted { done += 1 } }
-    let left = report.entries.len() - done
-    let rest = if left == 0 { "" } else { " ${amount(left, "élément n’a pas été entièrement traité", "éléments n’ont pas été entièrement traités")}." }
-    let variant: cleanx.look.BannerVariant = if left == 0 { .Success } else { .Warning }
-    if report.mode == .Trash {
-        if done == 0 { return cleanx.look.Banner { variant: .Error, title: "Rien n’a été déplacé vers la corbeille", detail: std.text.trim(rest).clone() } }
-        let title = "${amount(done, "élément déplacé", "éléments déplacés")} vers la corbeille"
-        let detail = "${cleanx.core.format_bytes(report.trashed())} : l’espace sera libéré quand vous viderez la corbeille.$rest"
-        return cleanx.look.Banner { variant, title, detail }
-    }
-    if done == 0 && report.freed() == 0 { return cleanx.look.Banner { variant: .Error, title: "Rien n’a été supprimé", detail: std.text.trim(rest).clone() } }
-    let detail = "${amount(done, "élément supprimé", "éléments supprimés")} définitivement.$rest"
-    cleanx.look.Banner { variant, title: "${cleanx.core.format_bytes(report.freed())} libérés", detail }
+pub fn report_advice(report: cleanx.cleanup.Report) -> str {
+    let done = report.entries.any({ entry => is_done(entry.outcome) })
+    if report.mode == .Trash && done { "Videz-la pour libérer la place." } else { "" }
 }

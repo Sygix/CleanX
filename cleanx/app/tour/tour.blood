@@ -72,8 +72,8 @@ priv fn scanning(stop: Stop) -> cleanx.app.Walk {
     cleanx.app.Walk {
         ticket: 0
         path: if whole { b"/home".to_vec() } else { std.bytes.of_str(BASE) }
-        expected: if whole { .Some(431 * GIB) } else { .None }
-        counts: cleanx.scan.Counts { files: 184_302, folders: 21_877, bytes: 263 * GIB, errors: if whole { 3 } else { 0 } }
+        expected: if whole { .Some(431 * GO) } else { .None }
+        counts: cleanx.scan.Counts { files: 184_302, folders: 21_877, bytes: 263 * GO, errors: if whole { 3 } else { 0 } }
         elapsed_ms: 7400
     }
 }
@@ -97,7 +97,6 @@ fn Trip.reach(mut t: Trip, stop: Stop)
         if stop is .Forget { t.send(.AskClear) }
         return
     }
-    t.send(.TypePath { text: BASE })
     if stop is .Notices {
         let why: cleanx.scan.ScanFailure = .Denied
         t.tell(.Written { task: .Record, done: .Err(.Full) })
@@ -105,11 +104,14 @@ fn Trip.reach(mut t: Trip, stop: Stop)
         return
     }
     if stop is .Browser {
-        t.send(.Browse)
-        t.settle()
+        t.send(.BrowseTo { path: std.bytes.of_str("$BASE/Documents") })
+        let waiting = std.mem.take(mut t.orders)
+        for order in move waiting {
+            if order is .ReadFolder { request, path } { t.tell(.Folder { request, found: .Ok(folders_in(path)) }) }
+        }
         return
     }
-    t.send(.ScanTyped)
+    t.send(.ScanPersonal)
     if stop is .Scan | .ScanVolume {
         t.state.job = .Scanning(scanning(stop))
         return
@@ -159,15 +161,15 @@ priv fn Trip.reach_cleanup(mut t: Trip, stop: Stop)
         cleanx.platform.Remover, cleanx.app.Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
-    if stop is .Survey | .Confirm | .Changed | .Erased { t.send(.PickMode { mode: .Permanent }) }
+    if stop is .Review { t.send(.Mark { id: t.find(CHOSEN[1]) }); t.settle() }
     match stop {
         .Survey => {
-            t.send(.Clean)
-            t.state.job = .Surveying(cleanx.app.Walk { ticket: 0, counts: cleanx.scan.Counts { files: 131, folders: 4, bytes: 9 * GIB, errors: 0 }, elapsed_ms: 340 })
+            t.send(.Clean { mode: .Permanent })
+            t.state.job = .Surveying(cleanx.app.Walk { ticket: 0, counts: cleanx.scan.Counts { files: 131, folders: 4, bytes: 9 * GO, errors: 0 }, elapsed_ms: 340 })
         }
         .Confirm | .Changed | .Erased => {
-            t.send(.Clean)
-            t.look_again(if stop is .Changed { 3 * GIB } else { 0 })
+            t.send(.Clean { mode: .Permanent })
+            t.look_again(if stop is .Changed { 3 * GO } else { 0 })
             if stop is .Erased {
                 t.send(.Answer { answer: .Acknowledge(true) })
                 t.send(.Answer { answer: .Confirm })
@@ -175,11 +177,14 @@ priv fn Trip.reach_cleanup(mut t: Trip, stop: Stop)
             }
         }
         .Cleaning => {
-            t.send(.Clean)
-            t.state.job = .Cleaning { ticket: 0, mode: .Trash, total: 5, done: 2, stop: .Keep }
+            t.send(.Clean { mode: .Trash })
+            if move std.mem.replace(mut t.state.job, .Idle) is .Cleaning(sweep) {
+                sweep.done = 2
+                t.state.job = .Cleaning(sweep)
+            }
         }
         .Trashed => {
-            t.send(.Clean)
+            t.send(.Clean { mode: .Trash })
             t.settle()
         }
         _ => ()

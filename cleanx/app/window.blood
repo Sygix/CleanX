@@ -14,8 +14,9 @@ pub fn note_progress(mut s: State, controls: Controls, now_ns: u64) {
         .Idle => ()
         .Scanning(walk) => { s.job = .Scanning(advanced(walk, controls, now_ns)) }
         .Surveying(walk) => { s.job = .Surveying(advanced(walk, controls, now_ns)) }
-        .Cleaning { ticket, mode, total, stop, .. } => {
-            s.job = .Cleaning { ticket, mode, total, done: controls.items_done(), stop }
+        .Cleaning(sweep) => {
+            sweep.done = controls.items_done()
+            s.job = .Cleaning(sweep)
         }
     }
 }
@@ -34,7 +35,7 @@ priv fn declare(s: State, desk: Desk, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
         motion: s.motion
         capacity: NODES
     })
-    sh.on_change { info => .Resized { w: info.w, h: info.h } }
+    sh.on_change { info => .Changed { info } }
     sh.on_close(.Close)
     sh.on_quit(.Close)
     if s.awaits_work() { sh.every("tick", std.time.millis(TICK_MS), .Tick) }
@@ -67,7 +68,7 @@ priv fn show(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders, 
                 state.stalled = desk.is_stalled()
             }
             if msg == .Arrived { take_news(mut state, desk, mut cmds, mut orders) }
-            if msg == .Opened || msg is .Resized { .. } { state.frame = frame_of(state.window) }
+            if msg == .Opened || msg is .Changed { .. } { state.frame = frame_of(state.window) }
             if msg is .Frame { act } { act_on(state.window, act) }
             update(mut state, move msg, mut cmds, mut orders)
             give_all(desk, mut controls, move orders)
@@ -96,8 +97,8 @@ priv fn end_cleaning(mut s: State, desk: Desk, mut controls: Controls, own: OwnF
         cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
-    if s.job is .Cleaning { ticket, .. } { controls.stop(ticket) }
-    while s.job is .Cleaning { .. } {
+    if s.job is .Cleaning(sweep) { controls.stop(sweep.ticket) }
+    while s.job is .Cleaning(_) {
         let _ = desk.serve_absent(own)
         if desk.is_stalled() { return }
         let .Some(news) = desk.wait_for_news() else { return }

@@ -12,21 +12,21 @@ pub enum FilterPart { Text, Size, Extension, All }
 @derive(Eq, Show)
 pub enum Msg {
     Go { screen: Screen }
-    Resized { w: f32, h: f32 }
+    Changed { info: ui.WindowInfo }
     Opened
     Frame { act: FrameAct }
     Tick
     Arrived
     Close
     DismissNotice { at: u64 }
-    TypePath { text: str }
-    ScanTyped
+    ScanPersonal
     ScanVolume { at: u64 }
     ScanRecent { at: u64 }
-    ReloadVolumes
     Browse
-    BrowseInto { at: u64 }
-    BrowseUp
+    BrowseTo { path: Vec<u8> }
+    TypeFolder { text: str }
+    FolderDue { request: u64 }
+    Folder { side: Side, at: u64, event: cleanx.look.FolderEvent }
     ScanBrowsed
     CloseBrowser
     Cancel
@@ -46,13 +46,12 @@ pub enum Msg {
     ViewFolder { id: cleanx.core.NodeId }
     ShowPanel { panel: Panel }
     ShowGaps { open: bool }
-    UnmarkAll
-    PickMode { mode: cleanx.cleanup.Mode }
-    Clean
+    Clean { mode: cleanx.cleanup.Mode }
     Answer { answer: cleanx.look.Answer }
+    ShowDone { open: bool }
+    OpenTrash
     CloseReport { to: Screen }
     PickSize { mode: cleanx.core.SizeMode }
-    PickDeletion { mode: cleanx.history.DeleteMode }
     AskClear
     ConfirmClear
     CancelClear
@@ -77,11 +76,29 @@ pub struct Walk {
     pub elapsed_ms: u64 = 0
 }
 
+pub struct Item {
+    pub id: cleanx.core.NodeId
+    pub at: u64
+    pub name: str
+    pub place: str
+    pub size: u64
+    pub files: u64 = 0
+    pub is_folder: bool
+}
+
+pub struct Sweep {
+    pub ticket: u64
+    pub mode: cleanx.cleanup.Mode
+    pub items: Vec<Item>
+    pub done: u64 = 0
+    pub stop: Stop = .Keep
+}
+
 pub enum Job {
     Idle
     Scanning(Walk)
     Surveying(Walk)
-    Cleaning { ticket: u64, mode: cleanx.cleanup.Mode, total: u64, done: u64, stop: Stop }
+    Cleaning(Sweep)
 }
 
 @derive(Copy, Eq, Show)
@@ -93,6 +110,7 @@ pub enum Notice {
     ScanCancelled { path: Vec<u8> }
     History { task: HistoryTask, why: cleanx.history.StoreError }
     HistoryCleared
+    TrashUnopened
 }
 
 @derive(Eq, Show)
@@ -102,18 +120,32 @@ pub enum GuardFailure {
     Refused { error: cleanx.cleanup.GuardError }
 }
 
-pub struct Browser {
+@derive(Copy, Eq, Show)
+pub enum Side { Beside, Inside }
+
+@derive(Copy, Eq, Show)
+pub enum Typed { Settled, Checking { request: u64 }, Wrong { why: cleanx.scan.ScanFailure } }
+
+pub struct Level {
     pub request: u64
     pub at: Vec<u8>
-    pub names: Fetched<Vec<Vec<u8>>, cleanx.scan.ScanFailure> = .Waiting
+    pub folders: Fetched<Vec<cleanx.scan.Subfolder>, cleanx.scan.ScanFailure> = .Waiting
+    pub list: ui.VList
+}
+
+pub struct Browser {
+    pub text: str
+    pub typed: Typed = .Settled
+    pub here: Level
+    pub beside: Option<Level> = .None
 }
 
 pub struct PastEvent { pub event: cleanx.history.Event, pub date: str }
 
 pub struct Home {
     pub volumes: Fetched<Vec<cleanx.platform.Volume>, cleanx.platform.PlatformError> = .Waiting
+    pub awaits_volumes: bool = true
     pub recent: Fetched<Vec<PastEvent>, cleanx.history.StoreError> = .Waiting
-    pub path: str
     pub browser: Option<Browser> = .None
 }
 
@@ -125,12 +157,16 @@ pub struct Survey {
     pub sizes: Vec<u64> = []
 }
 
+pub struct Refused { pub name: str, pub why: str }
+
 pub struct Review {
     pub plan: cleanx.cleanup.Plan
-    pub mode: cleanx.cleanup.Mode
-    pub largest_first: Vec<u64>
+    pub items: Vec<Item>
+    pub refused: Vec<Refused>
     pub seen: Vec<Surveyed>
 }
+
+pub struct Spared { pub item: Item, pub ticked: bool = false }
 
 pub struct Question { pub review: Review, pub text: cleanx.look.Confirmation }
 
@@ -138,11 +174,11 @@ pub struct Stale { pub root: Vec<u8>, pub folders: Vec<Vec<u8>> }
 
 pub enum Cleanup {
     Empty
-    Waiting { request: u64, mode: cleanx.cleanup.Mode }
+    Waiting { request: u64, before: Option<Review> }
     Unavailable { why: GuardFailure }
     Ready(Review)
     Asking(Question)
-    Finished { report: cleanx.cleanup.Report, stale: Stale }
+    Finished { report: cleanx.cleanup.Report, stale: Stale, unfolded: bool }
 }
 
 pub struct State {
@@ -150,12 +186,16 @@ pub struct State {
     pub width: f32 = 1180.0
     pub height: f32 = 760.0
     pub job: Job = .Idle
-    pub home: Home
+    pub personal: Option<Vec<u8>>
+    pub opens_trash: bool = false
+    pub home: Home = Home {}
     pub analysis: Option<Analysis> = .None
     pub cleanup: Cleanup = .Empty
     pub settings: cleanx.history.Settings = cleanx.history.Settings {}
     pub settings_read: bool = false
-    pub cleaning: Option<cleanx.cleanup.Mode> = .None
+    pub spared: Vec<Spared> = []
+    pub late: Vec<cleanx.core.NodeId> = []
+    pub focused: bool = false
     pub stalled: bool = false
     pub clearing: bool = false
     pub showing_gaps: bool = false
@@ -169,7 +209,7 @@ pub struct State {
     priv last_ticket: u64 = 0
 }
 
-pub fn State.new(start: str) -> State { State { home: Home { path: start.clone() } } }
+pub fn State.new(move personal: Option<Vec<u8>>) -> State { State { personal } }
 
 priv fn take_ticket(mut s: State) -> u64 {
     s.last_ticket += 1

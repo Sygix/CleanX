@@ -30,27 +30,20 @@ pub fn first_orders() -> Vec<Order> { [.ReadMotion, .ReadSettings, .ReadHistory,
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
     match move msg {
         .Go { screen } => go(mut s, screen, mut cmds, mut orders)
-        .Resized { w, h } => resize(mut s, w, h)
+        .Changed { info } => notice_window(mut s, info, mut orders)
         .Opened | .Frame { .. } => ()
-        .Tick => { if s.stalled && s.job is .Cleaning { stop: .Leave, .. } { cmds.quit() } }
+        .Tick => { if s.stalled && s.job is .Cleaning(sweep) && sweep.stop == .Leave { cmds.quit() } }
         .Arrived => { s.arrivals += 1 }
         .Close => close(mut s, mut cmds, mut orders)
         .DismissNotice { at } => dismiss(mut s, at)
-        .TypePath { text } => { s.home.path = text }
-        .ScanTyped => {
-            let path = std.bytes.of_str(std.text.trim(s.home.path))
-            start_scan(mut s, path, mut cmds, mut orders)
-        }
+        .ScanPersonal => start_scan(mut s, s.personal.clone() ?? [], mut cmds, mut orders)
         .ScanVolume { at } => scan_volume(mut s, at, mut cmds, mut orders)
         .ScanRecent { at } => scan_recent(mut s, at, mut cmds, mut orders)
-        .ReloadVolumes => reload_volumes(mut s, mut orders)
-        .Browse => {
-            let from = if s.home.path.is_empty() { "/" } else { s.home.path.clone() }
-            browse(mut s, std.bytes.of_str(from), mut orders)
-            cmds.focus(browser_close_id())
-        }
-        .BrowseInto { at } => browse_into(mut s, at, mut orders)
-        .BrowseUp => browse_up(mut s, mut orders)
+        .Browse => visit(mut s, s.personal.clone() ?? b"/", mut cmds, mut orders)
+        .BrowseTo { path } => visit(mut s, path, mut cmds, mut orders)
+        .TypeFolder { text } => type_folder(mut s, text, mut cmds)
+        .FolderDue { request } => check_typed(mut s, request, mut orders)
+        .Folder { side, at, event } => use_folder(mut s, side, at, event, mut cmds, mut orders)
         .ScanBrowsed => scan_browsed(mut s, mut cmds, mut orders)
         .CloseBrowser => {
             s.home.browser = .None
@@ -79,23 +72,19 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
             s.showing_gaps = open
             cmds.focus(if open { gaps_close_id() } else { gaps_id() })
         }
-        .UnmarkAll => {
-            withdraw(mut s, mut orders)
-            s.with_analysis { mut a => a.unmark_all() }
-            s.cleanup = .Empty
-        }
-        .PickMode { mode } => pick_mode(mut s, mode, mut orders)
-        .Clean => clean(mut s, mut cmds, mut orders)
+        .Clean { mode } => clean(mut s, mode, mut cmds, mut orders)
         .Answer { answer } => match answer {
-            .Acknowledge(yes) => acknowledge(mut s, yes)
-            .Confirm => launch(mut s, mut cmds, mut orders)
+            .Acknowledge(yes) => rephrase(mut s) { mut text => text.acknowledged = yes }
+            .Unfold => rephrase(mut s) { mut text => text.unfolded = true }
+            .Confirm => launch(mut s, .Permanent, mut cmds, mut orders)
             .Cancel => {
                 withdraw(mut s, mut orders)
-                cmds.focus(clean_id())
+                cmds.focus(erase_id())
             }
         }
+        .ShowDone { open } => show_done(mut s, open)
+        .OpenTrash => { if s.opens_trash { orders.push(.OpenTrash) } }
         .CloseReport { to } => {
-            if to == .Cleanup && s.cleanup is .Finished { report, .. } { s.cleaning = .Some(report.mode) }
             s.cleanup = .Empty
             go(mut s, to, mut cmds, mut orders)
         }
@@ -103,7 +92,6 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
             save(mut s, cleanx.history.Settings { size_mode: mode, ..s.settings }, mut orders)
             measure(mut s, mut orders)
         }
-        .PickDeletion { mode } => save(mut s, cleanx.history.Settings { delete_mode: mode, ..s.settings }, mut orders)
         .AskClear => {
             s.clearing = true
             cmds.focus(clear_cancel_id())
@@ -142,10 +130,14 @@ pub fn fit_list(mut s: State) {
     s.with_analysis { mut a => a.set_list_height(list_h) }
 }
 
-priv fn resize(mut s: State, w: f32, h: f32) {
-    s.width = w
-    s.height = h
+priv fn notice_window(mut s: State, info: ui.WindowInfo, mut orders: Vec<Order>) {
+    let returns = info.focused && !s.focused
+    s.width = info.w
+    s.height = info.h
+    s.focused = info.focused
     fit_list(mut s)
+    lay_columns(mut s)
+    if returns && s.screen == .Home { refresh_home(mut s, mut orders) }
 }
 
 priv fn close(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
@@ -163,11 +155,12 @@ priv fn stop_job(mut s: State, stop: Stop, mut cmds: ui.Cmds<Msg>, mut orders: V
         }
         .Surveying(second) => {
             orders.push(.StopScan { ticket: second.ticket })
-            if s.screen == .Cleanup { cmds.focus(clean_id()) }
+            if s.screen == .Cleanup { cmds.focus(erase_id()) }
         }
-        .Cleaning { ticket, mode, total, done, stop: before } => {
-            if before == .Keep { orders.push(.StopCleaning { ticket }) }
-            s.job = .Cleaning { ticket, mode, total, done, stop: if before == .Leave { .Leave } else { stop } }
+        .Cleaning(sweep) => {
+            if sweep.stop == .Keep { orders.push(.StopCleaning { ticket: sweep.ticket }) }
+            if sweep.stop != .Leave { sweep.stop = stop }
+            s.job = .Cleaning(sweep)
         }
     }
 }
@@ -186,7 +179,11 @@ priv fn search(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) {
 
 priv fn mark(mut s: State, id: cleanx.core.NodeId, mut orders: Vec<Order>) {
     withdraw(mut s, mut orders)
+    if s.screen == .Cleanup { spare(mut s, id) }
+    if s.lent is .Some(_) {
+        s.late.push(id)
+        return
+    }
     s.with_analysis { mut a => a.mark(id) }
-    s.cleanup = .Empty
-    if s.screen == .Cleanup { review(mut s, mut orders) }
+    if s.screen == .Cleanup { review(mut s, mut orders) } else { s.cleanup = .Empty }
 }

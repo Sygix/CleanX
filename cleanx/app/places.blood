@@ -1,0 +1,56 @@
+namespace cleanx.app
+
+priv const START_PART_MAX: u64 = 4_000_000_000
+
+pub struct Disks { pub main: Option<u64>, pub others: Vec<u64> }
+
+priv fn holds(folder: [u8], path: [u8]) -> bool {
+    let end = folder.len()
+    while end > 0 && folder[end - 1] == '/' { end -= 1 }
+    path.len() >= end && path[..end].eq(folder[..end]) && (path.len() == end || path[end] == '/')
+}
+
+priv fn volume_holding(volumes: [cleanx.platform.Volume], path: [u8]) -> Option<u64> {
+    let best: Option<u64> = .None
+    for at in 0..volumes.len() {
+        if !holds(volumes[at].mount_point, path) { continue }
+        if best is .Some(other) && volumes[other].mount_point.len() >= volumes[at].mount_point.len() { continue }
+        best = .Some(at)
+    }
+    best
+}
+
+priv fn only_starts_the_system(volume: cleanx.platform.Volume, volumes: [cleanx.platform.Volume]) -> bool {
+    volume.kind is .Local && volume.space.total < START_PART_MAX && volumes.any({ other =>
+        other.kind is .Local && other.space.total >= START_PART_MAX && other.mount_point != volume.mount_point
+            && holds(other.mount_point, volume.mount_point)
+    })
+}
+
+pub fn disks_of(volumes: [cleanx.platform.Volume], personal: Option<Vec<u8>>) -> Disks {
+    let main: Option<u64> = if personal is .Some(path) { volume_holding(volumes, path) } else { .None }
+    let others: Vec<u64> = []
+    for at in 0..volumes.len() {
+        let volume = volumes[at]
+        if volume.kind is .Virtual || only_starts_the_system(volume, volumes) { continue }
+        if main is .Some(shown) && volumes[shown].group == volume.group { continue }
+        if others.find_index({ other => volumes[other].group == volume.group }) is .Some(twin) {
+            if volume.mount_point.len() < volumes[others[twin]].mount_point.len() { others[twin] = at }
+            continue
+        }
+        others.push(at)
+    }
+    Disks { main, others }
+}
+
+pub fn volume_name(at: [u8]) -> str { if at.eq(b"/") { "Système" } else { cleanx.look.display_name(last_name(at)) } }
+
+pub fn place_name(personal: Option<Vec<u8>>, path: [u8]) -> str {
+    if path.eq(b"/") { return "Système" }
+    if personal is .Some(home) && holds(home, path) {
+        return if path.len() <= home.len() { "Dossier personnel" } else { below(home, path) }
+    }
+    cleanx.look.display_name(path)
+}
+
+pub fn is_nearly_full(space: cleanx.platform.Space) -> bool { space.total > 0 && space.available < space.total / 10 }

@@ -69,7 +69,7 @@ pub fn lane_of(order: Order) -> Lane {
         .Scan { .. } | .Survey { .. } | .StopScan { .. } | .Clean { .. } | .StopCleaning { .. } | .ReadGuard { .. } => .Work
         .Study { .. } => .Study
         .ReadVolumes => .Volumes
-        .ReadFolder { .. } | .ReadMotion => .Folders
+        .ReadFolder { .. } | .ReadMotion | .OpenTrash => .Folders
         .ReadHistory | .ReadSettings | .SaveSettings { .. } | .RecordScan { .. } | .RecordCancelled { .. } | .RecordCleanup { .. } | .ClearHistory => .Journal
     }
 }

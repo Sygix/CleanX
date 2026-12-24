@@ -23,13 +23,13 @@ test "history and settings failures are shown and stop neither a scan nor a clea
         cleanx.platform.Places.Memory([]), cleanx.platform.Trash.Memory(erasable()), cleanx.platform.Remover.Memory([])
         Journal.Memory(cleanx.history.Settings {}, .Some(.Full))
     } {
-        let rig = Rig { state: State.new(""), orders: first_orders() }
+        let rig = Rig { state: State.new(.Some(b"/home/me")), orders: first_orders() }
         scan_of(mut rig, b"/data")
         settle(mut rig)
         send(mut rig, .Mark { id: node_at(rig.state, "/data/notes.txt") })
         send(mut rig, .Go { screen: .Cleanup })
         settle(mut rig)
-        send(mut rig, .Clean)
+        send(mut rig, .Clean { mode: .Trash })
         settle(mut rig)
         assert cleanx.platform.Trash.Log.trashed().len() == 1 && total(rig.state) == 5300
         for task in [HistoryTask.ReadSettings, HistoryTask.Record] {
@@ -42,7 +42,7 @@ test "history and settings failures are shown and stop neither a scan nor a clea
 test "a folder that cannot be scanned says why and leaves the previous result" {
     let gone = small_disk()
     gone.root_failure = .Some(.Denied)
-    let rig = Rig { state: State.new("") }
+    let rig = Rig { state: State.new(.Some(b"/home/me")) }
     provide { Quiet, Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
         provide { cleanx.scan.Source.Memory(small_disk()) } {
             scan_of(mut rig, b"/data")
@@ -53,14 +53,14 @@ test "a folder that cannot be scanned says why and leaves the previous result" {
             settle(mut rig)
         }
     }
-    let told = notice_banner(rig.state.notices[0])
-    assert told.title == "L’analyse de /secret a échoué" && told.detail == "Accès refusé."
+    let told = notice_banner(rig.state.notices[0], rig.state.personal)
+    assert told.title == "« /secret » n’a pas pu être analysé" && told.detail == "Accès refusé."
     assert total(rig.state) == 5320 && rig.state.screen == .Analysis
 }
 
 test "without a guard nothing can be erased and the reason is kept" {
     provide { Quiet, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
-        let rig = Rig { state: State.new(""), orders: first_orders() }
+        let rig = Rig { state: State.new(.Some(b"/home/me")), orders: first_orders() }
         scan_of(mut rig, b"/data")
         settle(mut rig)
         assert rig.state.home.volumes is .Failed(.Unsupported)
@@ -68,7 +68,7 @@ test "without a guard nothing can be erased and the reason is kept" {
         send(mut rig, .Go { screen: .Cleanup })
         settle(mut rig)
         assert rig.state.cleanup is .Unavailable { why: .Refused { error: .MountsUnreadable { .. } } }
-        send(mut rig, .Clean)
+        send(mut rig, .Clean { mode: .Trash })
         confirm(mut rig)
         assert rig.orders.is_empty() && rig.state.job is .Idle
     }
@@ -80,20 +80,20 @@ test "a folder erased only in part stays in the tree and leads to an offer to sc
     provide {
         Quiet, cleanx.scan.Source.Memory(small_disk()), cleanx.platform.Volumes.Memory([]), cleanx.platform.Mounts.Memory([b"/"])
         cleanx.platform.Places.Memory([]), cleanx.platform.Trash.Memory([]), cleanx.platform.Remover.Memory(stubborn.to_vec())
-        Journal.Memory(cleanx.history.Settings { delete_mode: .Permanent }, .None)
+        Journal.Memory(cleanx.history.Settings {}, .None)
     } {
-        let rig = Rig { state: State.new(""), orders: first_orders() }
+        let rig = Rig { state: State.new(.Some(b"/home/me")), orders: first_orders() }
         settle(mut rig)
         scan_of(mut rig, b"/data")
         settle(mut rig)
         send(mut rig, .Mark { id: node_at(rig.state, "/data/films") })
         send(mut rig, .Go { screen: .Cleanup })
         settle(mut rig)
-        send(mut rig, .Clean)
+        send(mut rig, .Clean { mode: .Permanent })
         settle(mut rig)
         confirm(mut rig)
         settle(mut rig)
-        let .Finished { report, stale } = rig.state.cleanup else { assert false; return }
+        let .Finished { report, stale, .. } = rig.state.cleanup else { assert false; return }
         assert stale.folders == [b"/data/films".to_vec()] && stale.root == b"/data"
         assert outcome_text(report.entries[0]).contains("erreur 13") && total(rig.state) == 5320
         send(mut rig, .Rescan)
@@ -102,15 +102,15 @@ test "a folder erased only in part stays in the tree and leads to an offer to sc
 }
 
 test "settings can be changed only once the stored ones are known, so that none is overwritten" {
-    let stored = cleanx.history.Settings { delete_mode: .Permanent }
-    let rig = Rig { state: State.new("") }
+    let stored = cleanx.history.Settings {}
+    let rig = Rig { state: State.new(.Some(b"/home/me")) }
     send(mut rig, .PickSize { mode: .Apparent })
     tell(mut rig, .Settings { found: .Err(.Damaged) })
     send(mut rig, .PickSize { mode: .Apparent })
     assert rig.orders.is_empty() && rig.state.settings == cleanx.history.Settings {}
     tell(mut rig, .Settings { found: .Ok(stored) })
     send(mut rig, .PickSize { mode: .Apparent })
-    let wanted = cleanx.history.Settings { size_mode: .Apparent, delete_mode: .Permanent }
+    let wanted = cleanx.history.Settings { size_mode: .Apparent,}
     assert rig.orders.len() == 1 && rig.orders[0] is .SaveSettings { settings } && settings == wanted
 }
 

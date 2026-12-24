@@ -1,161 +1,129 @@
 namespace cleanx.app
 
-priv const CHOOSE_W: f32 = 232.0
-priv const CARD_W: f32 = 290.0
-priv const HISTORY_W: f32 = 400.0
-priv const BESIDE_FROM_W: f32 = 1100.0
-priv const BROWSER_H: f32 = 280.0
+pub const PAGE_W: f32 = 860.0
+priv const RECENT_SCANS: u64 = 3
+
+priv fn page_width(s: State) -> f32 { std.f32.min(room_of(s) - SCROLL_ROOM, PAGE_W) }
 
 priv fn draw_home(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    let room = room_of(s)
-    v.row("choose", ui.Box { h: .Hug, gap: cleanx.look.SPACE_S, align: .End }) { mut v =>
-        let path = cleanx.look.Field { label: "Dossier à analyser", value: s.home.path.clone(), hint: "/chemin/du/dossier", size: .Large }
-        cleanx.look.field(mut v, "path", path, room - CHOOSE_W, look) { text => .TypePath { text: text.clone() } }
-        v.on_key(.Enter, ui.Mods {}, .ScanTyped)
-        cleanx.look.button(mut v, "browse", "Parcourir…", cleanx.look.Button { size: .Large }, look, .Browse)
-        let ready = s.can_scan() && !std.text.trim(s.home.path).is_empty()
-        cleanx.look.button(mut v, "scan", "Analyser", cleanx.look.Button { variant: .Primary, size: .Large, state: button_state(ready) }, look, .ScanTyped)
+    let width = page_width(s)
+    v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
+        v.row("middle", ui.Box { h: .Hug, justify: .Center }) { mut v => draw_home_page(s, width, look, mut v) }
     }
-    v.scroll("page", ui.Box { h: .Fill }) { mut v =>
-        if room >= BESIDE_FROM_W {
-            v.row("beside", ui.Box { gap: COLUMN_GAP, align: .Start }) { mut v =>
-                let disks_w = room - HISTORY_W - COLUMN_GAP
-                v.col("disks", ui.Box { w: .Fixed(disks_w), gap: GAP }) { mut v => draw_disks(s, disks_w, look, mut v) }
-                v.col("past", ui.Box { w: .Fixed(HISTORY_W), gap: GAP }) { mut v => draw_past(s, HISTORY_W, look, mut v) }
+}
+
+priv fn draw_home_page(s: State, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    v.col("home", ui.Box { w: .Fixed(width), h: .Hug, gap: cleanx.look.SPACE_XXL }) { mut v =>
+        v.row("disk", ui.Box { h: .Hug, gap: cleanx.look.SPACE_XXL, align: .Center }) { mut v => draw_start(s, look, mut v) }
+        if s.home.volumes is .Ready(volumes) {
+            let disks = disks_of(volumes, s.personal)
+            if !disks.others.is_empty() {
+                cleanx.look.section(mut v, "others", "Autres disques", look) { mut v => draw_disks(s, volumes, disks.others, width, look, mut v) }
             }
+        }
+        draw_past(s, width, look, mut v)
+    }
+}
+
+priv fn main_space(s: State) -> Option<cleanx.platform.Space> {
+    let .Ready(volumes) = s.home.volumes else { return .None }
+    let .Some(at) = disks_of(volumes, s.personal).main else { return .None }
+    .Some(volumes[at].space)
+}
+
+priv fn level_of(space: cleanx.platform.Space) -> f32 {
+    if space.total == 0 { 0.0 } else { ui.clamp01((space.used.to_f64() / space.total.to_f64()).to_f32()) }
+}
+
+priv fn draw_start(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let space = main_space(s)
+    let level = if space is .Some(known) { level_of(known) } else { 0.0 }
+    cleanx.look.vessel(mut v, "vessel", cleanx.look.Vessel { level, flow: .Still, size: .Large }, look)
+    v.col("words", ui.Box { h: .Hug, gap: GAP }) { mut v =>
+        if space is .Some(known) {
+            let free = "${cleanx.core.format_bytes(known.available)} libres sur ${cleanx.core.format_bytes(known.total)}"
+            cleanx.look.headline(mut v, "free", free, look)
         } else {
-            v.col("stacked", ui.Box { gap: cleanx.look.SPACE_L }) { mut v =>
-                v.col("disks", ui.Box { gap: GAP }) { mut v => draw_disks(s, room, look, mut v) }
-                v.col("past", ui.Box { gap: GAP }) { mut v => draw_past(s, room, look, mut v) }
-            }
+            cleanx.look.words(mut v, "free", disk_words(s), cleanx.look.Words { variant: .Title, quiet: true }, look)
         }
+        draw_first_words(s, look, mut v)
+        if s.job is .Scanning(_) {
+            cleanx.look.button(mut v, "start", "Voir l’analyse en cours", cleanx.look.Button { variant: .Primary, size: .Large }, look, .Go { screen: .Analysis })
+        } else {
+            let ready = s.can_scan() && s.personal is .Some(_)
+            cleanx.look.button(mut v, "start", "Analyser mon dossier personnel", cleanx.look.Button { variant: .Primary, size: .Large, state: button_state(ready) }, look, .ScanPersonal)
+        }
+        cleanx.look.button(mut v, "browse", "Choisir un dossier…", cleanx.look.Button { variant: .Ghost, size: .Large }, look, .Browse)
     }
 }
 
-priv fn draw_heading(title: str, hint: str, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    cleanx.look.words(mut v, "title", title, cleanx.look.Words { variant: .Title }, look)
-    if hint != "" { cleanx.look.words(mut v, "hint", hint, cleanx.look.Words { variant: .Small, quiet: true }, look) }
-}
-
-priv fn kind_label(kind: cleanx.platform.VolumeKind) -> str {
-    match kind {
-        .Local | .Virtual => ""
-        .Removable => "amovible"
-        .Network => "réseau"
-    }
-}
-
-priv fn volume_name(at: [u8]) -> str { if at.eq(b"/") { "Système" } else { cleanx.look.display_name(last_name(at)) } }
-
-priv fn draw_disks(s: State, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    v.row("head", ui.Box { h: .Fixed(TOOLS_H), gap: GAP, align: .Center }) { mut v =>
-        draw_heading("Disques", "", look, mut v)
-        v.space()
-        let state: cleanx.look.ButtonState = if s.home.volumes is .Waiting { .Busy } else { .Ready }
-        cleanx.look.button(mut v, "reload", "Actualiser", cleanx.look.Button { variant: .Ghost, state, sign: .Some(.Retry) }, look, .ReloadVolumes)
-    }
+priv fn disk_words(s: State) -> str {
     match s.home.volumes {
-        .Waiting => cleanx.look.paragraph(mut v, "wait", "Lecture des disques… Un disque réseau qui ne répond pas peut la retarder.", cleanx.look.Words { quiet: true }, look)
-        .Failed(why) => {
-            let failed = cleanx.look.Banner { variant: .Error, title: "Les disques n’ont pas pu être lus", detail: "${sentence(platform_error_text(why))} Vous pouvez quand même choisir un dossier." }
-            cleanx.look.banner(mut v, "failed", failed, .None, look)
-        }
-        .Ready(volumes) => {
-            if volumes.is_empty() { cleanx.look.paragraph(mut v, "none", "Aucun disque trouvé. Choisissez un dossier ci-dessus.", cleanx.look.Words { quiet: true }, look) }
-            let columns = std.num.clamp(((width + COLUMN_GAP) / (CARD_W + COLUMN_GAP)).to_u64(), 1, 4)
-            let card_w = std.f32.floor((width - COLUMN_GAP * (columns - 1).to_f32()) / columns.to_f32())
-            for line in 0..(volumes.len() + columns - 1) / columns {
-                let first = line * columns
-                v.row_at("line", line, ui.Box { gap: COLUMN_GAP }) { mut v =>
-                    for at in first..std.num.min(first + columns, volumes.len()) { draw_volume(volumes, at, card_w, look, mut v) }
-                }
+        .Waiting => "Lecture du disque…"
+        .Failed(why) => "Les disques n’ont pas pu être lus : ${platform_error_text(why)}."
+        .Ready(_) => "Choisissez ce que vous voulez analyser."
+    }
+}
+
+priv fn draw_first_words(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    if s.home.recent is .Ready(events) && events.is_empty() {
+        cleanx.look.paragraph(mut v, "first", "Voyez ce qui remplit votre disque. L’analyse ne modifie rien.", cleanx.look.Words { quiet: true }, look)
+    }
+}
+
+priv fn draw_disks(s: State, volumes: [cleanx.platform.Volume], others: [u64], width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    v.col("lines", ui.Box { h: .Hug }) { mut v =>
+        for at in others {
+            let volume = volumes[at]
+            let full = is_nearly_full(volume.space)
+            let free = "${cleanx.core.format_bytes(volume.space.available)} libres"
+            let line = cleanx.look.PlaceLine {
+                title: volume_name(volume.mount_point), value: if full { "$free · Presque plein" } else { free }
+                fact: .Share(cleanx.look.Meter { value: level_of(volume.space), variant: if full { .Warning } else { .Accent } })
             }
+            cleanx.look.place_line(mut v, "disk $at", line, "Analyser", button_state(s.can_scan()), width, look, .ScanVolume { at })
         }
     }
 }
 
-priv fn draw_volume(volumes: [cleanx.platform.Volume], at: u64, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    let volume = volumes[at]
-    let shares = volumes.any({ other => other.group == volume.group && other.mount_point != volume.mount_point })
-    let kind = if shares { "espace partagé" } else { kind_label(volume.kind) }
-    let card = cleanx.look.VolumeCard {
-        name: volume_name(volume.mount_point), place: "${shown(volume.mount_point)} · ${if kind == "" { volume.fs } else { kind }}"
-        total: volume.space.total, used: volume.space.used, available: volume.space.available
+pub fn recent_scans(events: [PastEvent]) -> Vec<u64> {
+    let kept: Vec<u64> = []
+    for at in 0..events.len() {
+        let .Scan(record) = events[at].event else { continue }
+        if !(record.outcome is .Complete | .Partial) { continue }
+        let known = kept.any({ other => events[other].event is .Scan(seen) && seen.path == record.path })
+        if !known && kept.len() < RECENT_SCANS { kept.push(at) }
     }
-    cleanx.look.volume_card(mut v, "volume $at", card, width, look, .ScanVolume { at })
+    kept
 }
 
 priv fn draw_past(s: State, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    v.row("head", ui.Box { h: .Fixed(TOOLS_H), gap: GAP, align: .Center }) { mut v =>
-        draw_heading("Activité récente", if s.home.recent is .Ready(events) && !events.is_empty() { "Cliquez sur une analyse pour la relancer." } else { "" }, look, mut v)
-    }
-    draw_events(s, width, look, mut v)
-}
-
-priv fn draw_events(s: State, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     match s.home.recent {
-        .Waiting => cleanx.look.words(mut v, "reading", "Lecture de l’historique…", cleanx.look.Words { quiet: true }, look)
-        .Failed(why) => cleanx.look.paragraph(mut v, "unread", history_problem(.Read, why), cleanx.look.Words {}, look)
+        .Waiting => ()
+        .Failed(why) => cleanx.look.paragraph(mut v, "unread", history_problem(.Read, why), cleanx.look.Words { quiet: true }, look)
         .Ready(events) => {
-            if events.is_empty() {
-                let first = "Aucune analyse pour l’instant. Choisissez un disque ou un dossier pour voir ce qui prend de la place."
-                cleanx.look.paragraph(mut v, "first", first, cleanx.look.Words { quiet: true }, look)
+            let scans = recent_scans(events)
+            if !scans.is_empty() {
+                cleanx.look.section(mut v, "past", "Dernières analyses", look) { mut v => draw_scans(s, events, scans, width, look, mut v) }
             }
-            v.col("events", ui.Box {}) { mut v =>
-                for at in 0..events.len() { draw_event(events[at], at, s.can_scan(), width, look, mut v) }
-            }
-        }
-    }
-}
-
-priv fn draw_event(past: PastEvent, at: u64, ready: bool, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    match past.event {
-        .Scan(record) => {
-            let trailing = if record.outcome == .Complete || record.outcome == .Partial { cleanx.core.format_bytes(record.bytes) } else { "" }
-            let row = cleanx.look.Row {
-                title: shown(record.path), detail: "${past.date} · ${scan_word(record.outcome)}", trailing, sign: .Some(.Search)
-                state: if ready { .Ready } else { .Disabled }
-            }
-            cleanx.look.row(mut v, "event $at", row, width, look, .ScanRecent { at })
-        }
-        .Cleanup(record) => {
-            let sign: cleanx.look.Sign = if record.mode == .Trash { .Trash } else { .Erase }
-            let size = if record.mode == .Trash { record.bytes_trashed } else { record.bytes_freed }
-            let entry = cleanx.look.Entry { title: cleanup_words(record), detail: past.date.clone(), trailing: cleanx.core.format_bytes(size), sign }
-            cleanx.look.entry(mut v, "event $at", entry, .None, width, look)
-        }
-    }
-}
-
-priv fn draw_browser(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    let .Some(browser) = s.home.browser else { return }
-    let dialog = cleanx.look.Dialog { title: "Choisir un dossier", sign: .Folder, size: .Large }
-    cleanx.look.dialog(mut v, "browser", dialog, look, .CloseBrowser) { mut v => draw_folders(s, browser, look, mut v) }
-}
-
-priv fn draw_folders(s: State, browser: Browser, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    let width = cleanx.look.dialog_room(.Large)
-    v.row("at", ui.Box { gap: GAP, align: .Center }) { mut v =>
-        cleanx.look.fitted_words(mut v, "path", shown(browser.at), cleanx.look.Words { variant: .Strong }, width - 160.0, look)
-        v.space()
-        cleanx.look.button(mut v, "up", "Dossier parent", cleanx.look.Button { state: button_state(above(browser.at) is .Some(_)) }, look, .BrowseUp)
-    }
-    v.scroll("names ${browser.request}", ui.Box { h: .Fixed(BROWSER_H) }) { mut v =>
-        match browser.names {
-            .Waiting => cleanx.look.paragraph(mut v, "wait", "Lecture du dossier… Un disque réseau peut la retarder.", cleanx.look.Words { quiet: true }, look)
-            .Failed(why) => cleanx.look.paragraph(mut v, "failed", "Lecture impossible : ${scan_failure_text(why)}.", cleanx.look.Words {}, look)
-            .Ready(names) => {
-                if names.is_empty() { cleanx.look.paragraph(mut v, "none", "Aucun sous-dossier.", cleanx.look.Words { quiet: true }, look) }
-                for at in 0..names.len() {
-                    let row = cleanx.look.Row { title: cleanx.look.display_name(names[at]), sign: .Some(.Folder), size: .Small }
-                    cleanx.look.row(mut v, "name $at", row, width - GAP, look, .BrowseInto { at })
+            for past in events {
+                if past.event is .Cleanup(record) {
+                    cleanx.look.paragraph(mut v, "cleanup", last_cleanup_words(record), cleanx.look.Words { quiet: true }, look)
+                    break
                 }
             }
         }
     }
-    v.row("actions", ui.Box { gap: cleanx.look.SPACE_S, justify: .End }) { mut v =>
-        cleanx.look.button(mut v, "close", "Annuler", cleanx.look.Button { variant: .Ghost }, look, .CloseBrowser)
-        let ready = s.can_scan() && browser.names is .Ready(_)
-        cleanx.look.button(mut v, "scan", "Analyser ce dossier", cleanx.look.Button { variant: .Primary, state: button_state(ready) }, look, .ScanBrowsed)
+}
+
+priv fn draw_scans(s: State, events: [PastEvent], scans: [u64], width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    v.col("lines", ui.Box { h: .Hug }) { mut v =>
+        for at in scans {
+            let .Scan(record) = events[at].event else { continue }
+            let line = cleanx.look.PlaceLine {
+                title: place_name(s.personal, record.path), fact: .Words(events[at].date.clone()), value: cleanx.core.format_bytes(record.bytes)
+            }
+            cleanx.look.place_line(mut v, "scan $at", line, "Relancer", button_state(s.can_scan()), width, look, .ScanRecent { at })
+        }
     }
 }

@@ -9,7 +9,7 @@ priv fn elsewhere(s: State) -> Option<str> {
         .Idle => .None
         .Scanning(_) => if s.screen == .Analysis { .None } else { .Some("Analyse en cours") }
         .Surveying(_) => if s.screen == .Cleanup { .None } else { .Some("Vérification en cours") }
-        .Cleaning { .. } => if s.screen == .Cleanup { .None } else { .Some("Nettoyage en cours") }
+        .Cleaning(_) => if s.screen == .Cleanup { .None } else { .Some("Nettoyage en cours") }
     }
 }
 
@@ -58,7 +58,7 @@ priv fn draw_notices(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     for at in 0..s.notices.len() {
         v.stack_at("notice", at, ui.Box { h: .Fixed(BANNER_H) }) { mut v =>
             let close = cleanx.look.Action { label: "Fermer", msg: Msg.DismissNotice { at }, variant: .Ghost }
-            cleanx.look.banner(mut v, "banner", notice_banner(s.notices[at]), .Some(close), look)
+            cleanx.look.banner(mut v, "banner", notice_banner(s.notices[at], s.personal), .Some(close), look)
         }
     }
     if !s.responsive {
@@ -85,27 +85,12 @@ priv fn job_hint(s: State) -> str {
 priv fn draw_job(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     let width = std.f32.min(room_of(s), PROGRESS_W)
     v.col("job", ui.Box { h: .Fill, gap: GAP, align: .Center, justify: .Center }) { mut v =>
-        match s.job {
-            .Idle => ()
-            .Scanning(scan) => {
-                let progress = cleanx.look.ScanProgress {
-                    place: shown(scan.path), files: scan.counts.files, folders: scan.counts.folders, bytes: scan.counts.bytes
-                    elapsed_ms: scan.elapsed_ms, expected: scan.expected, size: .Large
-                }
-                cleanx.look.scan_progress(mut v, "scan", progress, width, look, .Cancel)
+        if s.job is .Scanning(scan) {
+            let progress = cleanx.look.ScanProgress {
+                place: shown(scan.path), files: scan.counts.files, folders: scan.counts.folders, bytes: scan.counts.bytes
+                elapsed_ms: scan.elapsed_ms, expected: scan.expected, size: .Large
             }
-            .Surveying(second) => {
-                let progress = cleanx.look.ScanProgress {
-                    title: "Vérification du contenu à supprimer", place: "Les dossiers sont relus avant de vous demander confirmation."
-                    files: second.counts.files, folders: second.counts.folders, bytes: second.counts.bytes, elapsed_ms: second.elapsed_ms, size: .Large
-                }
-                cleanx.look.scan_progress(mut v, "scan", progress, width, look, .Cancel)
-            }
-            .Cleaning { total, done, stop, mode, .. } => {
-                let title = if stop != .Keep { "Arrêt après l’élément en cours" } else if mode == .Trash { "Déplacement vers la corbeille" } else { "Suppression définitive" }
-                let detail = "${cleanx.core.format_count(done)} sur ${amount(total, "élément", "éléments")}"
-                cleanx.look.work_progress(mut v, "clean", cleanx.look.WorkProgress { title, detail, done, total, state: scan_state(stop) }, width, look, .Cancel)
-            }
+            cleanx.look.scan_progress(mut v, "scan", progress, width, look, .Cancel)
         }
         let hint = job_hint(s)
         if hint != "" { cleanx.look.words(mut v, "hint", hint, cleanx.look.Words { quiet: true }, look) }
@@ -119,11 +104,14 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.col("page", ui.Box { h: .Fill, gap: GAP, style: page }) { mut v =>
             draw_header(s, look, mut v)
             draw_notices(s, look, mut v)
-            match s.screen {
-                .Home => draw_home(s, look, mut v)
-                .Analysis => draw_analysis(s, look, mut v)
-                .Cleanup => draw_cleanup(s, look, mut v)
-                .Settings => draw_settings(s, look, mut v)
+            let entering = cleanx.look.entering_style(mut v, if s.screen == .Analysis { 0.0 } else { cleanx.look.SPACE_S })
+            v.col(screen_key(s.screen), ui.Box { h: .Fill, gap: GAP, style: entering }) { mut v =>
+                match s.screen {
+                    .Home => draw_home(s, look, mut v)
+                    .Analysis => draw_analysis(s, look, mut v)
+                    .Cleanup => draw_cleanup(s, look, mut v)
+                    .Settings => draw_settings(s, look, mut v)
+                }
             }
         }
         match s.screen {

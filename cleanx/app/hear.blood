@@ -3,12 +3,13 @@ namespace cleanx.app
 pub fn hear(mut s: State, move news: News, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
     match move news {
         .Volumes { found } => {
+            s.home.awaits_volumes = false
             s.home.volumes = match move found {
                 .Ok(volumes) => .Ready(volumes)
                 .Err(why) => .Failed(why)
             }
         }
-        .Folder { request, found } => hear_folder(mut s, request, found)
+        .Folder { request, found } => hear_folder(mut s, request, found, mut orders)
         .Guard { request, found } => hear_guard(mut s, request, found, mut orders)
         .Studied { request, analysis, lesson } => hear_lesson(mut s, request, analysis, lesson, mut cmds, mut orders)
         .Scanned(run) => hear_scan(mut s, run, mut cmds, mut orders)
@@ -24,6 +25,7 @@ pub fn hear(mut s: State, move news: News, mut cmds: ui.Cmds<Msg>, mut orders: V
             hear_settings(mut s, found)
             measure(mut s, mut orders)
         }
+        .TrashOpened { done } => { if !done { notify(mut s, .TrashUnopened) } }
         .Motion { pref } => { s.motion = pref }
         .Written { task, done } => {
             if done is .Err(why) { notify(mut s, .History { task, why }) }
@@ -33,23 +35,11 @@ pub fn hear(mut s: State, move news: News, mut cmds: ui.Cmds<Msg>, mut orders: V
     }
 }
 
-priv fn hear_folder(
-    mut s: State, request: u64, move found: Result<cleanx.scan.Subfolders, cleanx.scan.ScanFailure>,
-) {
-    let .Some(browser) = s.home.browser else { return }
-    if browser.request != request { return }
-    let at = browser.at.clone()
-    s.home.browser = match move found {
-        .Ok(folder) => .Some(Browser { request, at: folder.path, names: .Ready(folder.names) })
-        .Err(why) => .Some(Browser { request, at, names: .Failed(why) })
-    }
-}
-
 priv fn hear_guard(mut s: State, request: u64, move found: Result<cleanx.cleanup.Guard, GuardFailure>, mut orders: Vec<Order>) {
-    let .Waiting { request: expected, mode } = s.cleanup else { return }
+    let .Waiting { request: expected, .. } = s.cleanup else { return }
     if request != expected { return }
     match move found {
-        .Ok(guard) => { if !lend(mut s, .Plan { mode, guard }, mut orders) { s.cleanup = .Empty } }
+        .Ok(guard) => { if !lend(mut s, .Plan { guard }, mut orders) { s.cleanup = .Empty } }
         .Err(why) => { s.cleanup = .Unavailable { why } }
     }
 }
@@ -61,7 +51,16 @@ priv fn hear_lesson(
     s.lent = .None
     s.analysis = .Some(analysis)
     fit_list(mut s)
-    if move lesson is .Planned(review) && s.cleanup is .Waiting { .. } { s.cleanup = .Ready(review) }
+    if !s.late.is_empty() {
+        let late = std.mem.take(mut s.late)
+        s.with_analysis { mut a => for id in late { a.mark(id) } }
+        if s.screen == .Cleanup { review(mut s, mut orders) } else { s.cleanup = .Empty }
+        return
+    }
+    if move lesson is .Planned(review) && s.cleanup is .Waiting { .. } {
+        s.cleanup = .Ready(review)
+        s.spared.retain { spared => !spared.ticked }
+    }
     measure(mut s, mut orders)
     if s.screen == .Cleanup && s.cleanup is .Empty { review(mut s, mut orders) }
     if s.screen == .Analysis && !(s.job is .Scanning(_)) { focus_tree(s, mut cmds) }
@@ -111,7 +110,8 @@ priv fn hear_scan(mut s: State, move run: ScanRun, mut cmds: ui.Cmds<Msg>, mut o
             s.analysis = .Some(analysis)
             s.lent = .None
             s.cleanup = .Empty
-            s.cleaning = .None
+            s.spared = []
+            s.late = []
             fit_list(mut s)
             measure(mut s, mut orders)
             if s.screen == .Analysis { focus_tree(s, mut cmds) }
@@ -129,7 +129,7 @@ priv fn abandon(mut s: State, move notice: Notice, mut cmds: ui.Cmds<Msg>, mut o
         focus_tree(s, mut cmds)
     } else {
         s.screen = .Home
-        cmds.focus(path_id())
+        cmds.focus(start_id())
     }
 }
 
@@ -139,8 +139,7 @@ priv fn hear_survey(mut s: State, ticket: u64, move survey: Survey, mut cmds: ui
     s.job = .Idle
     match move std.mem.replace(mut s.cleanup, .Empty) {
         .Ready(review) => {
-            let root = if s.analysis is .Some(a) { a.tree.path(cleanx.core.ROOT) } else { [] }
-            let text = question(review, survey, root, s.height)
+            let text = question(review, survey)
             s.cleanup = .Asking(Question { review, text })
         }
         other => { s.cleanup = other }
@@ -167,8 +166,9 @@ priv fn counts_of(report: cleanx.cleanup.Report) -> cleanx.history.CleanupCounts
 priv fn hear_cleanup(
     mut s: State, ticket: u64, move report: cleanx.cleanup.Report, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>,
 ) {
-    let .Cleaning { ticket: expected, stop, .. } = s.job else { return }
-    if ticket != expected { return }
+    let .Cleaning(sweep) = s.job else { return }
+    if ticket != sweep.ticket { return }
+    let stop = sweep.stop
     s.job = .Idle
     orders.push(.RecordCleanup {
         record: cleanx.history.CleanupRecord {
@@ -185,8 +185,7 @@ priv fn hear_cleanup(
         stale.folders = [a.tree.path(id) for id in report.to_rescan()]
     }
     let _ = lend(mut s, .Forget { gone: report.gone() }, mut orders)
-    s.cleaning = .None
-    s.cleanup = .Finished { report, stale }
+    s.cleanup = .Finished { report, stale, unfolded: false }
     reload_volumes(mut s, mut orders)
     if stop == .Leave { cmds.quit() }
     if s.screen == .Cleanup { cmds.focus(report_close_id()) }

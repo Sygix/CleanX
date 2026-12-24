@@ -1,0 +1,130 @@
+namespace cleanx.app
+
+priv const MAX_SHORTCUT_DISKS: u64 = 3
+priv const COLUMNS_H: f32 = 216.0
+priv const CHOOSER_REST_H: f32 = 384.0
+priv const TALLEST_COLUMNS_H: f32 = 420.0
+
+priv fn columns_h(s: State) -> f32 { std.f32.clamp(s.height - CHOOSER_REST_H, COLUMNS_H, TALLEST_COLUMNS_H) }
+
+priv fn folders_h(s: State) -> f32 { columns_h(s) - LINE_H - cleanx.look.SPACE_XS }
+
+priv struct Shortcut { label: str, path: Vec<u8> }
+
+priv fn shortcuts(s: State) -> Vec<Shortcut> {
+    let places: Vec<Shortcut> = []
+    if s.personal is .Some(path) { places.push(Shortcut { label: "Dossier personnel", path: path.clone() }) }
+    places.push(Shortcut { label: "Ordinateur", path: b"/" })
+    let .Ready(volumes) = s.home.volumes else { return places }
+    for at in disks_of(volumes, s.personal).others {
+        if places.len() == MAX_SHORTCUT_DISKS + 2 { break }
+        let path = volumes[at].mount_point
+        if !path.view_of().eq(b"/") { places.push(Shortcut { label: shortened(volume_name(path)), path: path.clone() }) }
+    }
+    places
+}
+
+priv fn draw_browser(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let .Some(browser) = s.home.browser else { return }
+    let dialog = cleanx.look.Dialog { title: "Choisir un dossier", sign: .Folder, size: .Large }
+    cleanx.look.dialog(mut v, "browser", dialog, look, .CloseBrowser) { mut v => draw_chooser(s, browser, look, mut v) }
+}
+
+priv fn folder_name(path: [u8]) -> str { if path.eq(b"/") { "Ordinateur" } else { cleanx.look.display_name(last_name(path)) } }
+
+priv fn draw_chooser(s: State, browser: Browser, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let room = cleanx.look.dialog_room(.Large)
+    v.row("places", ui.Box { h: .Hug, gap: cleanx.look.SPACE_XS }) { mut v =>
+        let places = shortcuts(s)
+        for at in 0..places.len() {
+            cleanx.look.button(mut v, "place $at", places[at].label, cleanx.look.Button { variant: .Ghost, size: .Small }, look, .BrowseTo { path: places[at].path.clone() })
+        }
+    }
+    let wrong: cleanx.look.FieldState = if browser.typed is .Wrong { why } { .Invalid(sentence(scan_failure_text(why))) } else { .Ready }
+    let path = cleanx.look.Field { label: "Chemin du dossier", value: browser.text.clone(), state: wrong }
+    cleanx.look.field(mut v, "path", path, room, look) { text => .TypeFolder { text: text.clone() } }
+    v.on_key(.Enter, ui.Mods {}, .ScanBrowsed)
+    let width = std.f32.floor((room - GAP) * 0.5)
+    let height = folders_h(s)
+    if !browser.shows_current() {
+        v.key(.Up, ui.Mods {}, .BrowseTo { path: browser.here.at.clone() })
+        v.key(.Down, ui.Mods {}, .BrowseTo { path: browser.here.at.clone() })
+    }
+    v.row("columns", ui.Box { h: .Fixed(columns_h(s)), gap: GAP }) { mut v =>
+        v.col("beside", ui.Box { w: .Fixed(width), h: .Fill, gap: cleanx.look.SPACE_XS }) { mut v => draw_beside(browser, width, height, look, mut v) }
+        v.col("inside", ui.Box { w: .Fixed(width), h: .Fill, gap: cleanx.look.SPACE_XS }) { mut v => draw_inside(browser, width, height, look, mut v) }
+    }
+    v.row("actions", ui.Box { gap: cleanx.look.SPACE_S, justify: .End }) { mut v =>
+        cleanx.look.button(mut v, "close", "Annuler", cleanx.look.Button { variant: .Ghost }, look, .CloseBrowser)
+        let ready = s.can_scan() && browser.typed == .Settled
+        let label = "Analyser « ${shortened(folder_name(browser.here.at))} »"
+        cleanx.look.button(mut v, "scan", label, cleanx.look.Button { variant: .Primary, state: button_state(ready) }, look, .ScanBrowsed)
+    }
+}
+
+priv fn row_state(current: bool, locked: bool) -> cleanx.look.FolderState {
+    if current { if locked { .CurrentLocked } else { .Current } } else if locked { .Locked } else { .Plain }
+}
+
+priv fn draw_beside(browser: Browser, width: f32, height: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    v.row("above", ui.Box { h: .Fixed(LINE_H), align: .Center }) { mut v =>
+        if browser.beside is .Some(level) {
+            let up = cleanx.look.Button { variant: .Ghost, size: .Small, sign: .Some(.Back) }
+            cleanx.look.button(mut v, "up", shortened(folder_name(level.at)), up, look, .Folder { side: .Beside, at: 0, event: .Out })
+        }
+    }
+    let known = browser.current()
+    let here_locked = browser.here.folders is .Failed(.Denied)
+    let seen = if browser.beside is .Some(level) { level.list.shown() } else { list_of(1, height).shown() }
+    v.row("list", ui.Box { h: .Fixed(height) }) { mut v =>
+        v.list("rows", ui.Box { w: .Fixed(width - SCROLL_ROOM), h: .Fixed(height) }, seen) { mut v =>
+            for row in seen.first..seen.end {
+                if row == (known ?? 0) {
+                    draw_folder(folder_name(browser.here.at), .Beside, row, row_state(true, here_locked), "current", width, look, mut v)
+                } else if browser.beside is .Some(level) && level.folders is .Ready(folders) {
+                    let at = if known is .None { row - 1 } else { row }
+                    draw_folder(cleanx.look.display_name(folders[at].name), .Beside, at, row_state(false, folders[at].locked), "folder $at", width, look, mut v)
+                }
+            }
+        }
+        if browser.beside is .Some(level) { draw_mark(level, browser.beside_rows(), height, look, mut v) }
+    }
+}
+
+priv fn draw_mark(level: Level, rows: u64, height: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let offset = level.list.offset().to_f32() / ui.engine.units(1.0).to_f32()
+    cleanx.look.scroll_mark(mut v, "mark", offset, rows.to_f32() * cleanx.look.FOLDER_ROW_H, height, look)
+}
+
+priv fn draw_inside(browser: Browser, width: f32, height: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    v.row("above", ui.Box { h: .Fixed(LINE_H), align: .Center }) { mut v =>
+        cleanx.look.fitted_words(mut v, "name", folder_name(browser.here.at), cleanx.look.Words { variant: .Strong }, width - GAP, look)
+    }
+    let quiet = cleanx.look.Words { quiet: true }
+    match browser.here.folders {
+        .Waiting => cleanx.look.paragraph(mut v, "wait", "Lecture du dossier…", quiet, look)
+        .Failed(why) => cleanx.look.paragraph(mut v, "failed", sentence(scan_failure_text(why)), quiet, look)
+        .Ready(folders) => {
+            if folders.is_empty() {
+                cleanx.look.paragraph(mut v, "none", "Aucun sous-dossier.", quiet, look)
+                return
+            }
+            let seen = browser.here.list.shown()
+            v.row("list", ui.Box { h: .Fixed(height) }) { mut v =>
+                v.list("rows", ui.Box { w: .Fixed(width - SCROLL_ROOM), h: .Fixed(height) }, seen) { mut v =>
+                    for at in seen.first..seen.end {
+                        draw_folder(cleanx.look.display_name(folders[at].name), .Inside, at, row_state(false, folders[at].locked), "folder $at", width, look, mut v)
+                    }
+                }
+                draw_mark(browser.here, folders.len(), height, look, mut v)
+            }
+        }
+    }
+}
+
+priv fn draw_folder(
+    name: str, side: Side, at: u64, state: cleanx.look.FolderState, key: str, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>,
+) {
+    let row = cleanx.look.FolderRow { name: name.clone(), state, leads: side == .Inside }
+    cleanx.look.folder_row(mut v, key, row, width - SCROLL_ROOM, look) { event => .Folder { side, at, event } }
+}

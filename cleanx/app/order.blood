@@ -3,7 +3,7 @@ namespace cleanx.app
 pub struct Surveyed { pub path: Vec<u8>, pub is_folder: bool, pub before: cleanx.core.Contents }
 
 pub enum Study {
-    Plan { mode: cleanx.cleanup.Mode, guard: cleanx.cleanup.Guard }
+    Plan { guard: cleanx.cleanup.Guard }
     Forget { gone: Vec<cleanx.cleanup.Gone> }
     Measure { mode: cleanx.core.SizeMode }
 }
@@ -26,6 +26,7 @@ pub enum Order {
     RecordCancelled { path: Vec<u8>, counts: cleanx.scan.Counts, elapsed_ms: u64 }
     RecordCleanup { record: cleanx.history.CleanupRecord }
     ClearHistory
+    OpenTrash
 }
 
 pub enum Found {
@@ -59,5 +60,6 @@ pub enum News {
     History { found: Result<Vec<PastEvent>, cleanx.history.StoreError> }
     Settings { found: Result<cleanx.history.Settings, cleanx.history.StoreError> }
     Motion { pref: ui.MotionPref }
+    TrashOpened { done: bool }
     Written { task: HistoryTask, done: Result<(), cleanx.history.StoreError> }
 }

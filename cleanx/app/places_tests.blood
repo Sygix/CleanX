@@ -1,0 +1,65 @@
+namespace cleanx.app
+
+priv const GO: u64 = 1_000_000_000
+
+priv fn mounted(at: str, total: u64, group: str, kind: cleanx.platform.VolumeKind) -> cleanx.platform.Volume {
+    cleanx.platform.Volume {
+        mount_point: std.bytes.of_str(at), fs: "ext4", kind, group: group.clone()
+        space: cleanx.platform.Space { total, used: total / 2, available: total / 2 }
+    }
+}
+
+priv fn others(volumes: [cleanx.platform.Volume], personal: str) -> Vec<str> {
+    [shown(volumes[at].mount_point) for at in disks_of(volumes, .Some(std.bytes.of_str(personal))).others]
+}
+
+test "each physical space appears once, without the personal disk, the snapshots or the partitions that start the system" {
+    let volumes = [
+        mounted("/snapshots", 126 * GO, "a", .Local), mounted("/", 126 * GO, "a", .Local), mounted("/var", 126 * GO, "a", .Local)
+        mounted("/boot", GO, "b", .Local), mounted("/boot/efi", GO / 2, "c", .Local), mounted("/apps", 900 * GO, "d", .Local)
+        mounted("/home", 900 * GO, "d", .Local), mounted("/media/cl\u{e9}", 2 * GO, "e", .Removable), mounted("/run/image", 9 * GO, "f", .Virtual)
+        mounted("/mnt/efi photos", 4000 * GO, "g", .Local)
+    ]
+    let disks = disks_of(volumes, .Some(b"/home/me"))
+    assert disks.main == .Some(6)
+    assert others(volumes, "/home/me") == ["/", "/media/cl\u{e9}", "/mnt/efi photos"]
+    assert others(volumes, "/root") == ["/apps", "/media/cl\u{e9}", "/mnt/efi photos"]
+}
+
+test "a small system disk is still shown, and an unknown personal folder hides nothing" {
+    let volumes = [mounted("/", 3 * GO, "a", .Local), mounted("/boot", GO, "b", .Local)]
+    assert others(volumes, "/home/me") == ["/boot"]
+    let disks = disks_of(volumes, .None)
+    assert disks.main is .None && disks.others == [0, 1]
+}
+
+test "a folder whose name starts like another is not inside it" {
+    let volumes = [mounted("/", 90 * GO, "a", .Local), mounted("/home", 90 * GO, "b", .Local)]
+    assert volume_holding(volumes, b"/homework") == .Some(0) && volume_holding(volumes, b"/home/") == .Some(1)
+    assert place_name(.Some(b"/home/me"), b"/home/me") == "Dossier personnel"
+    assert place_name(.Some(b"/home/me"), b"/home/me/Images/2025") == "Images/2025"
+    assert place_name(.Some(b"/home/me"), b"/home/meme") == "/home/meme" && place_name(.None, b"/") == "Système"
+}
+
+priv fn scan_event(path: str, outcome: cleanx.history.ScanOutcome) -> PastEvent {
+    let record = cleanx.history.ScanRecord {
+        path: std.bytes.of_str(path), started_at: std.time.Timestamp { ns: 0 }, duration_ms: 1, outcome, bytes: 1, files: 1, folders: 1, errors: 0
+    }
+    PastEvent { event: .Scan(record), date: "hier" }
+}
+
+test "the last analyses are three different places that could be read" {
+    let events = [
+        scan_event("/a", .Failed), scan_event("/a", .Complete), scan_event("/b", .Cancelled), scan_event("/a", .Partial), scan_event("/c", .Partial)
+        scan_event("/d", .Complete), scan_event("/e", .Complete)
+    ]
+    assert recent_scans(events) == [1, 4, 5]
+}
+
+test "a date is told the way one says it" {
+    let now: i64 = 1_796_724_000_000_000_000
+    provide { std.sys.Clock.Test } {
+        let words = [day_words(std.time.utc(std.time.Timestamp { ns: now - DAY_NS * days }), std.time.utc(std.time.Timestamp { ns: now }), std.time.utc(std.time.Timestamp { ns: now - DAY_NS })) for days in [0i64, 1, 2, 365]]
+        assert words == ["aujourd’hui", "hier", "6 décembre", "8 décembre 2025"]
+    }
+}

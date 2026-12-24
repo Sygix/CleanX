@@ -16,7 +16,8 @@ priv fn start(options: Options) -> u8
         cleanx.scan.Source.Live, cleanx.platform.Volumes.Live, cleanx.platform.Mounts.Live, cleanx.platform.Places.Live,
         cleanx.platform.Trash.Live(own.trash.clone()), cleanx.platform.Remover.Live, Journal.Live(own.data.clone())
     } {
-        let state = State.new("")
+        let state = State.new(own.home.clone())
+        state.opens_trash = std.os.target() is .Linux && own.trash is .Usual { .. }
         let orders = first_orders()
         if options.folder is .Some(folder) {
             let cmds = ui.Cmds.new<Msg>()
