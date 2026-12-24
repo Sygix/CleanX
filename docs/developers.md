@@ -42,7 +42,7 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
   - `by_extension(under, n, mode) -> Vec<ExtensionShare>`, largest first, in lower case. `.bashrc` has no extension; files without one share the empty extension.
   - `size_histogram(under, mode) -> Vec<SizeBucket>`: `min` and `max` can be passed to `Filter`.
 - `treemap(items: [u64], w: f32, h: f32) -> Vec<Rect>` is squarified and keeps the order of `items`.
-- `format_bytes(u64) -> str`, `format_duration_ms(u64) -> str`, `format_count(u64) -> str` in French, with binary units written `Kio`, `Mio`, `Gio` and no-break spaces.
+- `format_bytes(u64) -> str`, `format_duration_ms(u64) -> str`, `format_count(u64) -> str` in French, with units of a thousand written `Ko`, `Mo`, `Go`, one decimal below 100, and no-break spaces.
 
 ## `cleanx.platform`
 
@@ -68,7 +68,7 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - `Progress.new()`, `counts() -> Counts { files, folders, bytes, errors }`, `cancel()` and `is_cancelled()` work from any thread. Use a new one for each scan. `bytes` counts every hard link, so it can exceed the final size. A cancel is seen after at most one block of about 1000 entries.
 - `shareable service Source` gives access to folders through handles, because a path can be longer than the system accepts: `root(path)`, `open(parent, name)`, `read(folder, mut listing) -> bool` (one block at a time, `false` at the end), `close(folder)` and `handle_limit()`. `Source.Live` needs `std.os.Libc` and works on Linux 5.8 or later; elsewhere `run` returns `Failed`. `Source.Memory(tree)` serves a `MemoryTree` with chosen errors.
 - Each worker keeps the folders above its current one open, up to a fixed number, and reopens the others from the root one name at a time without following links.
-- `subfolders(path) -> Subfolders { path, names }` lists the folders in one folder, for a folder chooser, and `files_in(path) -> Vec<Entry>` measures the other entries. Both fail with a `ScanFailure`.
+- `subfolders(path) -> Subfolders { path, folders }` lists the folders in one folder, for a folder chooser. `Subfolder { name, locked }` says whether this user may read it. They are sorted by name, hidden ones last. `files_in(path) -> Vec<Entry>` measures the other entries. Both fail with a `ScanFailure`.
 
 ## `cleanx.cleanup`
 
@@ -117,16 +117,19 @@ There is one theme, dark. `Look.new()` holds its colours: build it once per fram
 
 | Family | Components |
 |---|---|
-| `controls` | `button` (`Primary`, `Secondary`, `Ghost`, `Danger`; `Ready`, `Busy`, `Disabled`), `icon_button`, `checkbox`, `field` (`Text`, `Search`; `Ready`, `Invalid(why)`, `Disabled`), `select`, `segmented`, `row`, `tree_row`, `entry` (a line with a detail, a figure and an optional button), `breadcrumb`, `chip` (an active filter that a click removes) |
-| `display` | `words`, `fitted_words`, `paragraph` (`Words { variant, quiet }`), `scroll_mark`, `section` (a title above its content, with no surface), `action_bar`, `badge`, `banner` (`Info`, `Warning`, `Error`, `Success`), `meter` (`Accent`, `Warning`), `spinner`, `vessel`, `empty_state`, `dialog` |
+| `controls` | `button` (`Primary`, `Secondary`, `Ghost`, `Danger`; `Ready`, `Busy`, `Disabled`), `icon_button`, `checkbox`, `field` (`Text`, `Search`; `Ready`, `Invalid(why)`, `Disabled`), `segmented`, `row`, `tree_row`, `pick_row` (an item to keep or let go: `Ticked`, `Free`, `Locked`), `folder_row` (a line of the folder chooser), `place_line` (a disk or an earlier scan with its action), `entry` (a line with a detail and a figure), `breadcrumb`, `chip` (an active filter that a click removes) |
+| `display` | `words`, `fitted_words`, `paragraph` (`Words { variant, quiet }`), `scroll_mark`, `section` (a title above its content, with no surface), `setting` (a name and its effect, with the control on the right), `hairline`, `action_bar`, `badge`, `banner` (`Info`, `Warning`, `Error`, `Success`), `meter` (`Accent`, `Warning`), `spinner`, `vessel`, `empty_state`, `dialog` |
 | `charts` | `treemap`, `bar_ranking`, `histogram` |
-| `storage` | `volume_card`, `scan_progress`, `scan_strip` (the same progress on one line, `STRIP_H` high), `work_progress`, `confirm_dialog` |
+| `storage` | `scan_progress`, `work_progress`, `confirm_dialog` |
 | `signs`, `tokens` | `sign`, `app_icon`, `figure` (a number whose digits roll, or stay `Steady` when it changes all the time, as in a scan) |
 
-- There is one level of surface. Content sits on the page, and space, alignment and type size give it its structure. Only what floats or asks for a decision has a surface: `dialog`, the menu of `select` and `action_bar`. A control is filled or bare, never outlined, and `segmented` is text with a line under the choice, as wide as its words.
+- There is one level of surface. Content sits on the page, and space, alignment and type size give it its structure. Only what floats or asks for a decision has a surface: `dialog` and `action_bar`. A control is filled or bare, never outlined, and `segmented` is text with a line under the choice, as wide as its words.
 - `Look.fill(series)` and `Look.ink(series)` give a category colour and the text colour to write on it. `Series` is `First` to `Fifth`, then `Rest`, in a fixed order: give a category the same series everywhere. Tests check text contrast (4.5), fills against the page (3) and the distance between any two series, also as seen with red-green colour blindness.
-- Crimson is the accent, so it does not mean danger by itself. Permanent deletion is the only use of `Danger`: a filled button with a light cap and a crossed bin. Moving to the trash uses a `Secondary` button.
-- `confirm_dialog(.., Confirmation, look, send)` sends `Answer`. Draw it last, in a `stack` that fills the window, and focus `confirm_cancel_id` when it opens. `Erasure.Permanent { acknowledged }` keeps the button disabled until the user ticks the box: store `Answer.Acknowledge(yes)` and start from `false` each time. It lists the first `MAX_LISTED` (6) items and counts the others: `count` is the real number when `items` is already shortened. `caution` is a banner for something the user must know first.
+- Crimson is the accent, so it does not mean danger by itself. Permanent deletion is the only use of `Danger`: a filled button with a light cap and a crossed bin. Moving to the trash is the `Primary` button of its screen. A screen has one crimson button.
+- `confirm_dialog(.., Confirmation, look, send)` sends `Answer`. Draw it last, in a `stack` that fills the window, and focus `confirm_cancel_id` when it opens. The button stays disabled until `acknowledged`: store `Answer.Acknowledge(yes)` and start from `false` each time. It lists three items and unfolds the others on `Answer.Unfold`: `count` is the real number when `items` is already shortened. `caution` is one line for something the user must know first, empty when there is nothing.
+- `vessel` and `work_progress` take a `Flow`: `Running` drips and moves, `Draining` moves while the level falls, `Stopping` calms, lowers and dims, `Still` does not move.
+- `pick_row` with `gone` folds before it disappears: keep drawing it until the work ends.
+- `folder_row` sends `FolderEvent`: `Open` (click), the arrows, `Leave` (Tab) and `Scroll`. It is `FOLDER_ROW_H` high, for `v.list`.
 - `scan_progress` fills its vessel up to `bytes / expected`, for example the used space of the volume, and half way when `expected` is `.None`. `ScanState.Cancelling` calms, lowers and dims it.
 - `treemap(.., items, marks, legend, size, look, send)` sends `MapEvent`: `Hover`, `Pick` (click, arrows) and `Open` (double click, Enter). It draws the first `MAX_TILES` (300) items: pass the largest ones, and put the remainder in one item. The line below the map shows the legend, or the item under the pointer. It is one Tab stop: arrows move to the neighbour, Page Up and Page Down follow the size order, Home goes to the largest. Keep the same key when the folder changes, so that the tiles move to their new place; a click already counts for the new place.
 - `bar_ranking` draws the first `MAX_BARS` (50) items, `histogram` every bucket of `Tree.size_histogram`. Each bar is a button that sends its index.
@@ -134,25 +137,11 @@ There is one theme, dark. `Look.new()` holds its colours: build it once per fram
 - The id of a control for `Cmds.focus` is `control_id(parent, key)`, or `field_id(parent, key)` for a field.
 - Pass file names through `display_name(bytes)`: it replaces control characters and characters that reverse the text direction.
 
-Motion uses the springs of `ui.motion` with the tokens in `tokens/motion.blood`. A component starts at its value and moves when the value changes, so a bar that must fill has to be drawn at zero first. Only `spinner`, a busy button and a `Running` vessel move without end; at rest the window asks for no frame. All of them follow `WindowSpec.motion`: `.Reduced` jumps to the end and stops the liquid. `ui` does not read the system setting on Linux, so the app must read it and pass it.
+Motion uses the springs of `ui.motion` with the tokens in `tokens/motion.blood`. A component starts at its value and moves when the value changes, so a bar that must fill has to be drawn at zero first. Only `spinner`, a busy button and a `Running` or `Draining` vessel move without end; at rest the window asks for no frame. All of them follow `WindowSpec.motion`: `.Reduced` jumps to the end and stops the liquid. `ui` does not read the system setting on Linux, so the app must read it and pass it.
 
 Blood refuses a closure that keeps a local value in a dialog, and a layout closure nested in the body closure of another package's function. Put the body of a section or dialog in a named function.
 
-Changes since the first version:
-
-| Before | Now |
-|---|---|
-| `Look.of(theme)`, `Look.theme`, `danger`, `warn*`, `hover()`, `pressed()` | `Look.new()`; the other colours come from `Tone`, `ButtonVariant` or `MeterVariant` |
-| `ButtonRole { Primary, Plain, Destroy }` | `ButtonVariant { Primary, Secondary, Danger }` and `Ghost`, inside `Button` |
-| `disabled_button` | `Button { state: .Disabled }` or `.Busy` |
-| `panel` | `section`, or a plain layout; `Action` replaces `PanelAction` |
-| `notice`, `notice_with_action` | `empty_state(.., EmptyState, action, ..)` |
-| `partial_result` | `banner(.., Banner { variant: .Warning, .. }, action, ..)` |
-| `ScanProgress.cancelling` | `ScanProgress.state`, and `expected` is new |
-| `Erasure.Permanent` | `Erasure.Permanent { acknowledged }`, `Answer.Acknowledge` |
-| `parent.child(key)` as the id of a button | `control_id(parent, key)` |
-
-`cleanx.look.gallery` shows every variant, size and state with invented data. Its argument is a page: `bases`, `boutons`, `saisie`, `affichage`, `lignes`, `graphiques`, `stockage`, `corbeille`, `suppression`. The first button plays the animations. Headless rendering presses Tab then Space, so it starts them, and a render with a few more `--frames` shows a later moment.
+`cleanx.look.gallery` shows every variant, size and state with invented data. Its argument is a page: `bases`, `boutons`, `saisie`, `affichage`, `lignes`, `graphiques`, `stockage`, `suppression`. The first button plays the animations. Headless rendering presses Tab then Space, so it starts them, and a render with a few more `--frames` shows a later moment.
 
 ## `cleanx.app`
 
@@ -174,7 +163,13 @@ Each job has a ticket. News with another ticket than the current job's is droppe
 
 **Closing.** Idle: quits. During a scan: cancels it, records it, then quits. During a cleanup: waits for the current item to end, so a disk that stops answering in the middle of an item holds the window; a cleanup still in the queue behind stuck jobs is cancelled and not waited for. The last history writes get six seconds, more than the 5 seconds a call may wait for another CleanX window. No blocked read holds the program.
 
-**Erasing.** `read_guard` (`own_folders.blood`) is the only place that makes a `Guard`, again each time the selection is prepared. Without a guard, nothing can be erased and the screen says why. A permanent deletion first looks at the selected items again (`Order.Survey`) and compares `Contents`: size, counts and a seal of identities that does not depend on the order. Only `Cleanup.Asking`, which holds both the reviewed plan and the ticked confirmation, can start it; changing the selection or the mode leaves that state. What is added after the dialog opens is not seen.
+**Erasing.** `read_guard` (`own_folders.blood`) is the only place that makes a `Guard`, again each time the selection is prepared. Without a guard, nothing can be erased and the screen says why. A permanent deletion first looks at the selected items again (`Order.Survey`) and compares `Contents`: size, counts and a seal of identities that does not depend on the order. Only `Cleanup.Asking`, which holds both the reviewed plan and the ticked confirmation, can start it; changing the selection leaves that state. Unticking a line of Nettoyage is the same message as ticking a row of the tree (`Msg.Mark`): the plan is made again, and `State.spared` only keeps the line in sight. A tick that arrives while the analysis is lent waits in `State.late`, and nothing can be erased until it is applied. What is added after the dialog opens is not seen.
+
+**Disks.** `disks_of` (`places.blood`) decides what Accueil lists, from facts and not from names: one line for each `group` of volumes, none for the group of the personal folder, for virtual ones, or for a fixed volume below 4 Go mounted inside a larger one, such as a boot partition. The list is read again each time Accueil opens or the window gets the focus back.
+
+**Folder chooser.** `Browser` holds the typed text and two `Level`s, the current folder and the one above. A typed path is read after a pause of 200 ms, and only `Typed.Settled` can be scanned from the button. Each `Level` has its own list, so a folder of any size builds only the rows in sight.
+
+**Opening the trash.** `Order.OpenTrash` runs `gio open trash:///`, always the same words, and only where the usual trash is in use: not with `--data`, not outside Linux.
 
 **Rescan.** Always the whole folder. A subtree cannot be replaced exactly: a hard link is counted at the first place met, which may be outside the subtree.
 

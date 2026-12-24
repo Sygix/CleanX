@@ -4,7 +4,11 @@ The interface is in French; this guide gives the French labels.
 
 ## Scan
 
-On **Accueil**, press **Analyser** on a disk, or type a folder, or choose one with **Parcourir…**. Scanning only reads: nothing is changed. **Annuler** stops at once.
+**Accueil** shows the free space of the disk that holds your personal folder. Press **Analyser mon dossier personnel**, or **Analyser** beside another disk, or **Relancer** beside an earlier scan. Scanning only reads: nothing is changed. **Annuler** stops at once.
+
+**Choisir un dossier…** opens a list of folders. Click a folder to go into it: its neighbours are on the left, what it contains is on the right. The shortcuts at the top lead to your personal folder, the computer and the other disks. You can also type a path. A lock marks a folder you may not read.
+
+Each disk appears once. Small partitions that only start the system, and second views of the same disk, are not listed; the chooser reaches them through **Ordinateur**. Sizes are in Go, Mo and Ko, counted in thousands as on the box of a disk.
 
 A scan stays on the disk it started from. Other disks mounted inside the folder are skipped, so nothing is counted twice.
 
@@ -24,11 +28,11 @@ A file with several names (hard links) is counted once.
 
 ## Clean
 
-Tick files or folders, then press **Nettoyer…**. The Nettoyage screen lists what will go, what will stay in place and why, and the space you can recover.
+Tick files or folders, then press **Nettoyer…**. **Nettoyage** lists what will go, with the total. Untick what you want to keep. A lock marks what will stay in place, and the line says why.
 
-**Corbeille** moves the items to your desktop's trash, where you can restore them. The space is freed only when you empty the trash.
+**Mettre à la corbeille** moves the items to your desktop's trash, where you can restore them. The space is freed only when you empty the trash; **Ouvrir la corbeille** opens it afterwards.
 
-**Suppression définitive** erases for good. CleanX first reads the selected folders again, tells you if something changed since the scan, and asks you to tick a box. Files added after that confirmation opens are erased with their folder.
+**Supprimer définitivement…** erases for good. CleanX first reads the selected folders again, tells you if something changed since the scan, and asks you to tick a box. Files added after that confirmation opens are erased with their folder.
 
 If a disk has no usable trash, CleanX says so and leaves the item in place. It never replaces the trash with a deletion.
 
@@ -44,15 +48,15 @@ It recognises these places even through a link or a second mount. It does not re
 
 ### The report
 
-Each item gets its own result. An item that changed since the scan is left alone. A folder that could only be partly deleted says so, and CleanX offers a new scan, because the sizes shown are no longer right.
+The report gives the total, then only what stayed in place and why. **éléments traités** unfolds the rest. An item that changed since the scan is left alone. A folder that could only be partly deleted says so, and **Actualiser l'analyse** starts a new scan, because the sizes shown are no longer right.
 
 ## Keyboard
 
-`Tab` moves between controls. In the folder tree: arrows move, open and close, `Space` ticks, `Enter` opens. `Escape` closes a dialog without doing anything.
+`Tab` moves between controls. In the folder tree: arrows move, open and close, `Space` ticks, `Enter` opens. In the folder chooser: up and down change folder, right goes into the list of what it contains, left goes back up. `Escape` closes a dialog without doing anything.
 
 ## Your data
 
-CleanX keeps your settings and the last 200 scans and cleanups in `$XDG_DATA_HOME/cleanx`, usually `~/.local/share/cleanx`, readable only by you. **Effacer l'historique…** in **Réglages** removes the history.
+CleanX keeps your settings and the last 200 scans and cleanups in `$XDG_DATA_HOME/cleanx`, usually `~/.local/share/cleanx`, readable only by you. **Effacer…** beside **Historique** in **Réglages** removes the history.
 
 `cleanx --data FOLDER` uses another folder for that data, and for the trash.
 
@@ -62,7 +66,7 @@ Animations follow your desktop's reduced-motion setting when CleanX starts.
 
 | What you see | What to do |
 |---|---|
-| A disk is missing or slow to appear | A network disk may not be answering. The rest of CleanX keeps working; press **Actualiser** later. |
+| A disk is missing or slow to appear | A network disk may not be answering. The rest of CleanX keeps working; come back to **Accueil** later, the list is read again each time. |
 | "ce disque n'a pas de corbeille utilisable" | The disk does not allow a trash. Delete the item with your file manager, or choose permanent deletion. |
 | "une autre fenêtre l'utilise" | Another CleanX window is writing the history. Try again. |
 | "le fichier est endommagé" | The history file is damaged. CleanX still scans and cleans, and does not touch the file. Move it away to start a new one. |
