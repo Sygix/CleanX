@@ -1,0 +1,38 @@
+namespace cleanx.access
+
+@derive(Copy, Eq, Show)
+pub struct Malformed {}
+
+priv const TIDY_BYTES: u64 = 1 << 16
+
+pub struct Inbox { priv bytes: std.bytes.Bytes = std.bytes.Bytes.new(), priv at: u64 = 0 }
+
+pub fn Inbox.add(mut i: Inbox, chunk: [u8]) {
+    if i.at >= TIDY_BYTES || i.at == i.bytes.len() {
+        i.bytes.consume(i.at)
+        i.at = 0
+    }
+    i.bytes.push_bytes(chunk)
+}
+
+pub fn Inbox.left(i: Inbox) -> u64 { i.bytes.len() - i.at }
+
+pub fn Inbox.number(mut i: Inbox, width: u64) -> u64 {
+    let value: u64 = 0
+    for k in 0..width { value = value | (i.bytes.view_of()[i.at + k].to_u64() << (8 * k)) }
+    i.at += width
+    value
+}
+
+pub fn Inbox.peek_u8(i: Inbox) -> u8 { i.bytes.view_of()[i.at] }
+
+pub fn Inbox.peek_u16(i: Inbox, ahead: u64) -> u64 {
+    let bytes = i.bytes.view_of()
+    bytes[i.at + ahead].to_u64() | (bytes[i.at + ahead + 1].to_u64() << 8)
+}
+
+pub fn Inbox.slice(mut i: Inbox, len: u64) -> Vec<u8> {
+    let out = i.bytes.view_range(i.at, i.at + len).to_vec()
+    i.at += len
+    out
+}

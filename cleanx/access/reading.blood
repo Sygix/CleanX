@@ -1,0 +1,70 @@
+namespace cleanx.access
+
+pub struct Reading {
+    priv locked: Vec<Locked>
+    priv answers: Vec<Answer>
+}
+
+@derive(Copy, Eq, Show)
+pub struct Added { pub read: u64 = 0, pub refused: u64 = 0 }
+
+pub fn read_locked(move locked: Vec<Locked>, progress: Progress) -> Reading needs { Administrator } fails { AccessError } {
+    if locked.is_empty() { return Reading { locked, answers: [] } }
+    let request = request_of(locked)
+    let reply = ReplyReader { locked }
+    let exit = Administrator.converse(request, progress, mut reply)?
+    if progress.is_cancelled() { fail .Cancelled }
+    if !reply.is_finished() { fail failure_to_answer(exit, reply.has_started()) }
+    let ReplyReader { locked: asked, answers, .. } = move reply
+    Reading { locked: asked, answers }
+}
+
+priv fn failure_to_answer(exit: std.sys.Exit, has_started: bool) -> AccessError {
+    if has_started { return .Broken }
+    match exit {
+        .Code { code: 126 } => .Dismissed,
+        .Code { code: 127 } => .NotAuthorized,
+        _ => .CannotStart,
+    }
+}
+
+priv fn is_still_there(tree: cleanx.core.Tree, one: Locked) -> bool {
+    tree.contains(one.at) && tree.kind(one.at) is .Dir && tree.path(one.at) == one.path && one.id == .Some(tree.identity(one.at))
+}
+
+pub fn Reading.add_to(move r: Reading, mut tree: cleanx.core.Tree) -> Added {
+    let Reading { locked, answers } = move r
+    let added = Added {}
+    let parts: Vec<cleanx.core.Graft> = []
+    let at: u64 = 0
+    for answer in move answers {
+        let one = locked[at]
+        at += 1
+        if !is_still_there(tree, one) { continue }
+        match move answer {
+            .Read(found) => {
+                found.restrict(cleanx.core.ROOT)
+                parts.push(cleanx.core.Graft { at: one.at, found })
+                added.read += 1
+            },
+            .Refused(why) => {
+                if why is .Denied { tree.restrict(one.at) }
+                added.refused += 1
+            },
+        }
+    }
+    if !parts.is_empty() { tree.graft(parts) }
+    added
+}
+
+pub fn Reading.into_tree(move r: Reading) -> cleanx.core.Tree fails { cleanx.scan.ScanFailure } {
+    let Reading { answers, .. } = move r
+    let .Ok(answer) = try answers.pop() else { fail .NotFound }
+    match move answer {
+        .Read(found) => {
+            found.restrict(cleanx.core.ROOT)
+            found
+        },
+        .Refused(why) => fail why,
+    }
+}

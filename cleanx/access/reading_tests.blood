@@ -1,0 +1,117 @@
+namespace cleanx.access
+
+priv fn node_named(t: cleanx.core.Tree, name: str) -> cleanx.core.NodeId fails { NotFound } {
+    let pending: Vec<cleanx.core.NodeId> = [cleanx.core.ROOT]
+    while pending.try_pop() is .Some(id) {
+        if t.name(id).eq(std.bytes.of_str(name)) { return id }
+        for child in t.children(id) { pending.push(child) }
+    }
+    fail NotFound {}
+}
+
+test "a scan completed with permission is the scan an administrator would have made" {
+    provide { std.tasks.PoolTasks } {
+        verify.property(seed: 41, trials: 150) { mut t =>
+            let sketches = draw_disk(mut t, 40)
+            let whole = scanned(disk_of(sketches, true))?
+            let tree = scanned(disk_of(sketches, false))?
+            let locked = locked_folders(tree)
+            let asked = locked.len()
+            let fake = FakeAdministrator { tree: disk_of(sketches, true), piece: 1 + t.pick(60) }
+            let added = provide { Administrator.Memory(fake) } { read_locked(locked, Progress.new())?.add_to(mut tree) }
+            added == Added { read: asked, refused: 0 } && locked_folders(tree).is_empty() && describe(tree) == describe(whole)
+        }
+    }
+}
+
+test "only denied folders are asked for, once, and through the closest folder that is known" {
+    let b = cleanx.core.Builder.new(b"/data", plain("data", .Dir, 1))
+    let first = b.add_dir(cleanx.core.ROOT, [plain("denied", .Dir, 2), plain("failing", .Dir, 3), plain("listed", .Dir, 4), plain("open", .Dir, 5)]).ix
+    let unknown = cleanx.core.Entry { id: cleanx.core.Identity { dev: 0, ino: 0 }, ..plain("unknown", .Dir, 0) }
+    let hidden = b.add_dir(cleanx.core.NodeId { ix: first + 2 }, [unknown, cleanx.core.Entry { name: b"other", ..unknown.clone() }]).ix
+    let inner = b.add_dir(cleanx.core.NodeId { ix: first + 3 }, [plain("forbidden", .Dir, 6), plain("mounted", .Dir, 7)]).ix
+    b.mark(cleanx.core.NodeId { ix: first }, .Unreadable { errno: std.os.EACCES })
+    b.mark(cleanx.core.NodeId { ix: first + 1 }, .Unreadable { errno: std.os.EIO })
+    b.mark(cleanx.core.NodeId { ix: hidden }, .Unreadable { errno: std.os.EACCES })
+    b.mark(cleanx.core.NodeId { ix: hidden + 1 }, .Unreadable { errno: std.os.EACCES })
+    b.mark(cleanx.core.NodeId { ix: inner }, .Unreadable { errno: std.os.EPERM })
+    b.mark(cleanx.core.NodeId { ix: inner + 1 }, .MountPoint)
+    let tree = b.finish()
+    let paths = [std.text.from_utf8_lossy(one.path) for one in locked_folders(tree)]
+    paths.sort()
+    assert paths == ["/data/denied", "/data/listed", "/data/open/forbidden"]
+}
+
+test "a folder the administrator may not read either is not asked for again" {
+    provide { std.tasks.PoolTasks } {
+        let disk: Vec<Sketch> = [
+            Sketch { entry: plain("", .Dir, 1), parent: 0 }
+            Sketch { entry: plain("closed", .Dir, 2), parent: 0, gap: .Some(.Unreadable { errno: std.os.EACCES }) }
+        ]
+        let tree = scanned(disk_of(disk, false))?
+        let locked = locked_folders(tree)
+        assert locked.len() == 1
+        let added = provide { Administrator.Memory(FakeAdministrator { tree: disk_of(disk, true) }) } {
+            read_locked(locked, Progress.new())?.add_to(mut tree)
+        }
+        assert added == Added { read: 0, refused: 1 }
+        assert tree.unreadable().len() == 1 && locked_folders(tree).is_empty()
+    }
+}
+
+test "a folder replaced or removed since the scan is left as it was" {
+    provide { std.tasks.PoolTasks } {
+        let disk: Vec<Sketch> = [
+            Sketch { entry: plain("", .Dir, 1), parent: 0 }
+            Sketch { entry: plain("closed", .Dir, 2), parent: 0, closed: .Some(std.os.EACCES) }
+            Sketch { entry: plain("gone", .Dir, 3), parent: 0, closed: .Some(std.os.EACCES) }
+        ]
+        let tree = scanned(disk_of(disk, false))?
+        let before = describe(tree)
+        let locked = locked_folders(tree)
+        disk[1].entry.id.ino = 20
+        let fake = FakeAdministrator { tree: disk_of(disk[..2], true) }
+        let added = provide { Administrator.Memory(fake) } { read_locked(locked, Progress.new())?.add_to(mut tree) }
+        assert added == Added { read: 0, refused: 2 }
+        assert describe(tree) == before && locked_folders(tree).len() == 2
+        let late = provide { Administrator.Memory(FakeAdministrator { tree: disk_of(disk, true) }) } {
+            read_locked([Locked { at: node_named(tree, "gone")?, path: b"/gone", id: .Some(cleanx.core.Identity { dev: 7, ino: 3 }) }], Progress.new())?
+        }
+        let _ = tree.remove(node_named(tree, "gone")?, .Moved)
+        assert late.add_to(mut tree) == Added {}
+    }
+}
+
+test "a chosen folder that is denied is read whole and kept out of cleanups" {
+    provide { std.tasks.PoolTasks } {
+        let disk: Vec<Sketch> = [
+            Sketch { entry: plain("", .Dir, 1), parent: 0 }
+            Sketch { entry: plain("closed", .Dir, 2), parent: 0 }
+            Sketch { entry: plain("f", .File, 3), parent: 1 }
+        ]
+        let place = cleanx.platform.FakePlace {
+            path: b"/link", found: .Ok(cleanx.platform.Located { path: b"/closed", id: .Some(cleanx.platform.Expected { dev: 7, ino: 2, dir: true }) })
+        }
+        let locked = provide { cleanx.platform.Places.Memory([place]) } { locked_root(b"/link") }
+        assert locked.path == b"/closed"
+        provide { Administrator.Memory(FakeAdministrator { tree: disk_of(disk, true) }) } {
+            let tree = read_locked([locked], Progress.new())?.into_tree()?
+            assert tree.path(cleanx.core.ROOT) == b"/closed" && tree.len() == 2 && tree.is_restricted(cleanx.core.ROOT)
+            let missing = Locked { at: cleanx.core.ROOT, path: b"/nowhere", id: .None }
+            let refused = try read_locked([missing], Progress.new())?.into_tree()
+            assert refused is .Err(.NotFound)
+        }
+    }
+}
+
+test "a refusal keeps its reason" {
+    provide { std.tasks.PoolTasks } {
+        for why in [AccessError.NoPolkit, .Dismissed, .NotAuthorized, .CannotStart] {
+            let fake = FakeAdministrator { tree: cleanx.scan.MemoryTree.new(plain("", .Dir, 1)), refusal: .Some(why) }
+            let got = provide { Administrator.Memory(fake) } {
+                try read_locked([Locked { at: cleanx.core.ROOT, path: b"/", id: .None }], Progress.new())
+            }
+            assert got.err() == .Some(why)
+        }
+    }
+}

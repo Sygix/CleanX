@@ -1,0 +1,128 @@
+namespace cleanx.access
+
+priv fn option() -> Vec<u8> { std.bytes.of_str(HELPER_OPTION) }
+
+priv struct Exchange { locked: Vec<Locked>, said: Vec<u8> }
+
+priv fn exchange(mut t: std.Tape) -> Exchange needs { std.tasks.Tasks } fails { NotFound } {
+    let sketches = draw_disk(mut t, 25)
+    let locked = locked_folders(scanned(disk_of(sketches, false))?)
+    if locked.is_empty() { locked.push(Locked { at: cleanx.core.ROOT, path: b"/", id: .None }) }
+    let said = provide { cleanx.scan.Source.Memory(disk_of(sketches, true)) } { helper_says([option()], request_of(locked), std.u64.MAX) }
+    Exchange { locked, said: said.bytes }
+}
+
+test "a reply cut anywhere is never taken for a whole one" {
+    provide { std.tasks.PoolTasks } {
+        verify.property(seed: 51, trials: 60) { mut t =>
+            let heard = exchange(mut t)?
+            for cut in 0..heard.said.len() {
+                let reply = ReplyReader { locked: heard.locked.clone() }
+                if (try reply.feed(heard.said.view_of()[..cut])).is_err() || reply.is_finished() { return false }
+            }
+            let reply = ReplyReader { locked: heard.locked.clone() }
+            reply.feed(heard.said)?
+            reply.is_finished() && (try reply.feed([0])).is_err()
+        }
+    }
+}
+
+test "a damaged reply gives an error or a readable tree, never a crash" {
+    provide { std.tasks.PoolTasks } {
+        verify.property(seed: 52, trials: 1500) { mut t =>
+            let heard = exchange(mut t)?
+            for _ in 0..1 + t.pick(3) {
+                let at = t.pick(heard.said.len())
+                let bytes: [u8; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, '/', 0xFF, t.pick(256).to_u8()]
+                heard.said[at] = bytes[t.pick(12)]
+            }
+            let reply = ReplyReader { locked: heard.locked.clone() }
+            let _ = try reply.feed(heard.said)
+            for answer in reply.answers {
+                if answer is .Read(tree) { let _ = describe(tree) }
+            }
+            true
+        }
+    }
+}
+
+priv fn folder_named(name: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(HELLO)
+    out.push_byte(FOUND)
+    push_entry(mut out, plain("", .Dir, 1), [])
+    out.push_byte(FOLDER)
+    out.push_u32_le(0)
+    out.push_u32_le(1)
+    push_entry(mut out, plain("", .File, 2), name)
+    out.push_byte(READ)
+    out.push_byte(END)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn is_accepted(said: [u8], id: Option<cleanx.core.Identity>) -> bool {
+    let reply = ReplyReader { locked: [Locked { at: cleanx.core.ROOT, path: b"/", id }] }
+    (try reply.feed(said)).is_ok() && reply.is_finished()
+}
+
+test "a name that could lead elsewhere is refused, and so is a folder nobody asked for" {
+    assert is_accepted(folder_named(b"\xff name"), .None)
+    assert is_accepted(folder_named(b"a"), .Some(cleanx.core.Identity { dev: 7, ino: 1 }))
+    assert !is_accepted(folder_named(b"a"), .Some(cleanx.core.Identity { dev: 7, ino: 9 }))
+    let long: u8 = 'a'
+    let names: Vec<Vec<u8>> = [b"", b".", b"..", b"a/b", b"a\0", Vec.filled(256, long)]
+    for name in names {
+        assert !is_accepted(folder_named(name), .None)
+    }
+}
+
+test "a request is read whatever its pieces and refused when it is not clear" {
+    let locked: Vec<Locked> = [
+        Locked { at: cleanx.core.ROOT, path: b"/a\xff/b", id: .Some(cleanx.core.Identity { dev: 1, ino: std.u64.MAX }) }
+        Locked { at: cleanx.core.ROOT, path: b"/", id: .None }
+    ]
+    let request = request_of(locked)
+    for piece in 1..request.len() + 1 {
+        let reader = RequestReader {}
+        let at: u64 = 0
+        while at < request.len() {
+            let to = std.num.min(at + piece, request.len())
+            reader.feed(request.view_range(at, to))?
+            at = to
+        }
+        assert reader.is_whole()
+        assert [one.path.clone() for one in reader.wanted] == [one.path.clone() for one in locked]
+        assert [one.id for one in reader.wanted] == [one.id for one in locked]
+        assert (try reader.feed([1])).is_err()
+    }
+    let paths: Vec<Vec<u8>> = [b"", b"a", b"/a/../b", b"/.", b"/a\0"]
+    for path in paths {
+        let reader = RequestReader {}
+        assert (try reader.feed(request_of([Locked { at: cleanx.core.ROOT, path: path.clone(), id: .None }]))).is_err()
+    }
+    let none = RequestReader {}
+    assert (try none.feed([0, 0, 0, 0])).is_err()
+    let many = RequestReader {}
+    assert (try many.feed([255, 255, 255, 255])).is_err()
+}
+
+test "the helper reads nothing with other arguments, and stops when nobody listens any more" {
+    provide { std.tasks.PoolTasks } {
+        let disk: Vec<Sketch> = [Sketch { entry: plain("", .Dir, 1), parent: 0 }]
+        for at in 1..200 { disk.push(Sketch { entry: plain("d$at", .Dir, at + 1), parent: at / 2 }) }
+        let request = request_of([Locked { at: cleanx.core.ROOT, path: b"/", id: .None }])
+        provide { cleanx.scan.Source.Memory(disk_of(disk, true)) } {
+            let wrong: Vec<Vec<Vec<u8>>> = [[], [option(), option()], [option(), b"/etc"], [b"--help"]]
+            for args in wrong {
+                let said = helper_says(args, request, std.u64.MAX)
+                assert said.code == 2 && said.bytes.is_empty()
+            }
+            for allowed in [0u64, 1, 50] {
+                let said = helper_says([option()], request, allowed)
+                assert said.code == 1 && !said.bytes.contains(READ)
+            }
+            assert helper_says([option()], request, std.u64.MAX).code == 0
+            assert helper_says([option()], request.view_range(0, 9), std.u64.MAX).code == 1
+        }
+    }
+}

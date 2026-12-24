@@ -1,0 +1,72 @@
+namespace cleanx.access
+
+priv const MAX_LOCKED: u64 = 100_000
+priv const MAX_PATH_BYTES: u64 = 1 << 22
+priv const MAX_REQUEST_BYTES: u64 = 1 << 26
+priv const REQUEST_HEAD: u64 = 4
+priv const LOCKED_HEAD: u64 = 21
+
+priv struct Wanted { path: Vec<u8>, id: Option<cleanx.core.Identity> }
+
+priv fn request_size(path: [u8]) -> u64 { LOCKED_HEAD + path.len() }
+
+priv fn request_of(locked: Vec<Locked>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(locked.len().to_u32())
+    for one in locked {
+        let id = one.id ?? cleanx.core.Identity { dev: 0, ino: 0 }
+        out.push_u32_le(one.path.len().to_u32())
+        out.push_byte(if one.id is .Some(_) { 1 } else { 0 })
+        out.push_u64_le(id.dev)
+        out.push_u64_le(id.ino)
+        out.push_bytes(one.path)
+    }
+    out
+}
+
+priv fn is_clear_path(path: [u8]) -> bool {
+    if path.len() == 0 || path[0] != '/' || path.find_byte(0, path.len(), 0) < path.len() { return false }
+    let at: u64 = 1
+    while at <= path.len() {
+        let end = path.find_byte(at, path.len(), '/')
+        let name = path[at..end]
+        if name.eq(b".") || name.eq(b"..") { return false }
+        at = end + 1
+    }
+    true
+}
+
+pub struct RequestReader {
+    priv inbox: Inbox = Inbox {}
+    priv count: Option<u64> = .None
+    priv wanted: Vec<Wanted> = []
+    priv bytes: u64 = 0
+}
+
+pub fn RequestReader.is_whole(r: RequestReader) -> bool {
+    if r.count is .Some(count) { r.wanted.len() == count } else { false }
+}
+
+pub fn RequestReader.feed(mut r: RequestReader, chunk: [u8]) fails { Malformed } {
+    r.bytes += chunk.len()
+    if r.bytes > REQUEST_HEAD + MAX_REQUEST_BYTES { fail Malformed {} }
+    r.inbox.add(chunk)
+    if r.count is .None {
+        if r.inbox.left() < REQUEST_HEAD { return }
+        let count = r.inbox.number(4)
+        if count == 0 || count > MAX_LOCKED { fail Malformed {} }
+        r.count = .Some(count)
+    }
+    while !r.is_whole() && r.inbox.left() >= LOCKED_HEAD {
+        let len = r.inbox.peek_u16(0) | (r.inbox.peek_u16(2) << 16)
+        if len > MAX_PATH_BYTES { fail Malformed {} }
+        if r.inbox.left() < LOCKED_HEAD + len { return }
+        let _ = r.inbox.number(4)
+        let known = r.inbox.number(1)
+        let id = cleanx.core.Identity { dev: r.inbox.number(8), ino: r.inbox.number(8) }
+        let path = r.inbox.slice(len)
+        if known > 1 || !is_clear_path(path) { fail Malformed {} }
+        r.wanted.push(Wanted { path, id: if known == 1 { .Some(id) } else { .None } })
+    }
+    if r.is_whole() && r.inbox.left() > 0 { fail Malformed {} }
+}

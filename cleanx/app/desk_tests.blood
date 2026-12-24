@@ -52,6 +52,9 @@ priv layer DeadDisk(gate: Gate): cleanx.scan.Source needs { cleanx.scan.Source }
         }
         cleanx.scan.Source.root(path)?
     }
+    fn reach(path: [u8], expect: Option<cleanx.core.Identity>) -> cleanx.scan.Root fails { cleanx.scan.ScanFailure } {
+        cleanx.scan.Source.reach(path, expect)?
+    }
     fn open(parent: cleanx.scan.Folder, name: [u8]) -> cleanx.scan.Folder fails { cleanx.scan.SourceError } {
         cleanx.scan.Source.open(parent, name)?
     }

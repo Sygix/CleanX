@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 . tools/env.sh
-[ $# -gt 0 ] || set -- core platform scan cleanup cleanup/live history look look/gallery app app/tour
+[ $# -gt 0 ] || set -- core platform scan access cleanup cleanup/live history look look/gallery app app/tour
 for p in "$@"; do
     [ -f "cleanx/$p/package.blood" ] || { echo "no package cleanx/$p" >&2; exit 1; }
     echo "== $p"

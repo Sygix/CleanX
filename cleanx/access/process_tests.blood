@@ -1,0 +1,66 @@
+namespace cleanx.access
+
+priv layer Administrator.Script(script: str): Administrator needs { std.sys.Process } {
+    fn converse(request: [u8], progress: Progress, mut reply: ReplyReader) -> std.sys.Exit fails { AccessError } {
+        converse_with(std.sys.argv_command(["/bin/sh", "-c", script.clone()]), request, progress, mut reply)?
+    }
+}
+
+priv fn somewhere() -> Vec<Locked> { [Locked { at: cleanx.core.ROOT, path: b"/", id: .None }] }
+
+priv fn ending_of(script: str) -> Option<AccessError> needs { std.sys.Process } {
+    let got = provide { Administrator.Script(script) } { try read_locked(somewhere(), Progress.new()) }
+    got.err()
+}
+
+test "the way the helper ends tells why there is no answer" {
+    provide { std.sys.Host } {
+        assert ending_of("exit 126") == .Some(.Dismissed)
+        assert ending_of("exit 127") == .Some(.NotAuthorized)
+        assert ending_of("exit 0") == .Some(.CannotStart)
+        assert ending_of("kill -9 $$$$") == .Some(.CannotStart)
+        assert ending_of("printf CLEANXR1; exit 126") == .Some(.Broken)
+        assert ending_of("printf CLEANXR1; head -c 5 >/dev/null; printf '\\010'") == .Some(.Broken)
+        assert ending_of("printf CLEANXR2; sleep 60") == .Some(.Broken)
+        assert ending_of("head -c 100000000 /dev/zero") == .Some(.Broken)
+        assert ending_of("printf CLEANXR1; exec 0<&-; exec 1>&-; exit 1") == .Some(.Broken)
+        let missing = Progress.new()
+        let reply = ReplyReader { locked: somewhere() }
+        let absent = try converse_with(std.sys.argv_command(["/nonexistent/pkexec"]), [], missing, mut reply)
+        assert absent.err() is .Some(.CannotStart | .NotAuthorized)
+    }
+}
+
+test "a whole answer from another process is read, and the reading was granted" {
+    provide { std.sys.Host } {
+        let progress = Progress.new()
+        assert !progress.is_granted()
+        let script = "printf CLEANXR1; head -c 26 >/dev/null; printf '\\007\\002\\000\\000\\000\\000\\010'; cat >/dev/null"
+        let reading = provide { Administrator.Script(script) } { read_locked(somewhere(), progress)? }
+        assert progress.is_granted()
+        assert (try reading.into_tree()) is .Err(.Denied)
+    }
+}
+
+priv fn cancel_soon(progress: Progress) needs { std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.Duration { ns: 200_000_000 })
+    progress.cancel()
+}
+
+test "cancelling ends the dialog or the helper at once" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        for script in ["exec sleep 60", "printf CLEANXR1; cat >/dev/null; exit 0", "trap '' TERM; cat >/dev/null; exit 0"] {
+            let progress = Progress.new()
+            let start = std.sys.Clock.now()
+            let got: Option<AccessError> = .None
+            scope {
+                let cancelling = fork { cancel_soon(progress) }
+                let asked = provide { Administrator.Script(script) } { try read_locked(somewhere(), progress) }
+                std.tasks.Task.join_ok(move cancelling)
+                got = asked.err()
+            }
+            assert got == .Some(.Cancelled)
+            assert std.sys.Clock.now().saturating_sub(start) < 1_500_000_000
+        }
+    }
+}

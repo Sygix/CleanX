@@ -1,0 +1,57 @@
+namespace cleanx.access
+
+pub struct FakeAdministrator {
+    pub tree: cleanx.scan.MemoryTree
+    pub refusal: Option<AccessError> = .None
+    pub piece: u64 = 65_536
+}
+
+priv layer Wire.Memory(move request: Vec<u8>, move heard: std.sync.Shared<std.sync.Mutex<Vec<u8>>>, calls_before_leaving: u64): Wire {
+    let given: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    let calls: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+
+    fn receive(mut into: std.bytes.Bytes) -> u64 fails { Gone } {
+        let from = given.load(.Acquire)
+        let to = std.num.min(from + 7, request.len())
+        into.push_bytes(request.view_of()[from..to])
+        given.store(to, .Release)
+        to - from
+    }
+
+    fn send(bytes: [u8]) fails { Gone } { heard.with_mutex { mut all => all.push_bytes(bytes) } }
+
+    fn is_abandoned() -> bool { calls.fetch_add(1, .AcqRel) >= calls_before_leaving }
+}
+
+priv struct Said { code: u8, bytes: Vec<u8> }
+
+priv fn helper_says(args: Vec<Vec<u8>>, request: [u8], calls_before_leaving: u64) -> Said
+    needs { cleanx.scan.Source, std.tasks.Tasks }
+{
+    let heard: std.sync.Shared<std.sync.Mutex<Vec<u8>>> = std.sync.Shared.new(std.sync.Mutex.new([]))
+    defer std.sync.Shared.release_mutex(move heard)
+    let code = provide { Wire.Memory(request.to_vec(), heard.share(), calls_before_leaving) } { run_helper(args) }
+    Said { code, bytes: heard.with_mutex { mut all => std.mem.take(mut all) } }
+}
+
+priv fn ask_directly(request: [u8], piece: u64, progress: Progress, mut reply: ReplyReader) -> std.sys.Exit
+    needs { cleanx.scan.Source, std.tasks.Tasks }
+    fails { AccessError }
+{
+    let said = helper_says([std.bytes.of_str(HELPER_OPTION)], request, std.u64.MAX)
+    let at: u64 = 0
+    while at < said.bytes.len() {
+        let to = std.num.min(at + piece, said.bytes.len())
+        try { reply.feed(said.bytes.view_of()[at..to])? } catch { Malformed {} => fail AccessError.Broken }
+        progress.follow(reply)
+        at = to
+    }
+    .Code { code: said.code }
+}
+
+pub layer Administrator.Memory(move fake: FakeAdministrator): Administrator needs { std.tasks.Tasks } {
+    fn converse(request: [u8], progress: Progress, mut reply: ReplyReader) -> std.sys.Exit fails { AccessError } {
+        if fake.refusal is .Some(why) { fail why }
+        provide { cleanx.scan.Source.Memory(fake.tree.clone()) } { ask_directly(request, fake.piece, progress, mut reply)? }
+    }
+}

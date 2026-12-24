@@ -1,0 +1,75 @@
+namespace cleanx.access
+
+priv const HELLO: [u8; 8] = b"CLEANXR1"
+priv const MAX_ENTRIES: u64 = 50_000_000
+priv const MAX_NAME_BYTES: u64 = 255
+priv const ENTRY_HEAD: u64 = 39
+
+priv const COUNTS: u8 = 1
+priv const FOUND: u8 = 2
+priv const FOLDER: u8 = 3
+priv const UNREADABLE: u8 = 4
+priv const MOUNT: u8 = 5
+priv const READ: u8 = 6
+priv const REFUSED: u8 = 7
+priv const END: u8 = 8
+
+priv fn frame_size(tag: u8) -> u64 fails { Malformed } {
+    match tag {
+        COUNTS => 33,
+        FOUND => 1 + ENTRY_HEAD,
+        FOLDER => 9,
+        UNREADABLE => 9,
+        MOUNT => 5,
+        READ | END => 1,
+        REFUSED => 6,
+        _ => fail Malformed {},
+    }
+}
+
+priv fn kind_code(kind: cleanx.core.Kind) -> u8 {
+    match kind { .Dir => 0, .File => 1, .Symlink => 2, .Other => 3 }
+}
+
+priv fn kind_of_code(code: u64) -> cleanx.core.Kind fails { Malformed } {
+    match code { 0 => .Dir, 1 => .File, 2 => .Symlink, 3 => .Other, _ => fail Malformed {} }
+}
+
+priv fn failure_code(why: cleanx.scan.ScanFailure) -> u8 {
+    match why {
+        .NotFound => 0, .NotAFolder => 1, .Denied => 2, .VirtualFileSystem => 3, .Changed => 4, .Unreadable { .. } => 5
+    }
+}
+
+priv fn failure_of_code(code: u64, errno: i32) -> cleanx.scan.ScanFailure fails { Malformed } {
+    match code {
+        0 => .NotFound, 1 => .NotAFolder, 2 => .Denied, 3 => .VirtualFileSystem, 4 => .Changed, 5 => .Unreadable { errno },
+        _ => fail Malformed {},
+    }
+}
+
+priv fn push_entry(mut out: std.bytes.Bytes, entry: cleanx.core.Entry, name: [u8]) {
+    out.push_byte(kind_code(entry.kind))
+    out.push_u16_le(name.len().to_u16())
+    out.push_u64_le(entry.disk)
+    out.push_u64_le(entry.apparent)
+    out.push_u64_le(entry.id.dev)
+    out.push_u64_le(entry.id.ino)
+    out.push_u32_le(entry.nlink)
+    out.push_bytes(name)
+}
+
+priv fn take_entry(mut from: Inbox) -> cleanx.core.Entry fails { Malformed } {
+    let kind = kind_of_code(from.number(1))?
+    let len = from.number(2)
+    let disk = from.number(8)
+    let apparent = from.number(8)
+    let id = cleanx.core.Identity { dev: from.number(8), ino: from.number(8) }
+    let nlink = from.number(4).to_u32()
+    cleanx.core.Entry { name: from.slice(len), kind, disk, apparent, id, nlink }
+}
+
+priv fn is_plain_name(name: [u8]) -> bool {
+    name.len() > 0 && !name.eq(b".") && !name.eq(b"..")
+        && name.find_byte(0, name.len(), '/') == name.len() && name.find_byte(0, name.len(), 0) == name.len()
+}

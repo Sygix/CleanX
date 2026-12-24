@@ -1,0 +1,139 @@
+namespace cleanx.access
+
+pub enum Answer {
+    Read(cleanx.core.Tree)
+    Refused(cleanx.scan.ScanFailure)
+}
+
+priv struct Growing { builder: cleanx.core.Builder, unfilled: Vec<bool> }
+
+priv struct Filling { folder: u64, left: u64, entries: Vec<cleanx.core.Entry> }
+
+@derive(Copy)
+priv enum Stage { Hello, Frames, Finished }
+
+pub struct ReplyReader {
+    priv locked: Vec<Locked>
+    priv answers: Vec<Answer> = []
+    priv inbox: Inbox = Inbox {}
+    priv stage: Stage = .Hello
+    priv growing: Option<Growing> = .None
+    priv filling: Option<Filling> = .None
+    priv entries: u64 = 0
+    priv counts: cleanx.scan.Counts = cleanx.scan.Counts {}
+}
+
+pub fn ReplyReader.has_started(r: ReplyReader) -> bool { !(r.stage is .Hello) }
+
+pub fn ReplyReader.is_finished(r: ReplyReader) -> bool { r.stage is .Finished }
+
+pub fn ReplyReader.feed(mut r: ReplyReader, chunk: [u8]) fails { Malformed } {
+    r.inbox.add(chunk)
+    while step(mut r)? {}
+}
+
+priv fn step(mut r: ReplyReader) -> bool fails { Malformed } {
+    let left = r.inbox.left()
+    match r.stage {
+        .Hello => {
+            if left < HELLO.len() { return false }
+            if r.inbox.slice(HELLO.len()) != HELLO.to_vec() { fail Malformed {} }
+            r.stage = .Frames
+            true
+        },
+        .Frames => if r.filling is .Some(_) { take_child(mut r, left)? } else { take_frame(mut r, left)? },
+        .Finished => if left > 0 { fail Malformed {} } else { false },
+    }
+}
+
+priv fn take_child(mut r: ReplyReader, left: u64) -> bool fails { Malformed } {
+    if left < ENTRY_HEAD { return false }
+    let len = r.inbox.peek_u16(1)
+    if len > MAX_NAME_BYTES { fail Malformed {} }
+    if left < ENTRY_HEAD + len { return false }
+    let entry = take_entry(mut r.inbox)?
+    if !is_plain_name(entry.name) { fail Malformed {} }
+    let .Some(filling) = std.mem.take(mut r.filling) else { fail Malformed {} }
+    filling.entries.push(entry)
+    filling.left -= 1
+    if filling.left > 0 {
+        r.filling = .Some(filling)
+        return true
+    }
+    let Filling { folder, entries, .. } = move filling
+    let .Some(growing) = std.mem.take(mut r.growing) else { fail Malformed {} }
+    for found in entries { growing.unfilled.push(found.kind is .Dir) }
+    let _ = growing.builder.add_dir(cleanx.core.NodeId { ix: folder.to_u32() }, entries)
+    r.growing = .Some(growing)
+    true
+}
+
+priv fn take_frame(mut r: ReplyReader, left: u64) -> bool fails { Malformed } {
+    if left == 0 { return false }
+    let tag = r.inbox.peek_u8()
+    if left < frame_size(tag)? { return false }
+    let _ = r.inbox.number(1)
+    match tag {
+        COUNTS => {
+            r.counts = cleanx.scan.Counts {
+                files: r.inbox.number(8), folders: r.inbox.number(8), bytes: r.inbox.number(8), errors: r.inbox.number(8)
+            }
+        },
+        FOUND => begin_answer(mut r)?,
+        FOLDER => begin_folder(mut r)?,
+        UNREADABLE => {
+            let folder = r.inbox.number(4)
+            let errno = r.inbox.number(4)
+            if errno > 4095 { fail Malformed {} }
+            mark_folder(mut r, folder, .Unreadable { errno: errno.to_i32() })?
+        },
+        MOUNT => {
+            let folder = r.inbox.number(4)
+            mark_folder(mut r, folder, .MountPoint)?
+        },
+        READ => {
+            let .Some(growing) = std.mem.take(mut r.growing) else { fail Malformed {} }
+            let Growing { builder, .. } = move growing
+            r.answers.push(.Read(builder.finish()))
+        },
+        REFUSED => {
+            let code = r.inbox.number(1)
+            let errno = r.inbox.number(4)
+            if r.growing is .Some(_) || r.answers.len() == r.locked.len() || errno > 4095 { fail Malformed {} }
+            r.answers.push(.Refused(failure_of_code(code, errno.to_i32())?))
+        },
+        _ => {
+            if r.growing is .Some(_) || r.answers.len() < r.locked.len() { fail Malformed {} }
+            r.stage = .Finished
+        },
+    }
+    true
+}
+
+priv fn begin_answer(mut r: ReplyReader) fails { Malformed } {
+    let at = r.answers.len()
+    if r.growing is .Some(_) || at == r.locked.len() || r.inbox.peek_u16(1) != 0 { fail Malformed {} }
+    let entry = take_entry(mut r.inbox)?
+    if !(entry.kind is .Dir) { fail Malformed {} }
+    if r.locked[at].id is .Some(known) && known != entry.id { fail Malformed {} }
+    r.growing = .Some(Growing { builder: cleanx.core.Builder.new(r.locked[at].path, entry), unfilled: [true] })
+}
+
+priv fn begin_folder(mut r: ReplyReader) fails { Malformed } {
+    let folder = r.inbox.number(4)
+    let count = r.inbox.number(4)
+    let .Some(growing) = std.mem.take(mut r.growing) else { fail Malformed {} }
+    r.entries += count
+    if count == 0 || r.entries > MAX_ENTRIES { fail Malformed {} }
+    if folder >= growing.unfilled.len() || !growing.unfilled[folder] { fail Malformed {} }
+    growing.unfilled[folder] = false
+    r.growing = .Some(growing)
+    r.filling = .Some(Filling { folder, left: count, entries: [] })
+}
+
+priv fn mark_folder(mut r: ReplyReader, folder: u64, gap: cleanx.core.Gap) fails { Malformed } {
+    let .Some(growing) = std.mem.take(mut r.growing) else { fail Malformed {} }
+    if folder >= growing.unfilled.len() { fail Malformed {} }
+    growing.builder.mark(cleanx.core.NodeId { ix: folder.to_u32() }, gap)
+    r.growing = .Some(growing)
+}

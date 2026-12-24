@@ -1,0 +1,11 @@
+Package {
+    name: "cleanx.access"
+    caps: [.Clock, .Env, .Fs, .Process, .Scheduler]
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "cleanx.core" }
+        Dep { name: "cleanx.platform", caps: [.Clock, .Env], allow_ffi: true }
+        Dep { name: "cleanx.scan", caps: [.Env, .Fs, .Scheduler], allow_ffi: true }
+    ]
+    test_deps: [Dep { name: "verify" }]
+}

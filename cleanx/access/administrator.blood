@@ -1,0 +1,108 @@
+namespace cleanx.access
+
+@derive(Copy, Eq, Show)
+pub enum AccessError {
+    NoPolkit
+    Dismissed
+    NotAuthorized
+    Cancelled
+    CannotStart
+    Broken
+}
+
+pub shareable service Administrator {
+    fn converse(request: [u8], progress: Progress, mut reply: ReplyReader) -> std.sys.Exit fails { AccessError }
+}
+
+priv const PKEXEC_PLACES: [str; 3] = ["/usr/bin/pkexec", "/run/wrappers/bin/pkexec", "/bin/pkexec"]
+priv const WAIT_NS: u64 = 50_000_000
+priv const FAREWELL_NS: u64 = 2_000_000_000
+priv const WRITE_BYTES: u64 = 1 << 16
+priv const SIGTERM: i32 = 15
+
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    path.starts_with("/") && (try { std.sys.Fs.stat(path)?.kind is .File } catch { std.sys.IoError { .. } => false })
+}
+
+priv fn polkit_command() -> std.sys.Command needs { std.sys.Process, std.sys.Fs } fails { AccessError } {
+    if !(std.os.target() is .Linux) { fail .NoPolkit }
+    let own = std.sys.Process.self_path() catch { std.sys.IoError { .. } => fail AccessError.CannotStart }
+    if !is_file(own) { fail .CannotStart }
+    for place in PKEXEC_PLACES {
+        if is_file(place) { return std.sys.argv_command([place.clone(), "--disable-internal-agent", own, HELPER_OPTION]) }
+    }
+    fail .NoPolkit
+}
+
+pub layer Administrator.Live: Administrator needs { std.sys.Process, std.sys.Fs } {
+    fn converse(request: [u8], progress: Progress, mut reply: ReplyReader) -> std.sys.Exit fails { AccessError } {
+        converse_with(polkit_command()?, request, progress, mut reply)?
+    }
+}
+
+priv fn start(command: std.sys.Command) -> std.sys.IoChild needs { std.sys.Process } fails { AccessError } {
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true }
+    try { std.sys.spawn_io(command, options)? } catch { std.sys.IoError { .. } => fail AccessError.CannotStart }
+}
+
+priv fn hear(mut child: std.sys.IoChild, mut chunk: std.bytes.Bytes) -> Option<u64> fails { AccessError } {
+    try { .Some(child.read_stdout_within(mut chunk, WAIT_NS)?) } catch {
+        std.sys.IoError { kind, .. } => if kind is .TimedOut { .None } else { fail AccessError.Broken }
+    }
+}
+
+priv fn say(mut child: std.sys.IoChild, request: [u8], progress: Progress) fails { AccessError } {
+    let at: u64 = 0
+    while at < request.len() {
+        if progress.is_cancelled() { fail .Cancelled }
+        let to = std.num.min(at + WRITE_BYTES, request.len())
+        try { child.write_all(request[at..to])? } catch { std.sys.IoError { .. } => fail AccessError.Broken }
+        at = to
+    }
+}
+
+priv fn follow(mut child: std.sys.IoChild, request: [u8], progress: Progress, mut reply: ReplyReader) fails { AccessError } {
+    let chunk = std.bytes.Bytes.new()
+    let is_asked = false
+    while !reply.is_finished() {
+        if progress.is_cancelled() { fail .Cancelled }
+        chunk.clear()
+        let .Some(len) = hear(mut child, mut chunk)? else { continue }
+        if len == 0 { return }
+        try { reply.feed(chunk)? } catch { Malformed {} => fail AccessError.Broken }
+        progress.follow(reply)
+        if reply.has_started() && !is_asked {
+            say(mut child, request, progress)?
+            is_asked = true
+        }
+    }
+}
+
+priv fn part_from(move child: std.sys.IoChild, is_welcome: bool) -> std.sys.Exit needs { std.sys.Process } {
+    child.close_stdin()
+    if !is_welcome { std.sys.Process.kill(child.pid().to_u64(), SIGTERM) ?? () }
+    let ended = child.wait_within(FAREWELL_NS) catch { std.sys.IoError { .. } => .None }
+    if ended is .Some(exit) {
+        std.sys.IoChild.abort(move child)
+        return exit
+    }
+    match move std.sys.IoChild.detach(move child) {
+        .Ok(_) => (),
+        .Err(refused) => {
+            let std.sys.IoDetachError { child: kept, .. } = move refused
+            std.sys.IoChild.abort(move kept)
+        },
+    }
+    .Unknown
+}
+
+priv fn converse_with(command: std.sys.Command, request: [u8], progress: Progress, mut reply: ReplyReader) -> std.sys.Exit
+    needs { std.sys.Process }
+    fails { AccessError }
+{
+    let child = start(command)?
+    let followed = try follow(mut child, request, progress, mut reply)
+    let exit = part_from(move child, followed.is_ok())
+    followed?
+    exit
+}

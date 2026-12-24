@@ -1,0 +1,56 @@
+namespace cleanx.access
+
+@derive(Eq, Show)
+pub struct Locked {
+    pub at: cleanx.core.NodeId
+    pub path: Vec<u8>
+    pub id: Option<cleanx.core.Identity>
+}
+
+priv fn is_denial(gap: cleanx.core.Gap) -> bool {
+    if gap is .Unreadable { errno } { errno == std.os.EACCES || errno == std.os.EPERM } else { false }
+}
+
+priv fn nearest_identified(tree: cleanx.core.Tree, id: cleanx.core.NodeId) -> cleanx.core.NodeId {
+    let cur = id
+    while tree.identity(cur).ino == 0 || !(tree.kind(cur) is .Dir) {
+        let .Some(above) = tree.parent(cur) else { return cur }
+        cur = above
+    }
+    cur
+}
+
+priv fn is_already_settled(tree: cleanx.core.Tree, id: cleanx.core.NodeId, chosen: Set<cleanx.core.NodeId>) -> bool {
+    if tree.is_restricted(id) { return true }
+    let above = tree.parent(id)
+    while above is .Some(folder) {
+        if tree.is_restricted(folder) || chosen.contains(folder) { return true }
+        above = tree.parent(folder)
+    }
+    false
+}
+
+pub fn locked_folders(tree: cleanx.core.Tree) -> Vec<Locked> {
+    let chosen: Set<cleanx.core.NodeId> = Set.new()
+    for id in tree.unreadable() {
+        if is_denial(tree.gap(id)) { let _ = chosen.insert(nearest_identified(tree, id)) }
+    }
+    let locked: Vec<Locked> = []
+    let bytes: u64 = 0
+    for id in chosen.items_view() {
+        if is_already_settled(tree, id, chosen) { continue }
+        let path = tree.path(id)
+        bytes += request_size(path)
+        if locked.len() == MAX_LOCKED || path.len() > MAX_PATH_BYTES || bytes > MAX_REQUEST_BYTES { break }
+        locked.push(Locked { at: id, path, id: .Some(tree.identity(id)) })
+    }
+    locked
+}
+
+pub fn locked_root(path: [u8]) -> Locked needs { cleanx.platform.Places } {
+    let unknown = Locked { at: cleanx.core.ROOT, path: path.to_vec(), id: .None }
+    let found = try cleanx.platform.Places.locate(path)
+    let .Ok(place) = found else { return unknown }
+    let id = place.id.map({ move found => cleanx.core.Identity { dev: found.dev, ino: found.ino } })
+    Locked { at: cleanx.core.ROOT, path: place.path.clone(), id }
+}

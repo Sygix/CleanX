@@ -18,6 +18,7 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.19. Everyth
 | `cleanx.core` | the scanned tree, statistics, formatting; pure | nothing |
 | `cleanx.platform` | volumes, free space, trash; the only package with C calls | nothing |
 | `cleanx.scan` | bounded parallel scan | `core`, `walk` |
+| `cleanx.access` | reads folders that need the administrator's permission | `core`, `platform`, `scan` |
 | `cleanx.cleanup` | deletion rules and execution | `core`, `platform` |
 | `cleanx.history` | saved summaries and settings | `core`, `bsqlite` |
 | `cleanx.look` | design system and visual components, no state | `core`, `ui` |
@@ -72,6 +73,25 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - `Source.reach` opens a folder by its absolute real path without following any link, and fails `ScanFailure.Changed` when `expect` is given and another folder, or none, is there. `Source.Memory` takes the root of its tree for `/`.
 - Each worker keeps the folders above its current one open, up to a fixed number, and reopens the others from the root one name at a time without following links.
 - `subfolders(path) -> Subfolders { path, folders }` lists the folders in one folder, for a folder chooser. `Subfolder { name, locked }` says whether this user may read it. They are sorted by name, hidden ones last. `files_in(path) -> Vec<Entry>` measures the other entries. Both fail with a `ScanFailure`.
+
+## `cleanx.access`
+
+What the app calls, away from the window's thread except for `locked_folders`:
+
+- `locked_folders(tree) -> Vec<Locked { at, path, id }>`: the folders refused for lack of permission (`EACCES`, `EPERM`), none inside another. When the scan could not identify a folder, its closest known parent stands for it. Folders already asked for (`Tree.is_restricted`) are left out, so the question is not repeated. Its length is the number to show.
+- `locked_root(path) -> Locked needs { Places }`: the same for a scan that ended `Failed(.Denied)`.
+- `read_locked(move locked, progress: Progress) -> Reading needs { Administrator } fails { AccessError }` shows the system's password dialog and waits for the end. `AccessError` is `NoPolkit`, `Dismissed` (the dialog was closed), `NotAuthorized` (wrong password, not an administrator, or nothing to show the dialog), `Cancelled`, `CannotStart` or `Broken` (the helper stopped early or its answer is not valid). A failure gives no partial reading.
+- `Progress.new()`, `cancel()`, `is_granted()` (`false` while the password dialog is open) and `counts()` work from any thread. Use a new one for each reading. A cancel is seen within 50 ms, then `read_locked` waits at most two seconds for the helper.
+- `Reading.add_to(move reading, mut tree) -> Added { read, refused }` completes the tree. Other ids stay valid; the contents of the completed folders get new ones. A folder that left the tree is skipped. `Reading.into_tree(move reading) -> Tree fails { ScanFailure }` is for `locked_root`. Both mark what was read as restricted, so that no cleanup offers it.
+- `Administrator.Live` needs `std.sys.Process` and `std.sys.Fs`. `Administrator.Memory(FakeAdministrator { tree, refusal, piece })` runs the real helper code on a `MemoryTree`.
+
+How it works. `pkexec` starts the same executable with `HELPER_OPTION`; `main` hands it to `run_helper` before anything of the window is provided. The helper holds only `Source`, `Wire` and `Tasks`, so code that writes, deletes, opens a file or reads the environment does not compile there. It takes no other argument. It says `CLEANXR1`, reads the request on its standard input, reads each folder with `Source.reach` and `cleanx.scan.run`, and answers on its standard output in binary (`reply.blood`). It stops when its standard input closes, which also happens when CleanX is killed. After the password, CleanX has no right to signal it: closing that input is the only way to stop it.
+
+The window treats the answer as hostile: names, kinds, order, counts and identities are checked, and nothing is added before the last byte of a complete answer. Change `CLEANXR1` whenever the format changes, because CleanX can be updated while it runs.
+
+The executable and the libraries beside it run as root once the password is given. Whoever can write to them gets the same power, so a package should install them owned by root.
+
+Never start `Administrator.Live` in a test: it opens a password dialog.
 
 ## `cleanx.cleanup`
 
@@ -183,6 +203,8 @@ Each job has a ticket. News with another ticket than the current job's is droppe
 **Reduced motion.** `motion.blood` asks `gsettings` for `enable-animations` on Linux, on a helper, with one second to answer. No answer means normal motion.
 
 **History and settings.** `Journal` (`journal.blood`) wraps `cleanx.history`. Its failures become notices and never stop a scan or a cleanup. Settings can change only after the stored ones were read, so a failed read never overwrites them.
+
+**Helper.** With `--read-locked-folders`, `cleanx` is the helper of `cleanx.access` and opens no window.
 
 **Options.** `cleanx [--data <folder>] [<folder to scan>]`. `--data` also moves the trash to `<folder>/Trash`. Without a screen, `--data` is required, so that a trial run never writes to the user's history or trash.
 

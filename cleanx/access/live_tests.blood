@@ -1,0 +1,69 @@
+namespace cleanx.access
+
+priv bundle LiveDisk = { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, cleanx.scan.Source.Live }
+
+priv layer Administrator.SameUser: Administrator needs { cleanx.scan.Source, std.tasks.Tasks } {
+    fn converse(request: [u8], progress: Progress, mut reply: ReplyReader) -> std.sys.Exit fails { AccessError } {
+        ask_directly(request, 1000, progress, mut reply)?
+    }
+}
+
+priv fn scan_disk(path: str) -> cleanx.core.Tree needs { cleanx.scan.Source, std.tasks.Tasks } fails { NotFound } {
+    let progress = cleanx.scan.Progress.new()
+    defer progress.close()
+    match move cleanx.scan.run(std.bytes.of_str(path), cleanx.scan.ScanOptions {}, progress) {
+        .Complete(tree) | .Partial(tree) => tree,
+        _ => fail NotFound {},
+    }
+}
+
+priv fn open_folder(path: str) -> std.os.DirFd needs { std.os.Libc } fails { std.os.Errno } {
+    std.os.DirFd.open_dir_bytes(std.bytes.of_str(path))?
+}
+
+test "folders closed on a real disk are read once they are allowed, and only if they are the same" {
+    provide { LiveDisk } {
+        if std.os.current_euid() == .Some(0) { return }
+        let tmp = std.r#test.TempDir.with_prefix("access")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        for name in ["open/closed/deep", "open/listed/inside", "swapped", "away"] { std.sys.Fs.make_dir_all(tmp.join(name)?)? }
+        std.sys.Fs.write(tmp.join("open/closed/deep/f")?, Vec.zeroed_u8(70_000))?
+        std.sys.Fs.write(tmp.join("open/listed/inside/g")?, Vec.zeroed_u8(9_000))?
+        std.os.link(tmp.join("open/closed/deep/f")?, tmp.join("a")?)?
+        let whole = scan_disk(tmp.path())?
+        let closed = open_folder(tmp.join("open/closed")?)?
+        defer std.os.DirFd.close_quiet(move closed)
+        let listed = open_folder(tmp.join("open/listed")?)?
+        defer std.os.DirFd.close_quiet(move listed)
+        let swapped = open_folder(tmp.join("swapped")?)?
+        defer std.os.DirFd.close_quiet(move swapped)
+        std.os.fchmod(closed.raw_fd(), 0)?
+        std.os.fchmod(listed.raw_fd(), 0o400)?
+        std.os.fchmod(swapped.raw_fd(), 0)?
+        let tree = scan_disk(tmp.path())?
+        let locked = locked_folders(tree)
+        for folder in [closed.raw_fd(), listed.raw_fd(), swapped.raw_fd()] { std.os.fchmod(folder, 0o755)? }
+        assert locked.len() == 3
+        assert describe(tree) != describe(whole)
+        let added = provide { Administrator.SameUser } { read_locked(locked.clone(), Progress.new())?.add_to(mut tree) }
+        assert added == Added { read: 3, refused: 0 }
+        assert describe(tree) == describe(whole)
+
+        std.os.rename(tmp.join("swapped")?, tmp.join("elsewhere")?)?
+        std.os.symlink(tmp.join("away")?, tmp.join("swapped")?)?
+        let later = provide { Administrator.SameUser } { read_locked(locked, Progress.new())? }
+        assert later.add_to(mut tree) == Added { read: 2, refused: 1 }
+    }
+}
+
+test "a long reading shows how far it is" {
+    provide { std.tasks.PoolTasks } {
+        let disk: Vec<Sketch> = [Sketch { entry: plain("", .Dir, 1), parent: 0 }]
+        for at in 1..300 { disk.push(Sketch { entry: plain("d$at", .Dir, at + 1), parent: 0 }) }
+        let progress = Progress.new()
+        provide { Administrator.Memory(FakeAdministrator { tree: disk_of(disk, true), piece: 50 }) } {
+            assert read_locked([Locked { at: cleanx.core.ROOT, path: b"/", id: .None }], progress)?.into_tree()?.len() == 300
+        }
+        assert progress.counts().folders > 0 && progress.counts().folders < 300
+    }
+}

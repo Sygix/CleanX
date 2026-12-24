@@ -1,0 +1,163 @@
+namespace cleanx.access
+
+priv const SEND_BYTES: u64 = 1 << 16
+priv const READS_PER_COUNT: u64 = 64
+
+pub const HELPER_OPTION: str = "--read-locked-folders"
+
+pub fn is_helper_call(args: Vec<Vec<u8>>) -> bool { args.len() > 0 && args[0].view_of().eq(std.bytes.of_str(HELPER_OPTION)) }
+
+priv fn receive_request() -> Vec<Wanted> needs { Wire } fails { Gone, Malformed } {
+    let reader = RequestReader {}
+    let chunk = std.bytes.Bytes.new()
+    while !reader.is_whole() {
+        chunk.clear()
+        if Wire.receive(mut chunk)? == 0 { fail Gone {} }
+        reader.feed(chunk)?
+    }
+    let RequestReader { wanted, .. } = move reader
+    wanted
+}
+
+priv struct Watch {
+    gone: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
+    files: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    folders: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    bytes: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    errors: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    reads: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+}
+
+priv fn Watch.note(w: Watch, seen: [cleanx.core.Entry]) {
+    let files: u64 = 0
+    let bytes: u64 = 0
+    for one in seen {
+        if !(one.kind is .Dir) { files += 1 }
+        bytes = bytes.saturating_add(one.disk)
+    }
+    let _ = w.files.fetch_add(files, .Relaxed)
+    let _ = w.folders.fetch_add(seen.len() - files, .Relaxed)
+    let _ = w.bytes.fetch_add(bytes, .Relaxed)
+}
+
+priv fn send_counts(w: Watch) needs { Wire } fails { Gone } {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(COUNTS)
+    out.push_u64_le(w.files.load(.Relaxed))
+    out.push_u64_le(w.folders.load(.Relaxed))
+    out.push_u64_le(w.bytes.load(.Relaxed))
+    out.push_u64_le(w.errors.load(.Relaxed))
+    Wire.send(out)?
+}
+
+priv layer OneFolder(id: Option<cleanx.core.Identity>, move watch: std.sync.Shared<Watch>): cleanx.scan.Source
+    needs { cleanx.scan.Source, Wire }
+{
+    let line: std.sync.Mutex<()> = std.sync.Mutex.new(())
+
+    fn root(path: [u8]) -> cleanx.scan.Root fails { cleanx.scan.ScanFailure } { cleanx.scan.Source.reach(path, id)? }
+
+    fn open(parent: cleanx.scan.Folder, name: [u8]) -> cleanx.scan.Folder fails { cleanx.scan.SourceError } {
+        if watch.with({ w => w.gone.load(.Acquire) }) { fail .Unreadable { errno: std.os.EIO } }
+        match move (try cleanx.scan.Source.open(parent, name)) {
+            .Ok(folder) => folder,
+            .Err(why) => {
+                if why is .Unreadable { .. } { let _ = watch.with { w => w.errors.fetch_add(1, .Relaxed) } }
+                fail why
+            },
+        }
+    }
+
+    fn read(folder: cleanx.scan.Folder, mut into: cleanx.scan.Listing) -> bool {
+        if watch.with({ w => w.gone.load(.Acquire) }) { return false }
+        let known = into.entries.len()
+        let more = cleanx.scan.Source.read(folder, mut into)
+        let turn = watch.with { w =>
+            w.note(into.entries.view_of()[known..])
+            w.reads.fetch_add(1, .Relaxed)
+        }
+        let alone = !Wire.is_abandoned()
+        if alone && turn % READS_PER_COUNT == READS_PER_COUNT - 1 {
+            alone = line.with { _ => watch.with { w => (try send_counts(w)).is_ok() } }
+        }
+        if !alone { watch.with { w => w.gone.store(true, .Release) } }
+        more && alone
+    }
+    ..
+}
+
+priv fn send_when_long(mut out: std.bytes.Bytes) needs { Wire } fails { Gone } {
+    if out.len() < SEND_BYTES { return }
+    Wire.send(out)?
+    out.clear()
+}
+
+priv fn send_tree(tree: cleanx.core.Tree) needs { Wire } fails { Gone } {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(FOUND)
+    push_entry(mut out, tree.entry(cleanx.core.ROOT), [])
+    let sent: Vec<cleanx.core.NodeId> = [cleanx.core.ROOT]
+    let at: u64 = 0
+    while at < sent.len() {
+        let id = sent[at]
+        match tree.gap(id) {
+            .None => (),
+            .Unreadable { errno } => {
+                out.push_byte(UNREADABLE)
+                out.push_u32_le(at.to_u32())
+                out.push_u32_le(errno.to_u32())
+            },
+            .MountPoint => {
+                out.push_byte(MOUNT)
+                out.push_u32_le(at.to_u32())
+            },
+        }
+        let first = sent.len()
+        for child in tree.children(id) { sent.push(child) }
+        if sent.len() > first {
+            out.push_byte(FOLDER)
+            out.push_u32_le(at.to_u32())
+            out.push_u32_le((sent.len() - first).to_u32())
+            for k in first..sent.len() {
+                push_entry(mut out, tree.entry(sent[k]), tree.name(sent[k]))
+                send_when_long(mut out)?
+            }
+        }
+        at += 1
+    }
+    out.push_byte(READ)
+    Wire.send(out)?
+}
+
+priv fn send_refusal(why: cleanx.scan.ScanFailure) needs { Wire } fails { Gone } {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(REFUSED)
+    out.push_byte(failure_code(why))
+    out.push_u32_le(if why is .Unreadable { errno } { errno.to_u32() } else { 0 })
+    Wire.send(out)?
+}
+
+priv fn answer_all(opts: cleanx.scan.ScanOptions) needs { cleanx.scan.Source, Wire, std.tasks.Tasks } fails { Gone, Malformed } {
+    Wire.send(HELLO)?
+    let wanted = receive_request()?
+    let watch = std.sync.Shared.new(Watch {})
+    defer std.sync.Shared.release(move watch)
+    let progress = cleanx.scan.Progress.new()
+    defer progress.close()
+    for one in wanted {
+        let outcome = provide { OneFolder(one.id, watch.share()) } { cleanx.scan.run(one.path, opts, progress) }
+        if watch.with({ w => w.gone.load(.Acquire) }) { fail Gone {} }
+        match move outcome {
+            .Complete(tree) | .Partial(tree) => send_tree(tree)?,
+            .Failed(why) => send_refusal(why)?,
+            .Cancelled => fail Gone {},
+        }
+    }
+    Wire.send([END])?
+}
+
+pub fn run_helper(args: Vec<Vec<u8>>) -> u8 needs { cleanx.scan.Source, Wire, std.tasks.Tasks } {
+    if args.len() != 1 || !is_helper_call(args) { return 2 }
+    let answered: Option<()> = try answer_all(cleanx.scan.ScanOptions {})
+    if answered is .Some(_) { 0 } else { 1 }
+}

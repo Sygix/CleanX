@@ -1,0 +1,72 @@
+namespace cleanx.access
+
+priv struct Sketch { entry: cleanx.core.Entry, parent: u64, closed: Option<i32> = .None, gap: Option<cleanx.scan.SourceError> = .None }
+
+priv fn plain(name: str, kind: cleanx.core.Kind, ino: u64) -> cleanx.core.Entry {
+    cleanx.core.Entry { name: std.bytes.of_str(name), kind, disk: 512, apparent: 100, id: cleanx.core.Identity { dev: 7, ino } }
+}
+
+priv fn draw_disk(mut t: std.Tape, most: u64) -> Vec<Sketch> {
+    let sketches: Vec<Sketch> = [Sketch { entry: plain("", .Dir, 1), parent: 0 }]
+    let folders: Vec<u64> = [0]
+    for at in 1..1 + t.pick(most) {
+        let kind: cleanx.core.Kind = [cleanx.core.Kind.Dir, .Dir, .File, .Symlink, .Other][t.pick(5)]
+        let shared = kind is .File && t.pick(3) == 0
+        let ino = if shared { 1_000_000 + t.pick(3) } else { at + 1 }
+        let name: Vec<u8> = [0xFF, 'a' + t.pick(3).to_u8()]
+        name.push_u64_le(at)
+        let named = [if c == 0 || c == '/' { '-' } else { c } for c in name]
+        let entry = cleanx.core.Entry {
+            name: named, kind, disk: if shared { ino } else { t.pick(50) * 512 }, apparent: if shared { ino } else { t.pick(9000) }
+            id: cleanx.core.Identity { dev: 7, ino }, nlink: if shared { 5 } else { 1 }
+        }
+        let sketch = Sketch { entry, parent: folders[t.pick(folders.len())] }
+        if kind is .Dir {
+            folders.push(at)
+            match t.pick(10) {
+                0 | 1 => sketch.closed = .Some(std.os.EACCES),
+                2 => sketch.closed = .Some(std.os.EPERM),
+                3 => sketch.gap = .Some(.MountPoint),
+                4 => sketch.gap = .Some(.Unreadable { errno: std.os.EIO }),
+                _ => (),
+            }
+        }
+        sketches.push(sketch)
+    }
+    sketches
+}
+
+priv fn disk_of(sketches: [Sketch], is_administrator: bool) -> cleanx.scan.MemoryTree {
+    let tree = cleanx.scan.MemoryTree.new(sketches[0].entry.clone())
+    for at in 1..sketches.len() {
+        let id = tree.add(sketches[at].parent, sketches[at].entry.clone())
+        if sketches[at].closed is .Some(errno) && !is_administrator { tree.block(id, .Unreadable { errno }) }
+        if sketches[at].gap is .Some(reason) { tree.block(id, reason) }
+    }
+    tree
+}
+
+priv fn scanned(move tree: cleanx.scan.MemoryTree) -> cleanx.core.Tree needs { std.tasks.Tasks } fails { NotFound } {
+    let outcome = provide { cleanx.scan.Source.Memory(tree) } {
+        let progress = cleanx.scan.Progress.new()
+        defer progress.close()
+        cleanx.scan.run(b"/", cleanx.scan.ScanOptions {}, progress)
+    }
+    match move outcome {
+        .Complete(found) | .Partial(found) => found,
+        _ => fail NotFound {},
+    }
+}
+
+priv fn describe(t: cleanx.core.Tree) -> str {
+    let lines: Vec<str> = ["${t.len()}"]
+    let pending: Vec<cleanx.core.NodeId> = [cleanx.core.ROOT]
+    while pending.try_pop() is .Some(id) {
+        for child in t.children(id) { pending.push(child) }
+        let path = std.bytes.Bytes.new()
+        for c in t.path(id) { path.push_hex(c.to_u64(), 2, .Lower) }
+        lines.push("${path.to_str() ?? ""} ${t.kind(id)} ${t.gap(id)} ${t.identity(id)} ${t.size(id, .Disk)} ${t.size(id, .Apparent)} ${t.file_count(id)} ${t.dir_count(id)} ${t.reclaimable([id])}")
+    }
+    lines.sort()
+    std.text.join(lines, "\n")
+}
