@@ -1,0 +1,72 @@
+namespace cleanx.cleanup
+
+pub struct Guard {
+    pub mounts: Vec<Vec<u8>>
+    pub home: Vec<u8>
+    pub trash: Vec<Vec<u8>>
+    pub data: Vec<u8>
+}
+
+@derive(Copy, Eq, Show)
+pub enum Protected { Mount, SystemFolder, Home, TrashFolder, CleanxData, Unreadable, Subvolume }
+
+@derive(Copy, Eq, Show)
+pub enum Relation { Same, Holds, Inside }
+
+@derive(Eq, Show)
+pub enum Refusal {
+    ScanRoot
+    NotInTree
+    UnclearPath
+    UnclearGuard { path: Vec<u8> }
+    Protected { what: Protected, relation: Relation, at: Vec<u8> }
+    MountsUnreadable { error: cleanx.platform.PlatformError }
+    MountFound
+}
+
+@derive(Eq, Show)
+pub struct Item {
+    pub id: cleanx.core.NodeId
+    pub parent: cleanx.core.NodeId
+    pub path: Vec<u8>
+    pub expect: cleanx.platform.Expected
+    pub size: u64
+}
+
+@derive(Eq, Show)
+pub struct RefusedItem { pub id: cleanx.core.NodeId, pub why: Refusal }
+
+pub struct Plan {
+    priv accepted: Vec<Item>
+    priv rejected: Vec<RefusedItem>
+    priv freeable: u64
+    priv rules: Vec<Rule>
+}
+
+pub fn Plan.items(p: Plan) -> [Item] { p.accepted }
+
+pub fn Plan.refused(p: Plan) -> [RefusedItem] { p.rejected }
+
+pub fn Plan.reclaimable(p: Plan) -> u64 { p.freeable }
+
+@derive(Copy, Eq, Show)
+pub enum Mode { Trash, Permanent }
+
+@derive(Eq, Show)
+pub enum Failure {
+    Unsupported
+    Displaced { at: Vec<u8> }
+    NothingRemoved { failed: u64, failures: Vec<cleanx.platform.RemoveFailure> }
+    Os { errno: i32 }
+}
+
+@derive(Eq, Show)
+pub enum Outcome {
+    Trashed { at: Vec<u8> }
+    Deleted
+    PartlyDeleted { removed: u64, failed: u64, failures: Vec<cleanx.platform.RemoveFailure> }
+    Changed
+    Refused { why: Refusal }
+    Failed { why: Failure }
+    NotAttempted
+}

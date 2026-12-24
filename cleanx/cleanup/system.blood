@@ -1,0 +1,55 @@
+namespace cleanx.cleanup
+
+priv const LINUX_CLOSED: [str; 21] = [
+    "/bin", "/boot", "/dev", "/efi", "/etc", "/gnu", "/lib", "/lib32", "/lib64", "/libexec", "/libx32"
+    "/nix", "/ostree", "/proc", "/run", "/sbin", "/snap", "/sys", "/sysroot", "/usr", "/var"
+]
+
+priv const LINUX_OPEN: [str; 15] = [
+    "/home", "/media", "/mnt", "/opt", "/root", "/run/media", "/srv", "/tmp", "/var/cache", "/var/home"
+    "/var/mnt", "/var/opt", "/var/roothome", "/var/srv", "/var/tmp"
+]
+
+priv const MACOS_CLOSED: [str; 12] = [
+    "/bin", "/cores", "/dev", "/etc", "/library", "/network", "/private", "/sbin", "/system", "/tmp", "/usr", "/var"
+]
+
+priv const MACOS_OPEN: [str; 8] = [
+    "/applications", "/library/caches", "/opt", "/private/tmp", "/private/var/folders", "/private/var/tmp"
+    "/users", "/volumes"
+]
+
+priv const WINDOWS_CLOSED: [str; 15] = [
+    "/$$recycle.bin", "/boot", "/bootmgr", "/documents and settings", "/efi", "/hiberfil.sys", "/pagefile.sys"
+    "/program files", "/program files (x86)", "/programdata", "/recovery", "/swapfile.sys"
+    "/system volume information", "/users/default", "/windows"
+]
+
+priv const WINDOWS_OPEN: [str; 2] = ["/users", "/windows/temp"]
+
+priv const DRIVE_LEN: u64 = 3
+
+priv fn closest(key: [u8], folders: [str]) -> u64 {
+    let best: u64 = 0
+    for folder in folders {
+        if folder.len() > best && is_within(key, folder) { best = folder.len() }
+    }
+    best
+}
+
+priv fn system_relation(os: std.os.Os, key: [u8]) -> Option<Relation> {
+    let below = if os is .Windows { key[DRIVE_LEN..] } else { key }
+    if below.len() == 0 { return .Some(.Same) }
+    let (closed, open) = match os {
+        .Linux | .Wasm => (closest(below, LINUX_CLOSED), closest(below, LINUX_OPEN))
+        .MacOs => (closest(below, MACOS_CLOSED), closest(below, MACOS_OPEN))
+        .Windows => (closest(below, WINDOWS_CLOSED), closest(below, WINDOWS_OPEN))
+    }
+    if below.len() == std.num.max(closed, open) {
+        .Some(.Same)
+    } else if closed > open {
+        .Some(.Inside)
+    } else {
+        .None
+    }
+}

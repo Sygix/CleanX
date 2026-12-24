@@ -1,0 +1,225 @@
+namespace cleanx.cleanup
+
+priv const NAMES: [str; 9] = ["a", "ab", "a.b", "a-", "usr", "home", "var", "tmp", ".Trash-7"]
+priv const ROOTS: [str; 5] = ["/", "/a", "/home/", "/var/tmp", "/a//ab"]
+
+priv struct Scene { root: Vec<u8>, sketches: Vec<Sketch>, guard: Guard, picked: Vec<u64> }
+
+priv fn draw_path(mut t: std.Tape, scene: Scene) -> Vec<u8> {
+    let path = if t.bool() {
+        sketch_path(scene.root, scene.sketches, t.pick(scene.sketches.len()))
+    } else {
+        std.bytes.of_str(ROOTS[t.pick(ROOTS.len())])
+    }
+    for _ in 0..t.pick(3) {
+        path.push('/')
+        path.push_bytes(NAMES[t.pick(NAMES.len())])
+    }
+    path
+}
+
+priv fn draw_scene(mut t: std.Tape) -> Scene {
+    let sketches: Vec<Sketch> = [Sketch { parent: 0, name: b"", ino: 1 }]
+    for at in 1..t.uint_span(2, 22) {
+        let folders = [i for i in 0..sketches.len() if sketches[i].dir]
+        let parent = folders[t.pick(folders.len())]
+        let name = std.bytes.of_str(NAMES[t.pick(NAMES.len())])
+        while sketches.any({ s => s.parent == parent && s.name == name }) { name.push('x') }
+        let gap: cleanx.core.Gap = match t.pick(16) {
+            0 => .Unreadable { errno: 13 }
+            1 => .MountPoint
+            _ => .None
+        }
+        let dev = if t.pick(16) == 0 { 100 + at } else { sketches[parent].dev }
+        sketches.push(Sketch { parent, name, dir: t.pick(4) > 0, dev, ino: 256 + at, gap })
+    }
+    let root = std.bytes.of_str(ROOTS[t.pick(ROOTS.len())])
+    let empty = Guard { mounts: [b"/"], home: b"/", trash: [], data: b"/" }
+    let scene = Scene { root, sketches, guard: empty, picked: [] }
+    let home = draw_path(mut t, scene)
+    let data = draw_path(mut t, scene)
+    let mounts: Vec<Vec<u8>> = [b"/"]
+    for _ in 0..t.pick(3) { mounts.push(draw_path(mut t, scene)) }
+    let trash = [draw_path(mut t, scene) for _ in 0..t.pick(2)]
+    scene.guard = Guard { mounts, home, trash, data }
+    scene.picked = [t.pick(scene.sketches.len()) for _ in 0..t.uint_span(1, 7)]
+    scene
+}
+
+priv fn plan_scene(scene: Scene, built: Built) -> Plan {
+    let ids = [built.ids[p] for p in scene.picked]
+    plan_on(.Linux, built.tree, ids, scene.guard)
+}
+
+priv fn is_system(parts: Vec<Vec<u8>>) -> bool {
+    if parts.len() == 0 { return true }
+    let top = parts[0].view_of()
+    if top.eq(b"usr") { return true }
+    if top.eq(b"home") || top.eq(b"tmp") { return parts.len() == 1 }
+    if top.eq(b"var") {
+        return parts.len() <= 2 || !(parts[1].view_of().eq(b"tmp") || parts[1].view_of().eq(b"home"))
+    }
+    false
+}
+
+priv fn in_mount_trash(parts: Vec<Vec<u8>>, mounts: Vec<Vec<u8>>) -> bool {
+    mounts.any({ m =>
+        let top = split(m)
+        parts.len() > top.len() && begins(parts, top) && parts[top.len()].view_of().starts_with(b".Trash-")
+    })
+}
+
+priv fn is_separate(sketches: [Sketch], at: u64) -> bool {
+    sketches[at].dir && sketches[at].dev != sketches[sketches[at].parent].dev
+}
+
+priv fn must_refuse(scene: Scene, at: u64) -> bool {
+    if at == 0 { return true }
+    let path = sketch_path(scene.root, scene.sketches, at)
+    let guard = scene.guard
+    if is_system(split(path)) || in_mount_trash(split(path), guard.mounts) { return true }
+    if related(.Same, path, guard.home) || related(.Holds, path, guard.home) { return true }
+    if overlaps(path, guard.data) || guard.trash.any({ folder => overlaps(path, folder) }) { return true }
+    if guard.mounts.any({ m => related(.Same, path, m) || related(.Holds, path, m) }) { return true }
+    for i in 0..scene.sketches.len() {
+        let below = i == at || is_inside(scene.sketches, i, at)
+        let gap = scene.sketches[i].gap != .None
+        if gap && (below || is_inside(scene.sketches, at, i)) { return true }
+        if below && is_separate(scene.sketches, i) { return true }
+    }
+    false
+}
+
+priv fn outermost(scene: Scene) -> Vec<u64> {
+    [i for i in 0..scene.sketches.len()
+        if scene.picked.contains(i) && !scene.picked.any({ p => is_inside(scene.sketches, i, p) })]
+}
+
+priv fn sorted_ids(ids: Vec<cleanx.core.NodeId>) -> Vec<u32> {
+    let plain = [id.ix for id in ids]
+    plain.sort()
+    plain
+}
+
+test "a selection is accepted exactly when nothing protected is at, above or below it" {
+    verify.property(seed: 21, trials: 1500) { mut t =>
+        let scene = draw_scene(mut t)
+        let built = build(scene.root, scene.sketches)
+        let made = plan_scene(scene, built)
+        let wanted = outermost(scene)
+        let kept = [built.ids[i] for i in wanted if !must_refuse(scene, i)]
+        let dropped = [built.ids[i] for i in wanted if must_refuse(scene, i)]
+        sorted_ids([item.id for item in made.items()]) == sorted_ids(kept)
+            && sorted_ids([refused.id for refused in made.refused()]) == sorted_ids(dropped)
+    }
+}
+
+test "accepted items never overlap" {
+    verify.property(seed: 22, trials: 500) { mut t =>
+        let scene = draw_scene(mut t)
+        let built = build(scene.root, scene.sketches)
+        let made = plan_scene(scene, built)
+        let items = made.items()
+        for i in 0..items.len() {
+            for k in 0..i {
+                if overlaps(items[i].path, items[k].path) { return false }
+            }
+        }
+        true
+    }
+}
+
+test "every refusal names a place that is really there" {
+    verify.property(seed: 23, trials: 500) { mut t =>
+        let scene = draw_scene(mut t)
+        let built = build(scene.root, scene.sketches)
+        let made = plan_scene(scene, built)
+        for refused in made.refused() {
+            let path = built.tree.path(refused.id)
+            let honest = match refused.why {
+                .ScanRoot => refused.id == cleanx.core.ROOT
+                .Protected { what, at, .. } if what is .SystemFolder => is_system(split(at)) && at == path
+                .Protected { what, at, .. } if what is .TrashFolder && at == path => {
+                    scene.guard.trash.any({ folder => overlaps(path, folder) }) || in_mount_trash(split(path), scene.guard.mounts)
+                }
+                .Protected { relation, at, .. } => related(relation, path, at)
+                _ => false
+            }
+            if !honest { return false }
+        }
+        true
+    }
+}
+
+test "the order and repetition of the selection do not change the plan" {
+    verify.property(seed: 24, trials: 500) { mut t =>
+        let scene = draw_scene(mut t)
+        let built = build(scene.root, scene.sketches)
+        let ids = [built.ids[p] for p in scene.picked]
+        let shuffled: Vec<cleanx.core.NodeId> = []
+        let left = ids.clone()
+        while left.len() > 0 {
+            let at = t.pick(left.len())
+            shuffled.push(left[at])
+            if t.pick(4) > 0 { left.swap_remove(at) ?? cleanx.core.ROOT }
+        }
+        let one = plan_on(.Linux, built.tree, ids, scene.guard)
+        let two = plan_on(.Linux, built.tree, shuffled, scene.guard)
+        one.items().to_vec() == two.items().to_vec() && one.refused().to_vec() == two.refused().to_vec()
+            && one.reclaimable() == two.reclaimable()
+    }
+}
+
+test "an item carries the identity, kind and size found by the scan" {
+    let sketches: Vec<Sketch> = [
+        Sketch { parent: 0, name: b"", ino: 1 }
+        Sketch { parent: 0, name: b"cache\xff", dev: 1, ino: 7 }
+        Sketch { parent: 1, name: b"f", dir: false, ino: 8, disk: 90 }
+        Sketch { parent: 0, name: b"loose", dir: false, dev: 5, ino: 9, disk: 40, nlink: 2 }
+    ]
+    let built = build(b"/data", sketches)
+    let made = plan_on(.Linux, built.tree, [built.ids[1], built.ids[3]], some_guard())
+    assert made.refused().len() == 0
+    assert made.items().to_vec() == [
+        Item {
+            id: built.ids[1], parent: cleanx.core.ROOT, path: b"/data/cache\xff"
+            expect: cleanx.platform.Expected { dev: 1, ino: 7, dir: true }, size: 100
+        }
+        Item {
+            id: built.ids[3], parent: cleanx.core.ROOT, path: b"/data/loose"
+            expect: cleanx.platform.Expected { dev: 5, ino: 9, dir: false }, size: 40
+        }
+    ]
+    assert made.reclaimable() == 100
+}
+
+test "an entry that left the tree is refused" {
+    let sketches: Vec<Sketch> = [Sketch { parent: 0, name: b"", ino: 1 }, Sketch { parent: 0, name: b"x", ino: 2 }]
+    let built = build(b"/data", sketches)
+    built.tree.remove(built.ids[1], .Moved)
+    let made = plan_on(.Linux, built.tree, [built.ids[1], cleanx.core.NodeId { ix: 50 }], some_guard())
+    assert made.items().len() == 0
+    assert [r.why.clone() for r in made.refused()] == [Refusal.NotInTree, Refusal.NotInTree]
+}
+
+test "nothing is accepted when the guard or a path is not clear" {
+    let sketches: Vec<Sketch> = [Sketch { parent: 0, name: b"", ino: 1 }, Sketch { parent: 0, name: b"x", ino: 2 }]
+    let built = build(b"/data", sketches)
+    let vague: Vec<Guard> = [
+        Guard { home: b"", ..some_guard() }
+        Guard { data: b"cleanx", ..some_guard() }
+        Guard { trash: [b"/home/me/../Trash"], ..some_guard() }
+        Guard { mounts: [b"/", b"disk"], ..some_guard() }
+    ]
+    for guard in vague {
+        let made = plan_on(.Linux, built.tree, [built.ids[1]], guard)
+        assert made.items().len() == 0
+        assert made.refused()[0].why is .UnclearGuard(_)
+    }
+    for root in [b"data".to_vec(), b"/data/../usr".to_vec(), b"/data/.".to_vec(), b"/da\0ta".to_vec()] {
+        let odd = build(root, sketches)
+        let made = plan_on(.Linux, odd.tree, [odd.ids[1]], some_guard())
+        assert made.items().len() == 0
+        assert made.refused()[0].why == .UnclearPath
+    }
+}

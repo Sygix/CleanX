@@ -1,0 +1,45 @@
+namespace cleanx.cleanup
+
+priv fn ignores_case(os: std.os.Os) -> bool { os is .MacOs | .Windows }
+
+priv fn is_separator(os: std.os.Os, b: u8) -> bool { b == '/' || (os is .Windows && b == '\\') }
+
+priv fn is_drive(part: [u8]) -> bool { part.len() == 2 && std.text.is_ascii_alpha(part[0]) && part[1] == ':' }
+
+priv fn path_key(os: std.os.Os, path: [u8]) -> Option<Vec<u8>> {
+    let on_windows = os is .Windows
+    let at: u64 = if on_windows && path.starts_with(b"\\\\?\\") { 4 } else { 0 }
+    if !on_windows && (path.len() == 0 || path[0] != '/') { return .None }
+    if path.find_byte(0, path.len(), 0) < path.len() { return .None }
+    let key: Vec<u8> = Vec.with_capacity(path.len() + 1)
+    while at < path.len() {
+        let end = at
+        while end < path.len() && !is_separator(os, path[end]) { end += 1 }
+        let part = path[at..end]
+        if part.eq(b".") || part.eq(b"..") { return .None }
+        if on_windows && key.len() == 0 && !is_drive(part) { return .None }
+        if part.len() > 0 {
+            key.push('/')
+            for b in part { key.push(if ignores_case(os) { std.text.ascii_lower(b) } else { b }) }
+        }
+        at = end + 1
+    }
+    if on_windows && key.len() == 0 { return .None }
+    .Some(key)
+}
+
+priv fn is_within(key: [u8], folder: [u8]) -> bool {
+    key.starts_with(folder) && (key.len() == folder.len() || key[folder.len()] == '/')
+}
+
+priv fn relation(key: [u8], protected: [u8]) -> Option<Relation> {
+    if key.eq(protected) {
+        .Some(.Same)
+    } else if is_within(protected, key) {
+        .Some(.Holds)
+    } else if is_within(key, protected) {
+        .Some(.Inside)
+    } else {
+        .None
+    }
+}

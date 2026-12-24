@@ -1,0 +1,68 @@
+namespace cleanx.cleanup
+
+@derive(Copy, Eq)
+priv enum Reach { FolderOnly, Everything }
+
+priv struct Rule {
+    what: Protected
+    reach: Reach
+    at: Vec<u8>
+    key: Vec<u8>
+}
+
+priv const SHARED_TRASH: [str; 3] = [".trash", ".trashes", "$$recycle.bin"]
+priv const PRIVATE_TRASH: str = ".trash-"
+
+priv fn rule_for(os: std.os.Os, what: Protected, reach: Reach, path: [u8]) -> Rule fails { Refusal } {
+    let .Some(key) = path_key(os, path) else { fail .UnclearGuard(path.to_vec()) }
+    Rule { what, reach, at: path.to_vec(), key }
+}
+
+priv fn guard_rules(os: std.os.Os, guard: Guard) -> Vec<Rule> fails { Refusal } {
+    let rules: Vec<Rule> = [
+        rule_for(os, .Home, .FolderOnly, guard.home)?
+        rule_for(os, .CleanxData, .Everything, guard.data)?
+    ]
+    for folder in guard.trash { rules.push(rule_for(os, .TrashFolder, .Everything, folder)?) }
+    rules
+}
+
+priv fn mount_rules(os: std.os.Os, mounts: [Vec<u8>]) -> Vec<Rule> fails { Refusal } {
+    let rules: Vec<Rule> = []
+    for point in mounts { rules.push(rule_for(os, .Mount, .FolderOnly, point)?) }
+    rules
+}
+
+priv fn is_trash_name(name: [u8]) -> bool {
+    let lower = [std.text.ascii_lower(b) for b in name]
+    for shared in SHARED_TRASH {
+        if lower.view_of().eq(shared) { return true }
+    }
+    lower.view_of().starts_with(PRIVATE_TRASH)
+}
+
+priv fn in_disk_trash(key: [u8], mount: [u8]) -> bool {
+    if key.len() <= mount.len() || !is_within(key, mount) { return false }
+    let from = mount.len() + 1
+    is_trash_name(key[from..key.find_byte(from, key.len(), '/')])
+}
+
+priv fn check_rules(key: [u8], rules: [Rule]) fails { Refusal } {
+    for rule in rules {
+        let .Some(found) = relation(key, rule.key) else { continue }
+        if found is .Inside && rule.reach is .FolderOnly { continue }
+        fail .Protected { what: rule.what, relation: found, at: rule.at.clone() }
+    }
+}
+
+priv fn check_path(os: std.os.Os, path: [u8], rules: [Rule], mounts: [Rule]) fails { Refusal } {
+    let .Some(key) = path_key(os, path) else { fail .UnclearPath }
+    if system_relation(os, key) is .Some(found) {
+        fail .Protected { what: .SystemFolder, relation: found, at: path.to_vec() }
+    }
+    check_rules(key, rules)?
+    check_rules(key, mounts)?
+    if mounts.any({ mount => in_disk_trash(key, mount.key) }) {
+        fail .Protected { what: .TrashFolder, relation: .Inside, at: path.to_vec() }
+    }
+}

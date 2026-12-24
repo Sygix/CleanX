@@ -1,0 +1,71 @@
+namespace cleanx.cleanup
+
+@derive(Eq, Show)
+pub struct ItemReport {
+    pub item: Item
+    pub outcome: Outcome
+    pub freed: u64
+}
+
+@derive(Eq, Show)
+pub struct Report {
+    pub at: std.time.Timestamp
+    pub mode: Mode
+    pub entries: Vec<ItemReport>
+}
+
+@derive(Copy, Eq, Show)
+pub struct Gone { pub id: cleanx.core.NodeId, pub how: cleanx.core.Removal }
+
+pub fn Report.gone(r: Report) -> Vec<Gone> {
+    let gone: Vec<Gone> = []
+    for entry in r.entries {
+        match entry.outcome {
+            .Trashed { .. } => gone.push(Gone { id: entry.item.id, how: .Moved })
+            .Deleted => gone.push(Gone { id: entry.item.id, how: .Deleted })
+            _ => ()
+        }
+    }
+    gone
+}
+
+priv struct Stale { id: cleanx.core.NodeId, path: Vec<u8> }
+
+priv fn parent_path(path: [u8]) -> [u8] {
+    let end = path.len()
+    while end > 0 && path[end - 1] != '/' { end -= 1 }
+    path[..end.saturating_sub(1)]
+}
+
+priv fn stale_folder(entry: ItemReport) -> Option<Stale> {
+    match entry.outcome {
+        .PartlyDeleted { .. } => .Some(Stale { id: entry.item.id, path: entry.item.path.clone() })
+        .Changed | .Failed(.Displaced(_)) => .Some(Stale { id: entry.item.parent, path: parent_path(entry.item.path).to_vec() })
+        _ => .None
+    }
+}
+
+pub fn Report.to_rescan(r: Report) -> Vec<cleanx.core.NodeId> {
+    let outermost: Vec<Stale> = []
+    for entry in r.entries {
+        let .Some(stale) = stale_folder(entry) else { continue }
+        if outermost.any({ kept => is_within(stale.path, kept.path) }) { continue }
+        outermost.retain { kept => !is_within(kept.path, stale.path) }
+        outermost.push(stale)
+    }
+    [stale.id for stale in outermost]
+}
+
+pub fn Report.freed(r: Report) -> u64 {
+    let total: u64 = 0
+    for entry in r.entries { total = total.saturating_add(entry.freed) }
+    total
+}
+
+pub fn Report.trashed(r: Report) -> u64 {
+    let total: u64 = 0
+    for entry in r.entries {
+        if entry.outcome is .Trashed { .. } { total = total.saturating_add(entry.item.size) }
+    }
+    total
+}

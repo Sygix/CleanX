@@ -1,4 +1,4 @@
 Workspace {
     toolchain: "0.0.19"
-    members: ["cleanx/*", "pkg/abi", "pkg/bsqlite", "pkg/ui", "pkg/ui/app", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens", "pkg/verify", "pkg/walk"]
+    members: ["cleanx/*", "cleanx/cleanup/live", "pkg/abi", "pkg/bsqlite", "pkg/ui", "pkg/ui/app", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens", "pkg/verify", "pkg/walk"]
 }

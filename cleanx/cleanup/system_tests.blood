@@ -1,0 +1,61 @@
+namespace cleanx.cleanup
+
+priv fn check_on(os: std.os.Os, path: str) fails { Refusal } {
+    let guard = if os is .Windows {
+        Guard { mounts: [b"C:\\", b"D:\\"], home: b"C:\\Users\\me", trash: [], data: b"C:\\Users\\me\\AppData\\Local\\CleanX" }
+    } else {
+        Guard { mounts: [b"/"], home: b"/none/me", trash: [], data: b"/none/me/data" }
+    }
+    check_path(os, std.bytes.of_str(path), guard_rules(os, guard)?, mount_rules(os, guard.mounts)?)?
+}
+
+priv fn refused_on(os: std.os.Os, path: str) -> bool { (try check_on(os, path)).is_err() }
+
+test "Linux system folders are refused and the places people clean are not" {
+    for path in [
+        "/", "/usr", "/usr/share/doc", "/etc", "/etc/hosts", "/bin", "/bin/sh", "/sbin", "/lib", "/lib64", "/lib32/x", "/libx32"
+        "/boot", "/boot/efi/EFI", "/dev", "/dev/sda", "/proc", "/proc/1", "/sys", "/run", "/run/user/1000/x", "/var", "/var/lib/rpm"
+        "/var/log", "/opt", "/root", "/home", "/tmp", "/var/tmp", "/var/cache", "/run/media", "/mnt", "/media", "/srv", "//usr//share/"
+    ] {
+        assert refused_on(.Linux, path)
+    }
+    for path in [
+        "/home/me/.cache", "/homework", "/usrlocal", "/library", "/var/tmp/build", "/var/cache/dnf", "/tmp/x", "/opt/old-app"
+        "/root/.cache", "/run/media/me/usb/film", "/mnt/disk/usr", "/data/etc", "/variable/lib", "/USR"
+    ] {
+        assert !refused_on(.Linux, path)
+    }
+}
+
+test "macOS system folders are refused whatever the case" {
+    for path in [
+        "/", "/System", "/system/Library", "/SYSTEM", "/Library", "/Library/Extensions", "/usr/local", "/private", "/private/etc"
+        "/private/var/db", "/Applications", "/Users", "/Volumes", "/tmp", "/var", "/etc", "/bin/zsh", "/opt", "/Library/Caches"
+    ] {
+        assert refused_on(.MacOs, path)
+    }
+    for path in [
+        "/Users/me/Library/Caches/x", "/Applications/Old.app", "/private/tmp/x", "/private/var/folders/ab/cd", "/Library/Caches/x"
+        "/Volumes/Disk/System", "/opt/homebrew/Cellar"
+    ] {
+        assert !refused_on(.MacOs, path)
+    }
+}
+
+test "Windows system folders are refused on every drive and with either separator" {
+    for path in [
+        "C:\\", "D:", "c:\\windows", "C:\\Windows/System32", "D:\\Program Files\\x", "C:\\Program Files (x86)", "C:\\ProgramData\\x"
+        "C:\\Users", "C:/Users/Me", "C:\\Users\\Default\\x", "D:\\$$Recycle.Bin\\S-1", "C:\\pagefile.sys", "\\\\?\\C:\\Windows\\x"
+        "C:\\Windows\\Temp", "C:\\Users\\me\\AppData", "C:\\Users\\me\\AppData\\Local\\CleanX\\db", "\\\\server\\share\\x", "Users\\me", "C:\\a\\..\\Windows"
+    ] {
+        assert refused_on(.Windows, path)
+    }
+    for path in ["C:\\Users\\me\\Downloads", "C:\\Windows\\Temp\\x", "D:\\games", "C:\\Windows.old", "\\\\?\\C:\\Users\\me\\Videos"] {
+        assert !refused_on(.Windows, path)
+    }
+}
+
+test "the closest system folder wins whatever the order of the table" {
+    assert closest(b"/a/b/c", ["/a/b", "/a", "/a/bb"]) == 4
+    assert closest(b"/ab", ["/a"]) == 0
+}

@@ -1,0 +1,212 @@
+namespace cleanx.cleanup
+
+priv const LETTERS: [str; 6] = ["a", "b", "c", "d", "e", "f"]
+
+priv fn six_items() -> Plan {
+    let sketches: Vec<Sketch> = [Sketch { parent: 0, name: b"", ino: 1 }]
+    for letter in LETTERS {
+        let ino = sketches.len() + 1
+        sketches.push(Sketch { parent: 0, name: std.bytes.of_str(letter), ino, disk: 1 << ino })
+    }
+    let built = build(b"/data", sketches)
+    let ids = built.ids.view_of()[1..].to_vec()
+    plan_on(.Linux, built.tree, ids, some_guard())
+}
+
+priv fn fakes(outcomes: Vec<cleanx.platform.FakeOutcome>) -> Vec<cleanx.platform.FakeEntry> {
+    [cleanx.platform.FakeEntry {
+        path: std.bytes.of_str("/data/${LETTERS[i]}")
+        now: cleanx.platform.Expected { dev: 1, ino: i + 2, dir: true }
+        outcome: outcomes[i].clone()
+    } for i in 0..outcomes.len()]
+}
+
+priv fn all_done() -> Vec<cleanx.platform.FakeEntry> { fakes([cleanx.platform.FakeOutcome.Done(1000) for _ in LETTERS]) }
+
+priv fn outcomes(report: Report) -> Vec<Outcome> { [entry.outcome.clone() for entry in report.entries] }
+
+priv fn letters(taken: Vec<Vec<u8>>) -> str {
+    let out = ""
+    for path in taken { out.push(std.text.from_utf8_lossy(path.view_of()[6..])) }
+    out
+}
+
+priv fn numbers(ids: Vec<cleanx.core.NodeId>) -> Vec<u32> { [id.ix for id in ids] }
+
+priv layer NoMounts: cleanx.platform.Mounts {
+    fn all() -> Vec<Vec<u8>> fails { cleanx.platform.PlatformError } { fail .Malformed }
+}
+
+priv layer MountsOverTime(move reads: Vec<Option<Vec<Vec<u8>>>>): cleanx.platform.Mounts {
+    let calls: Atomic<u64> = Atomic.new<u64>(0)
+    fn all() -> Vec<Vec<u8>> fails { cleanx.platform.PlatformError } {
+        let call = calls.fetch_add(1, .Relaxed)
+        if reads[call] is .Some(points) { points.clone() } else { fail .Os { errno: 5 } }
+    }
+}
+
+priv layer TrashThenCancel(move progress: Shared<Progress>): cleanx.platform.Trash {
+    fn put(path: [u8], _expect: cleanx.platform.Expected) -> cleanx.platform.Trashed fails { cleanx.platform.EntryError } {
+        if path.eq(b"/data/b") { Shared.with(progress) { p => p.cancel() } }
+        cleanx.platform.Trashed { path: path.to_vec() }
+    }
+}
+
+priv layer StubbornRemover: cleanx.platform.Remover {
+    fn remove(path: [u8], _expect: cleanx.platform.Expected, mut report: cleanx.platform.RemoveReport)
+        fails { cleanx.platform.EntryError }
+    {
+        report.record_failure(path.to_vec(), 13)
+        if path.eq(b"/data/b") {
+            report.removed = 3
+            report.bytes = 700
+            fail .Displaced(b"/data/.cleanx-removing-1-1")
+        }
+    }
+}
+
+priv fn simple_mounts() -> Vec<Vec<u8>> { [b"/", b"/data"] }
+
+test "each answer of the trash becomes its own outcome and nothing is deleted instead" {
+    let entries = fakes([
+        .Done(1000), .Refused(.Changed), .Refused(.HoldsMount), .Refused(.Unsupported)
+        .Refused(.Displaced(b"/trash/files/e")), .Refused(.Os(28))
+    ])
+    provide {
+        std.sys.Clock.Fixed, cleanx.platform.Mounts.Memory(simple_mounts())
+        cleanx.platform.Trash.Memory(entries), cleanx.platform.Remover.Memory(all_done())
+    } {
+        let progress = Progress.new()
+        let report = execute(six_items(), .Trash, progress)
+        assert outcomes(report) == [
+            Outcome.Trashed(b"/trash/files/a"), Outcome.Changed, Outcome.Refused(.MountFound), Outcome.Failed(.Unsupported)
+            Outcome.Failed(.Displaced(b"/trash/files/e")), Outcome.Failed(.Os(28))
+        ]
+        assert report.trashed() == 4
+        assert report.freed() == 0
+        assert report.gone() == [Gone { id: cleanx.core.NodeId { ix: 1 }, how: .Moved }]
+        assert progress.done() == 6
+        assert letters(cleanx.platform.Trash.Log.trashed()) == "a"
+        assert cleanx.platform.Remover.Log.removed().len() == 0
+    }
+}
+
+test "each answer of the remover becomes its own outcome and only freed bytes are counted" {
+    let left: Vec<cleanx.platform.RemoveFailure> = [cleanx.platform.RemoveFailure { path: b"/data/b/x", errno: 13 }]
+    let entries = fakes([
+        .Done(1000), .Partial { bytes: 30, failures: left.clone() }, .Refused(.Changed), .Refused(.Unsupported)
+        .Refused(.Os(1)), .Done(500)
+    ])
+    provide {
+        std.sys.Clock.Fixed, cleanx.platform.Mounts.Memory(simple_mounts())
+        cleanx.platform.Trash.Memory(all_done()), cleanx.platform.Remover.Memory(entries)
+    } {
+        let report = execute(six_items(), .Permanent, Progress.new())
+        assert outcomes(report) == [
+            Outcome.Deleted, Outcome.PartlyDeleted { removed: 1, failed: 1, failures: left }, Outcome.Changed
+            Outcome.Failed(.Unsupported), Outcome.Failed(.Os(1)), Outcome.Deleted
+        ]
+        assert report.freed() == 1530
+        assert report.trashed() == 0
+        assert report.gone() == [
+            Gone { id: cleanx.core.NodeId { ix: 1 }, how: .Deleted }, Gone { id: cleanx.core.NodeId { ix: 6 }, how: .Deleted }
+        ]
+        assert cleanx.platform.Trash.Log.trashed().len() == 0
+    }
+}
+
+test "a removal that got nowhere is a failure and one that lost its place still counts what it freed" {
+    provide {
+        std.sys.Clock.Fixed, cleanx.platform.Mounts.Memory(simple_mounts())
+        cleanx.platform.Trash.Memory([]), StubbornRemover
+    } {
+        let report = execute(six_items(), .Permanent, Progress.new())
+        let kept: Vec<cleanx.platform.RemoveFailure> = [cleanx.platform.RemoveFailure { path: b"/data/a", errno: 13 }]
+        assert report.entries[0].outcome == .Failed(.NothingRemoved { failed: 1, failures: kept })
+        assert report.entries[1].outcome == .Failed(.Displaced(b"/data/.cleanx-removing-1-1"))
+        assert report.freed() == 700
+        assert report.gone().len() == 0
+        assert numbers(report.to_rescan()) == [0]
+    }
+}
+
+test "nothing is touched when the mounts cannot be read" {
+    provide {
+        std.sys.Clock.Fixed, NoMounts
+        cleanx.platform.Trash.Memory(all_done()), cleanx.platform.Remover.Memory(all_done())
+    } {
+        for mode in [Mode.Trash, Mode.Permanent] {
+            let report = execute(six_items(), mode, Progress.new())
+            assert report.entries.len() == 6
+            for entry in report.entries { assert entry.outcome == .Refused(.MountsUnreadable(.Malformed)) }
+        }
+        assert cleanx.platform.Trash.Log.trashed().len() == 0
+        assert cleanx.platform.Remover.Log.removed().len() == 0
+    }
+}
+
+test "the mounts are read again before each item" {
+    let plain = simple_mounts()
+    let reads: Vec<Option<Vec<Vec<u8>>>> = [
+        .Some(plain.clone()), .Some([b"/", b"/data/b/deep/disk"]), .None, .Some([b"/", b"/data/d"]), .Some([b"/", b"/data/ee"]), .Some(plain)
+    ]
+    provide {
+        std.sys.Clock.Fixed, MountsOverTime(reads)
+        cleanx.platform.Trash.Memory(all_done()), cleanx.platform.Remover.Memory(all_done())
+    } {
+        let report = execute(six_items(), .Trash, Progress.new())
+        assert report.entries[1].outcome == .Refused(.Protected { what: .Mount, relation: .Holds, at: b"/data/b/deep/disk" })
+        assert report.entries[2].outcome == .Refused(.MountsUnreadable(.Os(5)))
+        assert report.entries[3].outcome == .Refused(.Protected { what: .Mount, relation: .Same, at: b"/data/d" })
+        assert letters(cleanx.platform.Trash.Log.trashed()) == "aef"
+    }
+}
+
+test "the folders protected by the plan are checked again" {
+    let planned = six_items()
+    planned.rules = guard_rules(.Linux, Guard { data: b"/data/c/cleanx", ..some_guard() })?
+    provide {
+        std.sys.Clock.Fixed, cleanx.platform.Mounts.Memory(simple_mounts())
+        cleanx.platform.Trash.Memory(all_done()), cleanx.platform.Remover.Memory(all_done())
+    } {
+        let report = execute(planned, .Permanent, Progress.new())
+        assert report.entries[2].outcome == .Refused(.Protected { what: .CleanxData, relation: .Holds, at: b"/data/c/cleanx" })
+        assert letters(cleanx.platform.Remover.Log.removed()) == "abdef"
+    }
+}
+
+test "cancelling stops before the next item and says which ones were not attempted" {
+    let shared = Shared.new(Progress.new())
+    defer Shared.release(move shared)
+    provide {
+        std.sys.Clock.Fixed, cleanx.platform.Mounts.Memory(simple_mounts())
+        TrashThenCancel(shared.share()), cleanx.platform.Remover.Memory([])
+    } {
+        let report = Shared.with(shared) { progress => execute(six_items(), .Trash, progress) }
+        assert report.entries.len() == 6
+        assert report.entries[1].outcome == .Trashed(b"/data/b")
+        for i in 2..6 { assert report.entries[i].outcome == .NotAttempted }
+        assert report.gone().len() == 2
+        assert Shared.with(shared) { progress => progress.done() } == 2
+    }
+}
+
+test "a cleanup that could not match the disk names the outermost folders to scan again" {
+    let entry = Item { id: cleanx.core.NodeId { ix: 0 }, parent: cleanx.core.ROOT, path: [], expect: cleanx.platform.Expected { dev: 1, ino: 1, dir: true }, size: 0 }
+    let partly = Outcome.PartlyDeleted { removed: 1, failed: 1, failures: [] }
+    let cases: Vec<(str, u32, u32, Outcome)> = [
+        ("/d/ab/x", 12, 11, partly.clone())
+        ("/d/a/deep/y", 22, 21, partly.clone())
+        ("/d/a/gone", 23, 20, .Changed)
+        ("/d/a/deep/z", 24, 21, .Failed(.Displaced(b"/d/a/deep/.z")))
+        ("/d/c/ok", 31, 30, .Deleted)
+        ("/d/c/busy", 32, 30, .Failed(.Os(16)))
+    ]
+    let report = Report { at: std.time.Timestamp { ns: 0 }, mode: .Permanent, entries: [] }
+    for case in cases {
+        let (path, id, parent, outcome) = case
+        let item = Item { id: cleanx.core.NodeId { ix: id }, parent: cleanx.core.NodeId { ix: parent }, path: std.bytes.of_str(path), ..entry }
+        report.entries.push(ItemReport { item, outcome: outcome.clone(), freed: 0 })
+    }
+    assert numbers(report.to_rescan()) == [12, 20]
+}

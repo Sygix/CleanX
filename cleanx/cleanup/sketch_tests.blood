@@ -1,0 +1,91 @@
+namespace cleanx.cleanup
+
+priv struct Sketch {
+    parent: u64
+    name: Vec<u8>
+    dir: bool = true
+    dev: u64 = 1
+    ino: u64
+    nlink: u32 = 1
+    disk: u64 = 10
+    gap: cleanx.core.Gap = .None
+}
+
+priv struct Built { tree: cleanx.core.Tree, ids: Vec<cleanx.core.NodeId> }
+
+priv fn build(root: [u8], sketches: [Sketch]) -> Built {
+    let entry_at: Vec<cleanx.core.Entry> = [cleanx.core.Entry {
+        name: s.name.clone(), kind: if s.dir { .Dir } else { .File }, disk: s.disk, apparent: s.disk
+        id: cleanx.core.Identity { dev: s.dev, ino: s.ino }, nlink: s.nlink
+    } for s in sketches]
+    let b = cleanx.core.Builder.new(root, entry_at[0])
+    let ids = Vec.filled(sketches.len(), cleanx.core.ROOT)
+    for at in 0..sketches.len() {
+        if !sketches[at].dir { continue }
+        let members = [i for i in 1..sketches.len() if sketches[i].parent == at]
+        let first = b.add_dir(ids[at], [entry_at[i].clone() for i in members])
+        for k in 0..members.len() { ids[members[k]] = cleanx.core.NodeId { ix: first.ix + k.to_u32() } }
+    }
+    for at in 0..sketches.len() { b.mark(ids[at], sketches[at].gap) }
+    Built { tree: b.finish(), ids }
+}
+
+priv fn split(path: [u8]) -> Vec<Vec<u8>> {
+    let parts: Vec<Vec<u8>> = []
+    let part: Vec<u8> = []
+    for b in path {
+        if b != '/' {
+            part.push(b)
+        } else if part.len() > 0 {
+            parts.push(std.mem.replace(mut part, []))
+        }
+    }
+    if part.len() > 0 { parts.push(part) }
+    parts
+}
+
+priv fn begins(parts: Vec<Vec<u8>>, start: Vec<Vec<u8>>) -> bool {
+    if start.len() > parts.len() { return false }
+    for i in 0..start.len() {
+        if parts[i] != start[i] { return false }
+    }
+    true
+}
+
+priv fn related(relation: Relation, item: [u8], other: [u8]) -> bool {
+    let a = split(item)
+    let b = split(other)
+    match relation {
+        .Same => a == b
+        .Holds => a.len() < b.len() && begins(b, a)
+        .Inside => b.len() < a.len() && begins(a, b)
+    }
+}
+
+priv fn overlaps(item: [u8], other: [u8]) -> bool {
+    related(.Same, item, other) || related(.Holds, item, other) || related(.Inside, item, other)
+}
+
+priv fn sketch_path(root: [u8], sketches: [Sketch], at: u64) -> Vec<u8> {
+    if at == 0 { return root.to_vec() }
+    let path = sketch_path(root, sketches, sketches[at].parent)
+    path.push('/')
+    path.push_bytes(sketches[at].name)
+    path
+}
+
+priv fn is_inside(sketches: [Sketch], at: u64, dir: u64) -> bool {
+    let cur = at
+    while cur != 0 {
+        cur = sketches[cur].parent
+        if cur == dir { return true }
+    }
+    false
+}
+
+priv fn some_guard() -> Guard {
+    Guard {
+        mounts: [b"/", b"/data/disk"], home: b"/home/me"
+        trash: [b"/home/me/.local/share/Trash"], data: b"/home/me/.local/share/cleanx"
+    }
+}

@@ -1,0 +1,82 @@
+namespace cleanx.cleanup
+
+pub struct Progress {
+    priv finished: Atomic<u64>
+    priv stop: Atomic<bool>
+}
+
+pub fn Progress.new() -> Progress { Progress { finished: Atomic.new(0), stop: Atomic.new(false) } }
+
+pub fn Progress.cancel(p: Progress) { p.stop.store(true, .Relaxed) }
+
+pub fn Progress.done(p: Progress) -> u64 { p.finished.load(.Relaxed) }
+
+priv struct Done { outcome: Outcome, freed: u64 = 0 }
+
+priv fn check_again(os: std.os.Os, item: Item, rules: [Rule]) needs { cleanx.platform.Mounts } fails { Refusal } {
+    let points = try { cleanx.platform.Mounts.all()? } catch { error => fail .MountsUnreadable(error) }
+    check_path(os, item.path, rules, mount_rules(os, points)?)?
+}
+
+priv fn outcome_of(error: cleanx.platform.EntryError) -> Outcome {
+    match error {
+        .Changed => .Changed
+        .HoldsMount => .Refused(.MountFound)
+        .Unsupported => .Failed(.Unsupported)
+        .Displaced(at) => .Failed(.Displaced(at.clone()))
+        .Os(errno) => .Failed(.Os(errno))
+    }
+}
+
+priv fn move_to_trash(item: Item) -> Done needs { cleanx.platform.Trash } {
+    try {
+        let moved = cleanx.platform.Trash.put(item.path, item.expect)?
+        Done { outcome: .Trashed(moved.path) }
+    } catch { error => Done { outcome: outcome_of(error) } }
+}
+
+priv fn delete(item: Item) -> Done needs { cleanx.platform.Remover } {
+    let report = cleanx.platform.RemoveReport.new()
+    let error: Option<cleanx.platform.EntryError> = try {
+        cleanx.platform.Remover.remove(item.path, item.expect, mut report)?
+        .None
+    } catch { error => .Some(error) }
+    let cleanx.platform.RemoveReport { removed, bytes, failed, failures } = move report
+    let outcome: Outcome = if error is .Some(why) {
+        outcome_of(why)
+    } else if failed == 0 {
+        .Deleted
+    } else if removed == 0 {
+        .Failed(.NothingRemoved { failed, failures })
+    } else {
+        .PartlyDeleted { removed, failed, failures }
+    }
+    Done { outcome, freed: bytes }
+}
+
+priv fn attempt(os: std.os.Os, item: Item, mode: Mode, rules: [Rule]) -> Done
+    needs { cleanx.platform.Mounts, cleanx.platform.Trash, cleanx.platform.Remover }
+{
+    try { check_again(os, item, rules)? } catch { why => return Done { outcome: .Refused(why) } }
+    match mode {
+        .Trash => move_to_trash(item)
+        .Permanent => delete(item)
+    }
+}
+
+pub fn execute(plan: Plan, mode: Mode, progress: Progress) -> Report
+    needs { cleanx.platform.Mounts, cleanx.platform.Trash, cleanx.platform.Remover, std.sys.Clock }
+{
+    let report = Report { at: std.sys.Clock.wall(), mode, entries: [] }
+    for item in plan.accepted {
+        let done = if progress.stop.load(.Relaxed) {
+            Done { outcome: .NotAttempted }
+        } else {
+            attempt(std.os.target(), item, mode, plan.rules)
+        }
+        if !(done.outcome is .NotAttempted) { let _ = progress.finished.fetch_add(1, .Relaxed) }
+        let Done { outcome, freed } = move done
+        report.entries.push(ItemReport { item: item.clone(), outcome, freed })
+    }
+    report
+}
