@@ -12,3 +12,7 @@ Ready and tested on Linux:
 - a private history of scans and cleanups
 
 To build and test it, see the [developer guide](docs/developers.md).
+
+## License
+
+CleanX is free software under the [GNU AGPL, version 3 or later](LICENSE). It includes packages from Blood, under the MIT license, copyright 2026 Anomaly.
