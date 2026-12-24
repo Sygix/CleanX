@@ -48,7 +48,6 @@ pub enum Event {
 @derive(Copy, Eq, Show)
 pub struct Settings {
     pub size_mode: cleanx.core.SizeMode = .Disk
-    pub delete_mode: DeleteMode = .Trash
 }
 
 @derive(Copy, Eq, Show)

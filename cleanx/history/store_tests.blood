@@ -42,8 +42,8 @@ test "events and settings are still there after reopening" {
         let path = dir.join("h.db")?
         let store = Store.open(path)?
         assert store.recent(10)?.is_empty()
-        assert store.settings()? == Settings { size_mode: .Disk, delete_mode: .Trash }
-        let chosen = Settings { size_mode: .Apparent, delete_mode: .Permanent }
+        assert store.settings()? == Settings { size_mode: .Disk }
+        let chosen = Settings { size_mode: .Apparent }
         store.save_settings(chosen)?
         store.record_scan(sample_scan(b"/data", 5))?
         store.record_cleanup(sample_cleanup(-6))?
@@ -134,9 +134,9 @@ test "an unknown stored setting falls back alone" {
         defer std.r#test.TempDir.close_quiet(move dir)
         let path = dir.join("h.db")?
         let store = Store.open(path)?
-        store.save_settings(Settings { size_mode: .Apparent, delete_mode: .Permanent })?
-        tamper(path, "UPDATE settings SET value = 'shred' WHERE name = 'delete_mode'; INSERT INTO settings VALUES('later', 'x')")?
-        assert store.settings()? == Settings { size_mode: .Apparent, delete_mode: .Trash }
+        store.save_settings(Settings { size_mode: .Apparent })?
+        tamper(path, "UPDATE settings SET value = 'shred' WHERE name = 'size_mode'; INSERT INTO settings VALUES('later', 'x')")?
+        assert store.settings()? == Settings { size_mode: .Disk }
     }
 }
 

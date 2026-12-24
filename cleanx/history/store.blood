@@ -53,7 +53,6 @@ pub fn Store.settings(s: Store) -> Settings needs { std.sys.Fs, std.sys.Clock } 
         let value = text_at(row.vals, 1)?
         match text_at(row.vals, 0)? {
             "size_mode" => settings.size_mode = labelled(SIZE_MODES, size_mode_label, value) ?? settings.size_mode
-            "delete_mode" => settings.delete_mode = labelled(DELETE_MODES, delete_mode_label, value) ?? settings.delete_mode
             _ => ()
         }
     }
@@ -63,9 +62,8 @@ pub fn Store.settings(s: Store) -> Settings needs { std.sys.Fs, std.sys.Clock } 
 pub fn Store.save_settings(s: Store, settings: Settings) needs { std.sys.Fs, std.sys.Clock } fails { StoreError } {
     let db = begin_current(s.path)?
     defer bsqlite.Database.close(move db)
-    run_with(mut db, "INSERT OR REPLACE INTO settings(name, value) VALUES('size_mode', ?), ('delete_mode', ?)", [
+    run_with(mut db, "INSERT OR REPLACE INTO settings(name, value) VALUES('size_mode', ?)", [
         bsqlite.OwnedVal.text(size_mode_label(settings.size_mode)),
-        bsqlite.OwnedVal.text(delete_mode_label(settings.delete_mode)),
     ])?
     run(mut db, "COMMIT")?
 }

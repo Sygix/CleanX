@@ -4,15 +4,19 @@ priv fn named(name: [u8], kind: cleanx.core.Kind) -> cleanx.core.Entry {
     cleanx.core.Entry { name: name.to_vec(), kind, disk: 1, apparent: 1, id: cleanx.core.Identity { dev: 1, ino: 1 } }
 }
 
-test "browsing a folder lists only its folders, in name order, whatever the number of reads" {
+test "browsing a folder lists only its folders, by name without case, hidden ones last, and marks the locked ones" {
     let tree = MemoryTree.new(named(b"", .Dir))
-    for name in ["z", "file", "b", "link", "a", "m"] {
+    for name in ["z", "file", ".b", "link", "A", "m", "Z"] {
         let kind: cleanx.core.Kind = if name == "file" { .File } else if name == "link" { .Symlink } else { .Dir }
-        let _ = tree.add(0, named(std.bytes.of_str(name), kind))
+        let at = tree.add(0, named(std.bytes.of_str(name), kind))
+        if name == "m" { tree.block(at, .Unreadable { errno: std.os.EACCES }) }
+        if name == "A" { tree.block(at, .MountPoint) }
     }
     provide { Source.Memory(tree) } {
-        let expected: Vec<Vec<u8>> = [b"a", b"b", b"m", b"z"]
-        assert subfolders(b"/data")? == Subfolders { path: b"/data", names: expected }
+        let expected = [
+            Subfolder { name: b"A" }, Subfolder { name: b"m", locked: true }, Subfolder { name: b"Z" }, Subfolder { name: b"z" }, Subfolder { name: b".b" }
+        ]
+        assert subfolders(b"/data")? == Subfolders { path: b"/data", folders: expected.to_vec() }
     }
 }
 
