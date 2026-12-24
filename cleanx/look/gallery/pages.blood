@@ -47,7 +47,7 @@ fn draw_buttons(mut v: ui.View<Msg>, look: cleanx.look.Look) {
 fn draw_inputs(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     cleanx.look.section(mut v, "fields", "Field", look) { mut v => draw_fields(mut v, g, look) }
     cleanx.look.section(mut v, "choices", "Segmented et Checkbox", look) { mut v => draw_choices(mut v, g, look) }
-    cleanx.look.section(mut v, "selects", "Select", look) { mut v => draw_selects(mut v, g, look) }
+    cleanx.look.section(mut v, "setting", "Setting", look) { mut v => draw_setting(mut v, look) }
 }
 
 fn draw_display(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
@@ -73,15 +73,10 @@ fn draw_display(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
 }
 
 priv fn draw_simple_rows(mut v: ui.View<Msg>, look: cleanx.look.Look) {
-    let width = (ROOM - 32.0) / 3.0
-    v.row("columns", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
-        for i in 0..SIZES.len() {
-            v.col("size $i", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-                cleanx.look.row(mut v, "ready", cleanx.look.Row { title: "Hier, 14:32", detail: "/home/camille", trailing: "412,3 Go", sign: .Some(.Disk), size: SIZES[i] }, width, look, .Nothing)
-                cleanx.look.row(mut v, "selected", cleanx.look.Row { title: "Ma sélection", trailing: "3", size: SIZES[i], state: .Selected }, width, look, .Nothing)
-                cleanx.look.row(mut v, "disabled", cleanx.look.Row { title: "Disque débranché", sign: .Some(.Disk), size: SIZES[i], state: .Disabled }, width, look, .Nothing)
-            }
-        }
+    let half = (ROOM - GAP) / 2.0
+    v.row("both", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
+        cleanx.look.row(mut v, "ready", cleanx.look.Row { title: "disque 2.qcow2", detail: "Machines virtuelles", trailing: "23,4 Go", sign: .Some(.File) }, half, look, .Nothing)
+        cleanx.look.row(mut v, "selected", cleanx.look.Row { title: "film.mkv", detail: "Vidéos", trailing: "4,4 Go", sign: .Some(.File), selected: true }, half, look, .Nothing)
     }
 }
 
@@ -96,15 +91,20 @@ priv fn draw_lines(mut v: ui.View<Msg>, look: cleanx.look.Look) {
     }
     v.row("entries", line(GAP)) { mut v =>
         let kept = cleanx.look.Entry { title: "Projets/moteur-3d/target", detail: "130 fichiers", trailing: "2,4 Go", sign: .Folder }
-        cleanx.look.entry(mut v, "action", kept, .Some(cleanx.look.Action { label: "Retirer", msg: Msg.Nothing, variant: .Ghost }), half, look)
+        cleanx.look.entry(mut v, "kept", kept, half, look)
         let left = cleanx.look.Entry { title: "Machines virtuelles/disque 2.qcow2", detail: "Laissé en place", trailing: "22,8 Go", sign: .Warning, tone: .Warning }
-        cleanx.look.entry(mut v, "plain", left, .None, half, look)
+        cleanx.look.entry(mut v, "left", left, half, look)
     }
 }
 
 fn draw_rows(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     let list = rows(g.row)
     cleanx.look.section(mut v, "tree", "TreeRow", look) { mut v => draw_tree(mut v, list, look) }
+    v.row("pair", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
+        let half = (ROOM - GAP) / 2.0
+        cleanx.look.section(mut v, "picks", "PickRow", look) { mut v => draw_picks(mut v, g, half, look) }
+        cleanx.look.section(mut v, "folders", "FolderRow", look) { mut v => draw_folder_rows(mut v, half, look) }
+    }
     cleanx.look.section(mut v, "simple", "Row", look) { mut v => draw_simple_rows(mut v, look) }
     cleanx.look.section(mut v, "lines", "Breadcrumb, Chip et Entry", look) { mut v => draw_lines(mut v, look) }
 }
@@ -118,19 +118,17 @@ fn draw_charts(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     }
 }
 
+priv const FLOWS: [cleanx.look.Flow; 4] = [.Running, .Draining, .Still, .Stopping]
+
 fn draw_storage(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
-    let cards = if g.played { volumes() } else { empty_volumes() }
-    let card_w = (ROOM - 32.0) / 3.0
-    v.row("volumes", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
-        for i in 0..cards.len() { cleanx.look.volume_card(mut v, "volume $i", cards[i], card_w, look, .Nothing) }
-    }
+    cleanx.look.section(mut v, "places", "PlaceLine", look) { mut v => draw_places(mut v, g, look) }
     cleanx.look.scan_progress(mut v, "scan", scan(g.played), ROOM, look, .Nothing)
-    cleanx.look.scan_strip(mut v, "strip", scan(g.played), ROOM, look, .Nothing)
-    cleanx.look.scan_progress(mut v, "stopping", cleanx.look.ScanProgress { state: if g.played { .Cancelling } else { .Running }, ..scan(true) }, ROOM, look, .Nothing)
+    let work = cleanx.look.WorkProgress { title: "2 sur 5", detail: "disque 2.qcow2", level: if g.played { 0.3 } else { 0.8 } }
+    cleanx.look.work_progress(mut v, "work", work, look, .Nothing)
     v.row("vessels", line(GAP)) { mut v =>
         caption(mut v, "Vessel", look)
-        for i in 0..SIZES.len() {
-            cleanx.look.vessel(mut v, "vessel $i", cleanx.look.Vessel { level: if g.played { 0.85 - 0.25 * i.to_f32() } else { 0.0 }, size: SIZES[i], flow: if i == 1 { .Draining } else { .Running } }, look)
+        for i in 0..FLOWS.len() {
+            cleanx.look.vessel(mut v, "vessel $i", cleanx.look.Vessel { level: if g.played { 0.85 - 0.2 * i.to_f32() } else { 0.0 }, size: SIZES[i % 3], flow: FLOWS[i] }, look)
         }
     }
 }

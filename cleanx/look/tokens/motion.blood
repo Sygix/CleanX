@@ -3,18 +3,32 @@ namespace cleanx.look
 const HOVER: ui.motion.Token = ui.motion.LEAD
 const SLIDE: ui.motion.Token = ui.motion.SWIFT
 const ROLL: ui.motion.Token = ui.motion.SNAP
+const TICK: ui.motion.Token = ui.motion.LEAD
+const FOLD: ui.motion.Token = ui.motion.SNAP
 const TILES: ui.motion.Token = ui.motion.SETTLE
 const LIQUID_BODY: ui.motion.Token = ui.motion.SETTLE
 const LIQUID_EDGE: ui.motion.Token = ui.motion.LEAD
 const SURFACE: ui.motion.Spring = ui.motion.SWIFT.enter
 
 const RISE: f32 = 8.0
+const PAGE_RISE: f32 = 12.0
+const POP: f32 = 0.15
 const SWAY_FAST: f32 = 2.6
 const SWAY_SLOW: f32 = -1.7
 const TURN: f32 = 4.2
 const DROP_NS: u64 = 1_800_000_000
 
 fn is_still<Msg>(v: ui.View<Msg>) -> bool { !(v.springs.pref is .Full) }
+
+fn paint_pop<Msg>(mut v: ui.View<Msg>, ticked: bool) -> f32 {
+    let way = v.spring("tick", if ticked { 1.0 } else { 0.0 }, TICK)
+    1.0 + POP * 4.0 * way * (1.0 - way)
+}
+
+pub fn entering_style<Msg>(mut v: ui.View<Msg>, top: f32) -> ui.StyleId {
+    let pad = ui.Insets { left: 0.0, top, right: 0.0, bottom: 0.0 }
+    v.style(ui.Style { pad, fade_enter: true, enter_dy: PAGE_RISE, transition: .Curve(SURFACE) })
+}
 
 fn arriving(style: ui.Style) -> ui.Style {
     ui.Style { fade_enter: true, enter_dy: RISE, transition: .Curve(SURFACE), ..style }

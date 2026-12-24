@@ -1,13 +1,13 @@
 namespace cleanx.look
 
 @derive(Copy, Eq, Show)
-pub enum Flow { Running, Draining }
+pub enum Flow { Still, Running, Draining, Stopping }
 
 @derive(Copy, Eq, Show)
 pub struct Vessel { pub level: f32, pub flow: Flow = .Running, pub size: Size = .Medium }
 
 fn Vessel.side(vessel: Vessel) -> f32 {
-    match vessel.size { .Small => 48.0, .Medium => 96.0, .Large => 144.0 }
+    match vessel.size { .Small => 48.0, .Medium => 96.0, .Large => 160.0 }
 }
 
 priv const SETTLED: f32 = 0.7
@@ -76,19 +76,20 @@ priv fn paint_drop(mut c: ui.canvas.Ctx, liquid: Liquid, ink: ui.Color) {
 }
 
 priv fn paint_liquid_in<Msg>(mut v: ui.View<Msg>, vessel: Vessel, side: f32, look: Look) {
-    let running = vessel.flow is .Running
     let still = is_still(v)
-    let moving = running && !still
-    let level = v.spring("level", ui.clamp01(vessel.level) * (if running { 1.0 } else { SETTLED }), LIQUID_BODY)
-    let sway = v.spring("sway", if running { 1.0 } else { 0.0 }, LIQUID_BODY)
-    let dim = v.spring("dim", if running { 0.0 } else { DIMMED }, LIQUID_BODY)
+    let moving = vessel.flow is .Running | .Draining && !still
+    let stopping = vessel.flow is .Stopping
+    let dripping = vessel.flow is .Running && !still
+    let level = v.spring("level", ui.clamp01(vessel.level) * (if stopping { SETTLED } else { 1.0 }), LIQUID_BODY)
+    let sway = v.spring("sway", if still || stopping { 0.0 } else { 1.0 }, LIQUID_BODY)
+    let dim = v.spring("dim", if stopping { DIMMED } else { 0.0 }, LIQUID_BODY)
     v.canvas("liquid", ui.Size { w: side, h: side }) { mut c, time =>
-        let seconds = if still { 0.0 } else { time.seconds() }
+        let seconds = if moving { time.seconds() } else { 0.0 }
         let liquid = Liquid { side, surface: side * (1.0 - level * 0.92), sway, moving, seconds }
         if level > 0.0 {
             paint_wave(mut c, BACK, Liquid { surface: liquid.surface - 0.035 * side, ..liquid }, ui.Color.mix_srgb(look.accent_deep, look.page, dim))
         }
-        if moving { paint_drop(mut c, liquid, look.accent) }
+        if dripping { paint_drop(mut c, liquid, look.accent) }
         if level > 0.0 { paint_wave(mut c, FRONT, liquid, ui.Color.mix_srgb(look.accent, look.page, dim)) }
     }
     v.decorative()

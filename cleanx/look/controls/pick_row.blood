@@ -1,0 +1,70 @@
+namespace cleanx.look
+
+@derive(Copy, Eq, Show)
+pub enum Pick { Ticked, Free, Locked }
+
+pub struct PickRow {
+    pub title: str
+    pub detail: str = ""
+    pub trailing: str = ""
+    pub sign: Sign = .Folder
+    pub pick: Pick = .Ticked
+    pub gone: bool = false
+}
+
+pub const PICK_ROW_H: f32 = 40.0
+
+priv const PICK_VALUE_W: f32 = 90.0
+priv const NAME_PART: f32 = 0.45
+
+@derive(Copy)
+priv struct PickPlan { sign: f32, name: f32, name_w: f32, detail: f32, detail_w: f32 }
+
+priv fn PickRow.plan(row: PickRow, width: f32) -> PickPlan {
+    let sign = SPACE_S + CHECK_SIDE + SPACE_M
+    let name = sign + CHECK_SIDE + SPACE_M
+    let end = width - SPACE_S - (if row.trailing == "" { 0.0 } else { PICK_VALUE_W + SPACE_L })
+    let name_w = if row.detail == "" { end - name } else { std.f32.floor((width - name - PICK_VALUE_W) * NAME_PART) }
+    let detail = name + name_w + SPACE_L
+    PickPlan { sign, name, name_w, detail, detail_w: std.f32.max(end - detail, 0.0) }
+}
+
+priv fn PickRow.said(row: PickRow) -> str {
+    "${row.title}${if row.detail == "" { "" } else { ", ${row.detail}" }}${if row.trailing == "" { "" } else { ", ${row.trailing}" }}"
+}
+
+priv fn paint_pick_row<Msg>(mut v: ui.View<Msg>, row: PickRow, width: f32, look: Look) {
+    let plan = row.plan(width)
+    let locked = row.pick is .Locked
+    let slot_y = (PICK_ROW_H - CHECK_SIDE) * 0.5
+    let text_y = (PICK_ROW_H - LINE_H) * 0.5
+    let state: ui.kit.CheckState = if row.pick is .Ticked { .Checked } else { .Unchecked }
+    let pen = if locked { Pen.at(SPACE_S, slot_y, CHECK_SIDE, look.quiet) } else { paint_check_box(mut v, SPACE_S, slot_y, state, look.quiet, look) }
+    paint_fitted(mut v, row.title, ui.Rect.new(plan.name, text_y, plan.name_w, LINE_H), STRONG, if row.pick is .Ticked { look.text } else { look.quiet })
+    if row.detail != "" { paint_fitted(mut v, row.detail, ui.Rect.new(plan.detail, text_y, plan.detail_w, LINE_H), BODY, look.quiet) }
+    if row.trailing != "" {
+        let at = ui.Rect.new(width - SPACE_S - PICK_VALUE_W, text_y, PICK_VALUE_W, LINE_H)
+        paint_line(mut v, row.trailing, at, right(BODY), if row.pick is .Ticked { look.text } else { look.quiet })
+    }
+    v.canvas_static("signs", ui.Size { w: plan.name, h: PICK_ROW_H }) { mut c =>
+        if locked { draw_sign(mut c, .Lock, pen) } else if check_sign(state) is .Some(which) { draw_sign(mut c, which, pen) }
+        draw_sign(mut c, row.sign, Pen.at(plan.sign, slot_y, CHECK_SIDE, if locked || !(row.sign is .Folder) { look.quiet } else { look.ember }))
+    }
+}
+
+pub fn pick_row<Msg>(mut v: ui.View<Msg>, key: str, row: PickRow, width: f32, look: Look, move toggle: Msg) {
+    let height = v.spring("fold $key", if row.gone { 0.0 } else { PICK_ROW_H }, FOLD)
+    if height < 0.5 { return }
+    v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height }, style: v.style(ui.Style { clip_children: true, opacity: ui.clamp01(height / PICK_ROW_H) }) }) { mut v =>
+        if row.pick is .Locked || row.gone {
+            let _ = move toggle
+            v.describe(0, row.said())
+        } else {
+            let ground = v.style(row_ground(false, look, v.scope_id().child("hit")))
+            v.button_box("hit", row.said(), .Fill, .Fill, ground, move toggle)
+            v.describe_switch(row.pick is .Ticked)
+        }
+        v.stack("face", ui.Box { w: .Fill, h: .Fixed { pt: PICK_ROW_H } }) { mut v => paint_pick_row(mut v, row, width, look) }
+        v.decorative()
+    }
+}

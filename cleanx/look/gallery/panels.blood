@@ -6,11 +6,16 @@ priv fn draw_icon_sizes(mut v: ui.View<Msg>, look: cleanx.look.Look) {
     }
 }
 
+priv const SIGN_GAP: f32 = 12.0
+
 priv fn draw_sign_sizes(mut v: ui.View<Msg>, look: cleanx.look.Look) {
     v.col("sizes", ui.Box { w: .Fill, h: .Fixed { pt: 192.0 }, gap: GAP, justify: .Center }) { mut v =>
         for side in [16.0f32, 24.0] {
-            v.row("at ${side.to_u64()}", line(1.5)) { mut v =>
-                for i in 0..cleanx.look.SIGNS.len() { cleanx.look.sign(mut v, "sign $i", cleanx.look.SIGNS[i], side, look.text) }
+            for part in 0u64..2 {
+                let half = cleanx.look.SIGNS.len() / 2
+                v.row("at ${side.to_u64()} $part", line(SIGN_GAP)) { mut v =>
+                    for i in part * half..(part + 1) * half { cleanx.look.sign(mut v, "sign $i", cleanx.look.SIGNS[i], side, look.text) }
+                }
             }
         }
     }
@@ -77,17 +82,6 @@ priv fn draw_choices(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     }
 }
 
-priv fn draw_selects(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
-    v.row("sizes", ui.Box { w: .Fill, h: .Fixed { pt: 190.0 }, gap: GAP }) { mut v =>
-        for i in 0..SIZES.len() {
-            let state: cleanx.look.SelectState = if i == 1 && g.menu { .Open } else { .Closed }
-            let choice = cleanx.look.Select { label: "Trier par", options: ["Taille", "Nom", "Date", "Nombre de fichiers"], selected: g.sort, size: SIZES[i], state }
-            cleanx.look.select(mut v, "size $i", choice, 230.0, look) { event => .Sort(event) }
-        }
-        cleanx.look.select(mut v, "off", cleanx.look.Select { label: "Mode", options: ["Indisponible"], selected: 0, state: .Disabled }, 230.0, look) { _ => .Nothing }
-    }
-}
-
 priv fn draw_badges(mut v: ui.View<Msg>, look: cleanx.look.Look) {
     v.row("tones", line(12.0)) { mut v =>
         cleanx.look.badge(mut v, "neutral", cleanx.look.Badge { label: "Local" }, look)
@@ -150,4 +144,37 @@ priv fn draw_bar_words(mut v: ui.View<Msg>, look: cleanx.look.Look) {
     cleanx.look.words(mut v, "words", "3 éléments choisis", cleanx.look.Words { variant: .Strong }, look)
     v.space()
     cleanx.look.button(mut v, "go", "Nettoyer…", cleanx.look.Button { variant: .Primary }, look, .Nothing)
+}
+
+priv const PLACES: [str; 3] = ["Archives photo", "Clé USB", "Sauvegardes"]
+
+priv fn draw_places(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
+    for i in 0..PLACES.len() {
+        let value = if g.played { 0.95 - 0.4 * i.to_f32() } else { 0.0 }
+        let line = cleanx.look.PlaceLine { title: PLACES[i], fact: .Share(cleanx.look.Meter { value }), value: "2,7 To libres" }
+        cleanx.look.place_line(mut v, "disk $i", line, "Analyser", .Ready, ROOM, look, .Nothing)
+    }
+    let past = cleanx.look.PlaceLine { title: "Dossier personnel", fact: .Words("hier, 18:19"), value: "201 Go" }
+    cleanx.look.place_line(mut v, "past", past, "Relancer", .Disabled, ROOM, look, .Nothing)
+}
+
+priv fn draw_picks(mut v: ui.View<Msg>, g: Gallery, half: f32, look: cleanx.look.Look) {
+    let ticked = cleanx.look.PickRow { title: "disque 2.qcow2", detail: "Machines virtuelles", trailing: "24,5 Go", sign: .File, pick: if g.checked { .Ticked } else { .Free } }
+    cleanx.look.pick_row(mut v, "ticked", ticked, half, look, .Checked)
+    let leaving = cleanx.look.PickRow { title: "Montages", detail: "Vidéos · 7 fichiers", trailing: "19,8 Go", gone: g.played }
+    cleanx.look.pick_row(mut v, "leaving", leaving, half, look, .Nothing)
+    let locked = cleanx.look.PickRow { title: ".local", detail: "Restera en place : contient un autre disque", pick: .Locked }
+    cleanx.look.pick_row(mut v, "locked", locked, half, look, .Nothing)
+}
+
+priv fn draw_folder_rows(mut v: ui.View<Msg>, half: f32, look: cleanx.look.Look) {
+    v.col("rows", ui.Box { h: .Hug }) { mut v =>
+        cleanx.look.folder_row(mut v, "one", cleanx.look.FolderRow { name: "Bureau" }, half, look) { _ => .Nothing }
+        cleanx.look.folder_row(mut v, "two", cleanx.look.FolderRow { name: "Documents", state: .Current, leads: true }, half, look) { _ => .Nothing }
+        cleanx.look.folder_row(mut v, "three", cleanx.look.FolderRow { name: "Privé", state: .Locked }, half, look) { _ => .Nothing }
+    }
+}
+
+priv fn draw_setting(mut v: ui.View<Msg>, look: cleanx.look.Look) {
+    cleanx.look.setting(mut v, "history", "Historique", "Vos fichiers ne sont pas touchés.", ROOM, look) { mut v => cleanx.look.button(mut v, "clear", "Effacer…", cleanx.look.Button {}, look, .Nothing) }
 }

@@ -15,7 +15,8 @@ struct Stage {
     look: cleanx.look.Look
     marks: cleanx.look.MapMarks = cleanx.look.MapMarks {}
     row: cleanx.look.TreeRow = plain_row()
-    asking: cleanx.look.Erasure = .Permanent { acknowledged: true }
+    acknowledged: bool = true
+    unfolded: bool = false
     level: f32 = 0.2
     scan: cleanx.look.ScanState = .Running
     width: f32 = 600.0
@@ -31,7 +32,8 @@ fn plain_row() -> cleanx.look.TreeRow {
 fn stage() -> Stage { Stage { look: cleanx.look.Look.new() } }
 
 fn note(mut s: Stage, move msg: Sent, move cmds: ui.Cmds<Sent>) -> ui.Cmds<Sent> {
-    if msg is .Answer(.Acknowledge(yes)) { s.asking = .Permanent { acknowledged: yes } }
+    if msg is .Answer(.Acknowledge(yes)) { s.acknowledged = yes }
+    if msg is .Answer(.Unfold) { s.unfolded = true }
     if msg is .Level(level) { s.level = level }
     s.sent.push(msg)
     cmds

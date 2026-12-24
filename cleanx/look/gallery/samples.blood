@@ -4,23 +4,6 @@ const KO: u64 = 1000
 const MO: u64 = 1_000_000
 const GO: u64 = 1_000_000_000
 
-fn volumes() -> [cleanx.look.VolumeCard; 3] {
-    [
-        cleanx.look.VolumeCard { name: "Système", place: "/ · Btrfs", total: 931 * GO, used: 612 * GO, available: 311 * GO }
-        cleanx.look.VolumeCard { name: "Photos et vidéos", place: "/run/media/photos · exFAT", total: 1863 * GO, used: 1779 * GO, available: 84 * GO }
-        cleanx.look.VolumeCard { name: "Sauvegardes", place: "/mnt/sauvegardes · NFS", total: 7452 * GO, used: 96 * GO, available: 7356 * GO }
-    ]
-}
-
-fn empty_volumes() -> [cleanx.look.VolumeCard; 3] {
-    let cards = volumes()
-    for card in mut cards {
-        card.available = card.total
-        card.used = 0
-    }
-    cards
-}
-
 fn scan(further: bool) -> cleanx.look.ScanProgress {
     let place = "/home/camille/Vidéos/Rushes/2025-08-14 Saint-Malo"
     if further {
@@ -114,7 +97,6 @@ fn rows(marked: u64) -> Vec<cleanx.look.TreeRow> {
         cleanx.look.TreeRow { name: "camille", kind: .Dir, depth: 0, disclosure: .Open, check: .Indeterminate, size: 412 * GO, share: 1.0 }
         cleanx.look.TreeRow { name: "Vidéos", kind: .Dir, depth: 1, disclosure: .Open, check: .Indeterminate, size: 143 * GO, share: 0.35 }
         cleanx.look.TreeRow { name: "vacances-bretagne-2025-montage-final-version-corrigee-avec-sous-titres-francais-et-commentaires.mkv", kind: .File, depth: 2, disclosure: .Leaf, check: .Checked, size: 38 * GO, share: 0.27 }
-        cleanx.look.TreeRow { name: "mariage-camille.mov", kind: .File, depth: 2, disclosure: .Leaf, check: .Unchecked, size: 17 * GO, share: 0.12 }
         cleanx.look.TreeRow { name: "Rushes", kind: .Dir, depth: 2, disclosure: .Closed, check: .Unchecked, size: 71 * GO, share: 0.5 }
         cleanx.look.TreeRow { name: "derniere-video", kind: .Symlink, depth: 2, disclosure: .Leaf, check: .Unchecked, size: 0, share: 0.0 }
         cleanx.look.TreeRow { name: "Téléchargements", kind: .Dir, depth: 1, disclosure: .Open, check: .Checked, size: 64 * GO, share: 0.16 }
@@ -127,7 +109,7 @@ fn rows(marked: u64) -> Vec<cleanx.look.TreeRow> {
     rows
 }
 
-fn confirmation(erasure: cleanx.look.Erasure) -> cleanx.look.Confirmation {
+fn confirmation(g: Gallery) -> cleanx.look.Confirmation {
     let items: Vec<cleanx.look.DoomedItem> = [
         cleanx.look.DoomedItem { label: "Téléchargements/fedora-45.iso", size: 5 * GO }
         cleanx.look.DoomedItem { label: "Vidéos/vacances-bretagne-2025-montage-final-version-corrigee.mkv", size: 38 * GO }
@@ -138,5 +120,8 @@ fn confirmation(erasure: cleanx.look.Erasure) -> cleanx.look.Confirmation {
         cleanx.look.DoomedItem { label: "journal.log", size: 4 * KO }
         cleanx.look.DoomedItem { label: "journal.log.1", size: 4 * KO }
     ]
-    cleanx.look.Confirmation { erasure, items, reclaimable: 47 * GO + 428 * MO, refused: 2 }
+    cleanx.look.Confirmation {
+        items, count: 8, bytes: 47 * GO + 428 * MO, files: 189, acknowledged: g.acknowledged, unfolded: g.unfolded
+        caution: "Le contenu a changé depuis l’analyse : 3,0 Go de plus."
+    }
 }

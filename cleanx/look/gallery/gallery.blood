@@ -5,9 +5,9 @@ const HEIGHT: f32 = 860.0
 const ROOM: f32 = 1072.0
 
 @derive(Copy, Eq, Show)
-pub enum Page { Foundations, Buttons, Inputs, Display, Rows, Charts, Storage, Trash, Permanent }
+pub enum Page { Foundations, Buttons, Inputs, Display, Rows, Charts, Storage, Deletion }
 
-const PAGES: [Page; 9] = [.Foundations, .Buttons, .Inputs, .Display, .Rows, .Charts, .Storage, .Trash, .Permanent]
+const PAGES: [Page; 8] = [.Foundations, .Buttons, .Inputs, .Display, .Rows, .Charts, .Storage, .Deletion]
 
 fn Page.word(p: Page) -> str {
     match p {
@@ -18,8 +18,7 @@ fn Page.word(p: Page) -> str {
         .Rows => "lignes"
         .Charts => "graphiques"
         .Storage => "stockage"
-        .Trash => "corbeille"
-        .Permanent => "suppression"
+        .Deletion => "suppression"
     }
 }
 
@@ -32,8 +31,7 @@ priv fn Page.title(p: Page) -> str {
         .Rows => "Lignes"
         .Charts => "Graphiques"
         .Storage => "Stockage"
-        .Trash => "Corbeille"
-        .Permanent => "Suppression"
+        .Deletion => "Suppression"
     }
 }
 
@@ -49,7 +47,6 @@ pub enum Msg {
     Typed(str)
     Segment(u64)
     Checked
-    Sort(cleanx.look.SelectEvent)
     Nothing
 }
 
@@ -65,9 +62,8 @@ struct Gallery {
     typed: str = "vacances"
     segment: u64 = 0
     checked: bool = true
-    menu: bool = false
-    sort: u64 = 0
     acknowledged: bool = false
+    unfolded: bool = false
 }
 
 fn gallery() -> Gallery { Gallery { items: map_items(), subfolder: subfolder_items() } }
@@ -84,8 +80,7 @@ priv fn draw_header(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
 }
 
 priv fn draw_question(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
-    let erasure: cleanx.look.Erasure = if g.page is .Permanent { .Permanent { acknowledged: g.acknowledged } } else { .Trash }
-    cleanx.look.confirm_dialog(mut v, "confirm", confirmation(erasure), look) { answer => .Answer(answer) }
+    cleanx.look.confirm_dialog(mut v, "confirm", confirmation(g), look) { answer => .Answer(answer) }
 }
 
 fn draw(g: Gallery, mut v: ui.View<Msg>) {
@@ -99,26 +94,25 @@ fn draw(g: Gallery, mut v: ui.View<Msg>) {
                 .Buttons => draw_buttons(mut v, look)
                 .Inputs => draw_inputs(mut v, g, look)
                 .Display => draw_display(mut v, g, look)
-                .Rows | .Trash | .Permanent => draw_rows(mut v, g, look)
+                .Rows | .Deletion => draw_rows(mut v, g, look)
                 .Charts => draw_charts(mut v, g, look)
                 .Storage => draw_storage(mut v, g, look)
             }
         }
-        if g.played && g.page is .Trash | .Permanent { draw_question(mut v, g, look) }
+        if g.played && g.page is .Deletion { draw_question(mut v, g, look) }
     }
 }
 
 priv fn play(mut g: Gallery) {
     g.played = !g.played
     g.segment = if g.played { 2 } else { 0 }
-    g.menu = g.played
 }
 
 fn update(mut g: Gallery, move msg: Msg) {
     match msg {
         .Open(page) => {
             g.page = page
-            g.played = page is .Trash | .Permanent
+            g.played = page is .Deletion
         }
         .Play => play(mut g)
         .Map(event) => match event {
@@ -134,19 +128,12 @@ fn update(mut g: Gallery, move msg: Msg) {
         }
         .Answer(answer) => match answer {
             .Acknowledge(yes) => g.acknowledged = yes
+            .Unfold => g.unfolded = true
             .Cancel | .Confirm => g.played = false
         }
         .Typed(text) => g.typed = text
         .Segment(at) => g.segment = at
         .Checked => g.checked = !g.checked
-        .Sort(event) => match event {
-            .Open => g.menu = true
-            .Close => g.menu = false
-            .Pick(at) => {
-                g.sort = at
-                g.menu = false
-            }
-        }
         .Nothing => ()
     }
 }

@@ -1,19 +1,15 @@
 namespace cleanx.look
 
-@derive(Copy, Eq, Show)
-pub enum RowState { Ready, Selected, Disabled }
-
 pub struct Row {
     pub title: str
     pub detail: str = ""
     pub trailing: str = ""
     pub sign: Option<Sign> = .None
-    pub size: Size = .Medium
-    pub state: RowState = .Ready
+    pub selected: bool = false
 }
 
 fn Row.height(row: Row) -> f32 {
-    row.size.control_h() + (if row.detail == "" { SPACE_XS } else { SPACE_L })
+    Size.Small.control_h() + (if row.detail == "" { SPACE_XS } else { SPACE_L })
 }
 
 fn row_ground(selected: bool, look: Look, focus: ui.Id) -> ui.Style {
@@ -30,33 +26,27 @@ fn row_ground(selected: bool, look: Look, focus: ui.Id) -> ui.Style {
 
 priv fn paint_row_text<Msg>(mut v: ui.View<Msg>, row: Row, width: f32, look: Look) {
     let height = row.height()
-    let left = SPACE_M + (if row.sign is .Some(_) { row.size.sign() + SPACE_M } else { 0.0 })
+    let left = SPACE_M + (if row.sign is .Some(_) { Size.Small.sign() + SPACE_M } else { 0.0 })
     let trail = if row.trailing == "" { 0.0 } else { v.measure_text(row.trailing, BODY) + 2.0 }
     let room = width - left - SPACE_M - (if trail > 0.0 { trail + SPACE_M } else { 0.0 })
     let block = if row.detail == "" { LINE_H } else { LINE_H + SMALL_LINE_H }
     let top = (height - block) * 0.5
-    paint_fitted(mut v, row.title, ui.Rect.new(left, top, room, LINE_H), row.size.label(), look.text)
+    paint_fitted(mut v, row.title, ui.Rect.new(left, top, room, LINE_H), Size.Small.label(), look.text)
     if row.detail != "" { paint_fitted(mut v, row.detail, ui.Rect.new(left, top + LINE_H, room, SMALL_LINE_H), SMALL, look.quiet) }
     if trail > 0.0 { paint_line(mut v, row.trailing, ui.Rect.new(width - SPACE_M - trail, (height - LINE_H) * 0.5, trail, LINE_H), BODY, look.quiet) }
     if row.sign is .Some(which) {
         v.canvas_static("sign", ui.Size { w: left, h: height }) { mut c =>
-            draw_sign(mut c, which, Pen.at(SPACE_M, (height - row.size.sign()) * 0.5, row.size.sign(), look.quiet))
+            draw_sign(mut c, which, Pen.at(SPACE_M, (height - Size.Small.sign()) * 0.5, Size.Small.sign(), look.quiet))
         }
     }
 }
 
 pub fn row<Msg>(mut v: ui.View<Msg>, key: str, row: Row, width: f32, look: Look, move msg: Msg) {
     let words = "${row.title}${if row.detail == "" { "" } else { ", " }}${row.detail}${if row.trailing == "" { "" } else { ", " }}${row.trailing}"
-    v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: row.height() }, style: v.style(ui.Style { opacity: if row.state is .Disabled { FAINT } else { 1.0 } }) }) { mut v =>
-        if row.state is .Disabled {
-            let _ = move msg
-            v.describe(ui.DISABLED, words)
-        } else {
-            let selected = row.state is .Selected
-            let ground = v.style(row_ground(selected, look, v.scope_id().child("hit")))
-            v.button_box("hit", words, .Fill, .Fill, ground, move msg)
-            v.describe(if selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-        }
+    v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: row.height() } }) { mut v =>
+        let ground = v.style(row_ground(row.selected, look, v.scope_id().child("hit")))
+        v.button_box("hit", words, .Fill, .Fill, ground, move msg)
+        v.describe(if row.selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
         v.stack("face", ui.Box.fill()) { mut v => paint_row_text(mut v, row, width, look) }
         v.decorative()
     }

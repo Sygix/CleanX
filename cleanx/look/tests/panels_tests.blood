@@ -1,14 +1,5 @@
 namespace cleanx.look.panels_tests
 
-test "a volume is nearly full below a tenth free and an unknown size never warns" {
-    let card = cleanx.look.VolumeCard { name: "a", place: "/", total: 1000, used: 900, available: 100 }
-    assert !card.nearly_full()
-    card.available = 99
-    assert card.nearly_full()
-    card.total = 0
-    assert !card.nearly_full()
-}
-
 fn draw_everything(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
     let long = cleanx.look.stage_tests.HOSTILE
     v.stack("root", ui.Box.fill()) { mut v =>
@@ -17,9 +8,11 @@ fn draw_everything(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.
 }
 
 fn draw_column(s: cleanx.look.stage_tests.Stage, long: str, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
-    cleanx.look.volume_card(mut v, "volume", cleanx.look.VolumeCard { name: long.clone(), place: long.clone(), total: 1000, used: 999, available: 1 }, s.width, s.look, .Pressed)
+    cleanx.look.place_line(mut v, "place", cleanx.look.PlaceLine { title: long.clone(), fact: .Words(long.clone()), value: long.clone() }, "Analyser", .Ready, s.width, s.look, .Pressed)
+    cleanx.look.pick_row(mut v, "picked", cleanx.look.PickRow { title: long.clone(), detail: long.clone(), trailing: "99,9 Mo" }, s.width, s.look, .Pressed)
+    cleanx.look.pick_row(mut v, "locked", cleanx.look.PickRow { title: long.clone(), detail: long.clone(), pick: .Locked }, s.width, s.look, .Pressed)
+    cleanx.look.folder_row(mut v, "folder", cleanx.look.FolderRow { name: long.clone(), leads: true }, s.width, s.look) { _ => .Pressed }
     cleanx.look.scan_progress(mut v, "scan", cleanx.look.ScanProgress { place: long.clone(), files: 999_999_999, folders: 9, bytes: 1 << 50, elapsed_ms: 7_199_000, state: s.scan }, s.width, s.look, .Pressed)
-    cleanx.look.scan_strip(mut v, "strip", cleanx.look.ScanProgress { place: long.clone(), files: 999_999_999, folders: 9, bytes: 1 << 50, elapsed_ms: 7_199_000, state: s.scan }, s.width, s.look, .Pressed)
     cleanx.look.bar_ranking(mut v, "bars", [cleanx.look.BarItem { label: long.clone(), value: 5, text: "99,9 Mo" }], .None, s.width, s.look) { i => .Bar(i) }
     cleanx.look.treemap(mut v, "map", "Carte", [cleanx.look.MapItem { label: long.clone(), size: 5, series: .Rest }], cleanx.look.MapMarks { hovered: .None, selected: .Some(0) }, [], ui.Size { w: s.width, h: 200.0 }, s.look) { e => .Map(e) }
     let again = cleanx.look.Action { label: "Réessayer", msg: cleanx.look.stage_tests.Sent.Pressed }
@@ -52,8 +45,8 @@ test "every control has a name and answers the keyboard, except a scan already s
         cleanx.look.stage_tests.show(mut w, s, draw_everything)
         let root = ui.key("root").child("page")
         let cancel = cleanx.look.control_id(root.child("scan").child("facts").child("head"), "cancel")
-        let controls = [cleanx.look.control_id(root.child("volume").child("head"), "scan"), cleanx.look.control_id(root.child("failed").child("actions"), "action"), cleanx.look.control_id(root.child("partial"), "action"), cancel]
-        let live: u64 = if state is .Cancelling { 3 } else { 4 }
+        let controls = [cleanx.look.control_id(root.child("place").child("action"), "button"), cleanx.look.control_id(root, "picked"), cleanx.look.control_id(root, "folder"), cleanx.look.control_id(root.child("failed").child("actions"), "action"), cleanx.look.control_id(root.child("partial"), "action"), cancel]
+        let live: u64 = if state is .Cancelling { 5 } else { 6 }
         for id in controls[..live] { assert cleanx.look.stage_tests.spoken(w, id) != "" }
         for id in controls {
             w.input_with(mut s, .Focus { id }, draw_everything, cleanx.look.stage_tests.note)
@@ -68,24 +61,24 @@ fn draw_dialog(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stag
         v.button_box("behind", "Derrière", .Fixed { pt: 100.0 }, .Fixed { pt: 30.0 }, ui.StyleId.none(), .Pressed)
         let items: Vec<cleanx.look.DoomedItem> = []
         for i in 0..9 { items.push(cleanx.look.DoomedItem { label: "élément $i", size: 1000 }) }
-        let ask = cleanx.look.Confirmation { erasure: s.asking, items, reclaimable: 9000, refused: 1 }
+        let ask = cleanx.look.Confirmation { items, count: 12, bytes: 9000, files: 40, caution: "Attention", acknowledged: s.acknowledged, unfolded: s.unfolded }
         cleanx.look.confirm_dialog(mut v, "ask", ask, s.look) { answer => .Answer(answer) }
     }
 }
 
-test "the confirmation says what goes, how much and that it cannot be undone" {
+test "the confirmation says what goes, how much and that it cannot be undone, and unfolds the rest of the list" {
     let s = cleanx.look.stage_tests.stage()
-    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 800.0, 600.0)
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 800.0, 700.0)
     let lines = cleanx.look.stage_tests.painted(mut w, s, draw_dialog)
-    for said in ["Supprimer définitivement 9\u{a0}éléments ?", "élément 5", "et 3\u{a0}autres éléments", "Action irréversible", "Rien n’ira dans la corbeille. 9,0\u{a0}Ko seront libérés.", "1\u{a0}élément protégé ne sera pas touché."] {
-        assert cleanx.look.stage_tests.says(lines, said)
-    }
-    assert !cleanx.look.stage_tests.says(lines, "élément 6")
-    s.asking = .Trash
-    let other = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 800.0, 600.0)
-    let gentle = cleanx.look.stage_tests.painted(mut other, s, draw_dialog)
-    assert cleanx.look.stage_tests.says(gentle, "Mettre 9\u{a0}éléments à la corbeille ?")
-    for line in gentle { assert !line.text.contains("irréversible") }
+    let question = "Supprimer 12\u{a0}éléments pour toujours ?"
+    let stakes = "9,0\u{a0}Ko · 40\u{a0}fichiers. Impossible de les récupérer."
+    for said in [question, stakes, "élément 2", "et 9\u{a0}autres", "Attention"] { assert cleanx.look.stage_tests.says(lines, said) }
+    assert !cleanx.look.stage_tests.says(lines, "élément 3")
+    let more = cleanx.look.control_id(cleanx.look.dialog_body_id(ui.key("root").child("ask")).child("items"), "more")
+    w.input_with(mut s, .Activate { id: more }, draw_dialog, cleanx.look.stage_tests.note)
+    let other = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 800.0, 700.0)
+    let all = cleanx.look.stage_tests.painted(mut other, s, draw_dialog)
+    assert cleanx.look.stage_tests.says(all, "élément 6") && cleanx.look.stage_tests.says(all, "et 3\u{a0}autres")
 }
 
 test "leaving the confirmation in any way cancels and only its button confirms" {
@@ -108,7 +101,7 @@ test "leaving the confirmation in any way cancels and only its button confirms" 
 
 test "permanent deletion stays locked until its loss is acknowledged" {
     let s = cleanx.look.stage_tests.stage()
-    s.asking = .Permanent { acknowledged: false }
+    s.acknowledged = false
     let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 800.0, 700.0)
     cleanx.look.stage_tests.show(mut w, s, draw_dialog)
     let body = cleanx.look.dialog_body_id(ui.key("root").child("ask"))

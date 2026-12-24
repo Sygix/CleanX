@@ -8,7 +8,7 @@ fn draw_path(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_
 
 fn draw_entry(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
     let e = cleanx.look.Entry { title: s.row.name.clone(), detail: "130 fichiers", trailing: "2,4 Go", sign: .Folder }
-    cleanx.look.entry(mut v, "entry", e, .Some(cleanx.look.Action { label: "Retirer", msg: .Pressed }), s.width, s.look)
+    cleanx.look.entry(mut v, "entry", e, s.width, s.look)
 }
 
 test "a path too long for its place keeps the current folder and its nearest parents" {
@@ -34,7 +34,7 @@ test "every step of a path leads to its own folder, and the shortened part to th
     assert s.sent.len() == 2 && s.sent[1] is .Bar(at) && !cleanx.look.stage_tests.says(short, PATH[at])
 }
 
-test "an entry keeps its name, its figure and its action apart, and says all of them" {
+test "an entry keeps its name and its figure apart, and says all of it" {
     for width in [300.0f32, 420.0, 900.0] {
         let s = cleanx.look.stage_tests.stage()
         s.width = width
@@ -43,8 +43,35 @@ test "an entry keeps its name, its figure and its action apart, and says all of 
         for line in cleanx.look.stage_tests.painted(mut w, s, draw_entry) {
             assert line.rect.x >= 0.0 && line.rect.x + line.width <= width && line.width <= line.rect.w + 1.0
         }
-        assert cleanx.look.stage_tests.spoken(w, ui.key("entry").child("facts")).ends_with(", 130 fichiers, 2,4 Go")
-        w.input_with(mut s, .Activate { id: cleanx.look.control_id(ui.key("entry"), "action") }, draw_entry, cleanx.look.stage_tests.note)
-        assert s.sent == [cleanx.look.stage_tests.Sent.Pressed]
+        assert cleanx.look.stage_tests.spoken(w, ui.key("entry")).ends_with(", 130 fichiers, 2,4 Go")
+    }
+}
+
+fn draw_folding(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    v.col("rows", ui.Box {}) { mut v =>
+        cleanx.look.pick_row(mut v, "leaving", cleanx.look.PickRow { title: "a", gone: s.level > 0.5 }, s.width, s.look, .Pressed)
+        cleanx.look.pick_row(mut v, "staying", cleanx.look.PickRow { title: "b" }, s.width, s.look, .Pressed)
+    }
+}
+
+fn folded_at(mut w: ui.Scene<cleanx.look.stage_tests.Sent>, mut s: cleanx.look.stage_tests.Stage, ms: u64) -> f32 {
+    w.input_with(mut s, .Tick { now_ns: ms * 1_000_000 }, draw_folding, cleanx.look.stage_tests.note)
+    cleanx.look.stage_tests.show(mut w, s, draw_folding)
+    let .Some(at) = w.rect_of(ui.key("rows").child("staying")) else { return -1.0 }
+    at.y
+}
+
+test "a row that leaves folds away, and at once when less motion is wanted" {
+    for (motion, folding) in [(ui.MotionPref.Full, true), (ui.MotionPref.Reduced, false)] {
+        let s = cleanx.look.stage_tests.stage()
+        let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 600.0, 200.0)
+        w.prefer(motion)
+        assert folded_at(mut w, mut s, 1) == cleanx.look.PICK_ROW_H
+        ui.dispatch_with(mut w, mut s, .Level(1.0), draw_folding, cleanx.look.stage_tests.note)
+        let _ = folded_at(mut w, mut s, 2)
+        let between = folded_at(mut w, mut s, 80)
+        assert (between > 0.0 && between < cleanx.look.PICK_ROW_H) == folding
+        for i in 1u64..40 { let _ = folded_at(mut w, mut s, 80 + i * 50) }
+        assert folded_at(mut w, mut s, 3000) == 0.0 && !w.wants_frame()
     }
 }

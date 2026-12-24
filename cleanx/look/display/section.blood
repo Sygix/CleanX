@@ -11,3 +11,18 @@ pub fn action_bar<Msg>(mut v: ui.View<Msg>, key: str, height: f32, look: Look, b
     let surface = v.style(arriving(ui.Style { bg: .Some(look.card), radius: RADIUS_SURFACE, pad: ui.Insets.xy(SPACE_L, 0.0) }))
     v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: height }, gap: SPACE_L, align: .Center, style: surface }) { mut v => body(mut v) }
 }
+
+pub fn setting<Msg>(mut v: ui.View<Msg>, key: str, title: str, detail: str, width: f32, look: Look, body: (mut ui.View<Msg>) -> ()) {
+    v.row(key, ui.Box { w: .Fixed { pt: width }, h: .Hug, gap: SPACE_XL, align: .Center }) { mut v =>
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: SPACE_XS }) { mut v =>
+            write(mut v, "title", title, TITLE, look.text)
+            paragraph(mut v, "detail", detail, Words { quiet: true }, look)
+        }
+        body(mut v)
+    }
+}
+
+pub fn hairline<Msg>(mut v: ui.View<Msg>, key: str, look: Look) {
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: HAIRLINE }, style: v.style(ui.Style { bg: .Some(look.line) }) })
+    v.decorative()
+}

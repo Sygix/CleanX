@@ -59,3 +59,5 @@ pub fn figure<Msg>(mut v: ui.View<Msg>, key: str, text: str, reel: Reel, font: u
         v.describe(0, text)
     }
 }
+
+pub fn headline<Msg>(mut v: ui.View<Msg>, key: str, text: str, look: Look) { figure(mut v, key, text, .Rolling, DISPLAY, look.text) }

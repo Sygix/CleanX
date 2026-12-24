@@ -1,0 +1,28 @@
+namespace cleanx.look
+
+pub enum PlaceFact { Share(Meter), Words(str) }
+
+pub struct PlaceLine { pub title: str, pub fact: PlaceFact, pub value: str }
+
+pub const PLACE_LINE_H: f32 = 44.0
+
+priv const PLACE_ACTION_W: f32 = 96.0
+priv const PLACE_TITLE_PART: f32 = 0.34
+priv const PLACE_FACT_PART: f32 = 0.2
+
+pub fn place_line<Msg>(mut v: ui.View<Msg>, key: str, line: PlaceLine, action: str, state: ButtonState, width: f32, look: Look, move msg: Msg) {
+    let title_w = std.f32.floor(width * PLACE_TITLE_PART)
+    let fact_w = std.f32.floor(width * PLACE_FACT_PART)
+    let value_w = std.f32.max(width - title_w - fact_w - PLACE_ACTION_W - 3.0 * SPACE_L, 0.0)
+    v.row(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: PLACE_LINE_H }, gap: SPACE_L, align: .Center }) { mut v =>
+        fitted_words(mut v, "title", line.title, Words { variant: .Strong }, title_w, look)
+        match line.fact {
+            .Share(share) => meter(mut v, "fact", share, fact_w, look)
+            .Words(words) => fitted_words(mut v, "fact", words, Words { quiet: true }, fact_w, look)
+        }
+        fitted_words(mut v, "value", line.value, Words {}, value_w, look)
+        v.row("action", ui.Box { w: .Fixed { pt: PLACE_ACTION_W }, h: .Hug, justify: .End }) { mut v =>
+            button(mut v, "button", action, Button { variant: .Ghost, size: .Small, state }, look, move msg)
+        }
+    }
+}

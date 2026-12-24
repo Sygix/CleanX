@@ -125,7 +125,7 @@ priv fn row_name(row: TreeRow) -> str {
 priv fn paint_tree_row<Msg>(mut v: ui.View<Msg>, row: TreeRow, plan: RowPlan, near: bool, look: Look) {
     let slot_y = (ROW_H - SLOT) * 0.5
     let text_y = (ROW_H - LINE_H) * 0.5
-    if row.checkable { paint_check_box(mut v, plan.check, slot_y, row.check, if near { look.quiet } else { look.quiet.with_alpha(FAINT) }, look) }
+    let pen: Option<Pen> = if row.checkable { .Some(paint_check_box(mut v, plan.check, slot_y, row.check, if near { look.quiet } else { look.quiet.with_alpha(FAINT) }, look)) } else { .None }
     let font = if row.kind is .Dir { STRONG } else { BODY }
     let note_w = if row.note == "" { 0.0 } else { std.f32.min(v.measure_text(row.note, SMALL) + 1.0, plan.name_w * 0.5) }
     let name_w = std.f32.max(plan.name_w - (if note_w > 0.0 { note_w + SPACE_S } else { 0.0 }), 0.0)
@@ -135,7 +135,7 @@ priv fn paint_tree_row<Msg>(mut v: ui.View<Msg>, row: TreeRow, plan: RowPlan, ne
     paint_line(mut v, cleanx.core.format_bytes(row.size), ui.Rect.new(plan.size, text_y, SIZE_W, LINE_H), right(BODY), look.text)
     v.canvas_static("signs", ui.Size { w: plan.name, h: ROW_H }) { mut c =>
         if !(row.disclosure is .Leaf) { draw_sign(mut c, if row.disclosure is .Open { .Open } else { .Closed }, Pen.at(plan.arrow, slot_y, SLOT, look.quiet)) }
-        if row.checkable && check_sign(row.check) is .Some(which) { draw_sign(mut c, which, Pen.at(plan.check, slot_y, SLOT, look.on_accent)) }
+        if pen is .Some(at) && check_sign(row.check) is .Some(which) { draw_sign(mut c, which, at) }
         draw_sign(mut c, kind_sign(row.kind), Pen.at(plan.icon, slot_y, SLOT, if row.kind is .Dir { look.ember } else { look.quiet }))
     }
 }
