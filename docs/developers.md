@@ -8,7 +8,7 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.19. Everyth
 2. Linux: `clang lld wayland-devel libxcb-devel libxkbcommon-devel libxkbcommon-x11-devel freetype-devel harfbuzz-devel fontconfig-devel` from the distribution, and `wgpu-native` 29 (`brew install wgpu-native`, or set `WGPU_NATIVE` to its folder).
 3. `tools/setup.sh` fetches Blood's own packages into `pkg/` at a pinned commit. It then applies `patches/`, our changes to the `ui` package. Never edit or commit `pkg/`: change a patch, and `tools/setup.sh` fetches everything again.
 4. `. tools/env.sh`, then use `blood`. `tools/check.sh [package...]` checks, lints and tests.
-   `tools/build.sh` makes a release build in `dist/`, with the graphics library and the licences beside it.
+   `tools/build.sh` makes a release build in `dist/`: `cleanx`, `cleanx-reader`, the graphics library and the licences.
 5. `tools/ci.sh` does all of this from nothing in a disposable Fedora 45 container, as GitHub Actions does. It installs packages and creates a user: never run it on your own system. On an Ubuntu host the container needs `--security-opt apparmor=unconfined`: AppArmor refuses paths longer than 8192 bytes, and the tests build longer ones.
 
 ## Packages
@@ -19,6 +19,7 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.19. Everyth
 | `cleanx.platform` | volumes, free space, trash; the only package with C calls | nothing |
 | `cleanx.scan` | bounded parallel scan | `core`, `walk` |
 | `cleanx.access` | reads folders that need the administrator's permission | `core`, `platform`, `scan` |
+| `cleanx.reader` | the `cleanx-reader` program, the only part that runs as root | `access`, `scan` |
 | `cleanx.cleanup` | deletion rules and execution | `core`, `platform` |
 | `cleanx.history` | saved summaries and settings | `core`, `bsqlite` |
 | `cleanx.look` | design system and visual components, no state | `core`, `ui` |
@@ -85,9 +86,13 @@ What the app calls, away from the window's thread except for `locked_folders`:
 - `read_locked(move locked, progress: Progress) -> Reading needs { Administrator } fails { AccessError }` shows the system's password dialog and waits for the end. `AccessError` is `NoPolkit`, `Dismissed` (the dialog was closed), `NotAuthorized` (wrong password, not an administrator, or nothing to show the dialog), `Cancelled`, `CannotStart` or `Broken` (the helper stopped early or its answer is not valid). A failure gives no partial reading.
 - `Progress.new()`, `cancel()`, `is_granted()` (`false` while the password dialog is open) and `counts()` work from any thread. Use a new one for each reading. A cancel is seen within 50 ms, then `read_locked` waits at most two seconds for the helper.
 - `Reading.add_to(move reading, mut tree) -> Added { read, refused }` completes the tree. Other ids stay valid; the contents of the completed folders get new ones. A folder that left the tree is skipped. `Reading.into_tree(move reading) -> Tree fails { ScanFailure }` is for `locked_root`. Both mark what was read as restricted, so that no cleanup offers it.
-- `Administrator.Live` needs `std.sys.Process` and `std.sys.Fs`. `Administrator.Memory(FakeAdministrator { tree, refusal, piece })` runs the real helper code on a `MemoryTree`.
+- `Administrator.Live` needs `std.sys.Process`, `std.sys.Fs` and `std.os.Libc`. `Administrator.Memory(FakeAdministrator { tree, refusal, piece })` runs the real helper code on a `MemoryTree`.
 
-How it works. `pkexec` starts the same executable with `HELPER_OPTION`; `main` hands it to `run_helper` before anything of the window is provided. The helper holds only `Source`, `Wire` and `Tasks`, so code that writes, deletes, opens a file or reads the environment does not compile there. It takes no other argument. It says `CLEANXR1`, reads the request on its standard input, reads each folder with `Source.reach` and `cleanx.scan.run`, and answers on its standard output in binary (`reply.blood`). It stops when its standard input closes, which also happens when CleanX is killed. After the password, CleanX has no right to signal it: closing that input is the only way to stop it.
+How it works. `pkexec` starts `cleanx-reader`, a separate program whose `main` only calls `run_helper`. The helper holds only `Source`, `Wire` and `Tasks`, so code that writes, deletes, opens a file or reads the environment does not compile there. It takes no argument. It says `CLEANXR1`, reads the request on its standard input, reads each folder with `Source.reach` and `cleanx.scan.run`, and answers on its standard output in binary (`reply.blood`). It stops when its standard input closes, which also happens when CleanX is killed. After the password, CleanX has no right to signal it: closing that input is the only way to stop it.
+
+Which file is started. `Administrator.Live` starts exactly `cleanx-reader` in the folder of the running executable, by absolute path. It must be a regular file and not a link, executable, not writable by its group or by others, and owned by root or by the current user; otherwise the reading ends with `CannotStart`. `tools/build-reader.sh FILE` builds it and fails if it loads anything but the C library or has a library path of its own, because such a path would let a folder of the user choose code that runs as root. The CI runs this script.
+
+**This check does not make an unsafe folder safe.** A build kept in the user's own folder is only as safe as that folder: any program of the user can replace `cleanx-reader`, before the check or between the check and the start, and the administrator's password would then run that other program. An installed package must have `cleanx-reader`, and every folder above it, owned by root and writable only by root.
 
 The window treats the answer as hostile: names, kinds, order, counts and identities are checked, and nothing is added before the last byte of a complete answer. Change `CLEANXR1` whenever the format changes, because CleanX can be updated while it runs.
 
@@ -206,8 +211,6 @@ Each job has a ticket. News with another ticket than the current job's is droppe
 **Reduced motion.** `motion.blood` asks `gsettings` for `enable-animations` on Linux, on a helper, with one second to answer. No answer means normal motion.
 
 **History and settings.** `Journal` (`journal.blood`) wraps `cleanx.history`. Its failures become notices and never stop a scan or a cleanup. Settings can change only after the stored ones were read, so a failed read never overwrites them.
-
-**Helper.** With `--read-locked-folders`, `cleanx` is the helper of `cleanx.access` and opens no window.
 
 **Options.** `cleanx [--data <folder>] [<folder to scan>]`. `--data` also moves the trash to `<folder>/Trash`. Without a screen, `--data` is required, so that a trial run never writes to the user's history or trash.
 

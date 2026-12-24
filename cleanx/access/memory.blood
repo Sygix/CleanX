@@ -38,7 +38,7 @@ priv fn ask_directly(request: [u8], piece: u64, progress: Progress, mut reply: R
     needs { cleanx.scan.Source, std.tasks.Tasks }
     fails { AccessError }
 {
-    let said = helper_says([std.bytes.of_str(HELPER_OPTION)], request, std.u64.MAX)
+    let said = helper_says([], request, std.u64.MAX)
     let at: u64 = 0
     while at < said.bytes.len() {
         let to = std.num.min(at + piece, said.bytes.len())

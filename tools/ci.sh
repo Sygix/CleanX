@@ -8,7 +8,7 @@ wgpu=https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linu
 wgpu_sha=95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a
 
 dnf -q -y install --setopt=install_weak_deps=False \
-    git unzip findutils util-linux clang lld wayland-devel libxcb-devel libxkbcommon-devel \
+    git unzip findutils binutils util-linux clang lld wayland-devel libxcb-devel libxkbcommon-devel \
     libxkbcommon-x11-devel freetype-devel harfbuzz-devel fontconfig-devel \
     google-noto-sans-fonts mesa-vulkan-drivers >/dev/null
 
@@ -24,4 +24,4 @@ export PATH WGPU_NATIVE=/opt/wgpu
 
 useradd -m tester
 chown -R tester .
-runuser -u tester -- env HOME=/home/tester sh -c 'tools/setup.sh && tools/check.sh'
+runuser -u tester -- env HOME=/home/tester sh -c 'tools/setup.sh && tools/build-reader.sh .toolchain/cleanx-reader && tools/check.sh'

@@ -1,0 +1,29 @@
+namespace cleanx.access
+
+test "a reader that someone else could have put there is not started" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc } {
+        let tmp = std.r#test.TempDir.with_prefix("reader")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let me = std.os.current_euid()
+        let reader = tmp.join("reader")?
+        std.sys.write_text(reader, "")?
+        std.sys.Fs.make_dir_all(tmp.join("folder")?)?
+        let file = std.os.DirFd.from_raw(std.os.into_raw(std.os.open(reader, 0, 0)?))
+        defer std.os.DirFd.close_quiet(move file)
+        for mode in [0o755u32, 0o555, 0o700] {
+            std.os.fchmod(file.raw_fd(), mode)?
+            assert is_safe_to_start(tmp.path(), "reader", me)
+        }
+        for mode in [0o775u32, 0o757, 0o644] {
+            std.os.fchmod(file.raw_fd(), mode)?
+            assert !is_safe_to_start(tmp.path(), "reader", me)
+        }
+        std.os.fchmod(file.raw_fd(), 0o755)?
+        std.os.symlink(reader, tmp.join("link")?)?
+        assert !is_safe_to_start(tmp.path(), "link", me)
+        assert !is_safe_to_start(tmp.path(), "absent", me)
+        assert !is_safe_to_start(tmp.path(), "folder", me)
+        if me != .Some(0) { assert !is_safe_to_start(tmp.path(), "reader", .Some(12345)) }
+        assert !is_safe_to_start(".", "reader", me)
+    }
+}

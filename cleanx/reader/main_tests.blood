@@ -1,0 +1,8 @@
+namespace cleanx.reader
+
+test "the reader refuses every argument" {
+    provide { System } {
+        let refused: Vec<Vec<Vec<u8>>> = [[b"/etc"], [b"--read-locked-folders"], [b""]]
+        for args in refused { assert cleanx.access.run_helper(args) == 2 }
+    }
+}

@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 rm -rf dist
 mkdir -p dist/licenses
 blood build cleanx.app.main --release -o dist/cleanx
+tools/build-reader.sh dist/cleanx-reader
 cp LICENSE dist/licenses/CleanX.txt
 cp pkg/LICENSE dist/licenses/Blood.txt
 if [ "$(uname -s)" = Linux ]; then

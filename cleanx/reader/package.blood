@@ -1,0 +1,10 @@
+Package {
+    name: "cleanx.reader"
+    caps: [.Clock, .Env, .Fs, .Process, .Scheduler]
+    entry: "cleanx.reader.main"
+    deps: [
+        Dep { name: "cleanx.access", caps: [.Clock, .Env, .Fs, .Process, .Scheduler], allow_ffi: true }
+        Dep { name: "cleanx.scan", caps: [.Env, .Fs, .Scheduler], allow_ffi: true }
+    ]
+    ffi: Ffi {}
+}

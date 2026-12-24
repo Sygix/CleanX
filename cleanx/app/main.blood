@@ -28,11 +28,8 @@ priv fn start(options: Options) -> u8
 }
 
 pub fn main() -> u8 {
-    let args: Vec<Vec<u8>> = provide { std.sys.SystemEnv } { [word.view_of().to_vec() for word in std.os.args_bytes()] }
-    if cleanx.access.is_helper_call(args) {
-        return provide { std.os.Libc, std.tasks.PoolTasks, cleanx.scan.Source.Live, cleanx.access.Wire.Live } { cleanx.access.run_helper(args) }
-    }
     provide { System } {
+        let args: Vec<Vec<u8>> = [word.view_of().to_vec() for word in std.os.args_bytes()]
         let read = try read_options(args)
         match move read {
             .Ok(options) => start(options)

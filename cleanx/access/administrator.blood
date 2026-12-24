@@ -20,21 +20,45 @@ priv const FAREWELL_NS: u64 = 2_000_000_000
 priv const WRITE_BYTES: u64 = 1 << 16
 priv const SIGTERM: i32 = 15
 
+priv const READER: str = "cleanx-reader"
+
 priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
-    path.starts_with("/") && (try { std.sys.Fs.stat(path)?.kind is .File } catch { std.sys.IoError { .. } => false })
+    try { std.sys.Fs.stat(path)?.kind is .File } catch { std.sys.IoError { .. } => false }
 }
 
-priv fn polkit_command() -> std.sys.Command needs { std.sys.Process, std.sys.Fs } fails { AccessError } {
+priv const OWNER_AND_MODE: u32 = 0xB
+
+priv fn stat_below(folder: str, name: str) -> std.os.StatxBuf needs { std.os.Libc } fails { std.os.Errno } {
+    let dir = std.os.DirFd.open_dir_bytes(std.bytes.of_str(folder))?
+    defer std.os.DirFd.close_quiet(move dir)
+    let word = std.bytes.Bytes.new()
+    word.push_bytes(std.bytes.of_str(name))
+    word.push_byte(0)
+    let stat = std.os.zero_statx()
+    dir.statx_in(word, 0, name.len(), std.os.AT_SYMLINK_NOFOLLOW, OWNER_AND_MODE, mut stat)?
+    stat
+}
+
+priv fn is_safe_to_start(folder: str, name: str, me: Option<u32>) -> bool needs { std.os.Libc } {
+    if !folder.starts_with("/") { return false }
+    let found = stat_below(folder, name) catch { std.os.Errno { .. } => return false }
+    let is_whole = found.mask & OWNER_AND_MODE == OWNER_AND_MODE
+    let is_program = found.mode & 0o170000 == 0o100000 && found.mode & 0o111 != 0
+    is_whole && is_program && found.mode & 0o022 == 0 && (found.uid == 0 || me == .Some(found.uid))
+}
+
+priv fn polkit_command() -> std.sys.Command needs { std.sys.Process, std.sys.Fs, std.os.Libc } fails { AccessError } {
     if !(std.os.target() is .Linux) { fail .NoPolkit }
     let own = std.sys.Process.self_path() catch { std.sys.IoError { .. } => fail AccessError.CannotStart }
-    if !is_file(own) { fail .CannotStart }
+    let folder = std.path.parent(own) catch { NotFound {} => fail AccessError.CannotStart }
+    if !is_safe_to_start(folder, READER, std.os.current_euid()) { fail .CannotStart }
     for place in PKEXEC_PLACES {
-        if is_file(place) { return std.sys.argv_command([place.clone(), "--disable-internal-agent", own, HELPER_OPTION]) }
+        if is_file(place) { return std.sys.argv_command([place.clone(), "--disable-internal-agent", std.path.join(folder, READER)]) }
     }
     fail .NoPolkit
 }
 
-pub layer Administrator.Live: Administrator needs { std.sys.Process, std.sys.Fs } {
+pub layer Administrator.Live: Administrator needs { std.sys.Process, std.sys.Fs, std.os.Libc } {
     fn converse(request: [u8], progress: Progress, mut reply: ReplyReader) -> std.sys.Exit fails { AccessError } {
         converse_with(polkit_command()?, request, progress, mut reply)?
     }

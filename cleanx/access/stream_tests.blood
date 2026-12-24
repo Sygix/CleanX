@@ -1,14 +1,12 @@
 namespace cleanx.access
 
-priv fn option() -> Vec<u8> { std.bytes.of_str(HELPER_OPTION) }
-
 priv struct Exchange { locked: Vec<Locked>, said: Vec<u8> }
 
 priv fn exchange(mut t: std.Tape) -> Exchange needs { std.tasks.Tasks } fails { NotFound } {
     let sketches = draw_disk(mut t, 25)
     let locked = locked_folders(scanned(disk_of(sketches, false))?)
     if locked.is_empty() { locked.push(Locked { at: cleanx.core.ROOT, path: b"/", id: .None }) }
-    let said = provide { cleanx.scan.Source.Memory(disk_of(sketches, true)) } { helper_says([option()], request_of(locked), std.u64.MAX) }
+    let said = provide { cleanx.scan.Source.Memory(disk_of(sketches, true)) } { helper_says([], request_of(locked), std.u64.MAX) }
     Exchange { locked, said: said.bytes }
 }
 
@@ -112,17 +110,17 @@ test "the helper reads nothing with other arguments, and stops when nobody liste
         for at in 1..200 { disk.push(Sketch { entry: plain("d$at", .Dir, at + 1), parent: at / 2 }) }
         let request = request_of([Locked { at: cleanx.core.ROOT, path: b"/", id: .None }])
         provide { cleanx.scan.Source.Memory(disk_of(disk, true)) } {
-            let wrong: Vec<Vec<Vec<u8>>> = [[], [option(), option()], [option(), b"/etc"], [b"--help"]]
+            let wrong: Vec<Vec<Vec<u8>>> = [[b""], [b"/etc"], [b"--help", b"/"]]
             for args in wrong {
                 let said = helper_says(args, request, std.u64.MAX)
                 assert said.code == 2 && said.bytes.is_empty()
             }
             for allowed in [0u64, 1, 50] {
-                let said = helper_says([option()], request, allowed)
+                let said = helper_says([], request, allowed)
                 assert said.code == 1 && !said.bytes.contains(READ)
             }
-            assert helper_says([option()], request, std.u64.MAX).code == 0
-            assert helper_says([option()], request.view_range(0, 9), std.u64.MAX).code == 1
+            assert helper_says([], request, std.u64.MAX).code == 0
+            assert helper_says([], request.view_range(0, 9), std.u64.MAX).code == 1
         }
     }
 }
