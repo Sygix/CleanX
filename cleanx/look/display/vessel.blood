@@ -10,57 +10,98 @@ fn Vessel.side(vessel: Vessel) -> f32 {
     match vessel.size { .Small => 48.0, .Medium => 96.0, .Large => 144.0 }
 }
 
+priv const SETTLED: f32 = 0.7
+priv const DIMMED: f32 = 0.55
+const BEADS: u64 = 37
+priv const OVERHANG: f32 = 0.12
+const BEAD_R: f32 = 0.22
+
 @derive(Copy)
-struct Swell { x: f32, radius: f32, sway: f32, phase: f32, speed: f32 }
+struct Wave { height: f32, turns: f32, phase: f32, speed: f32 }
 
-priv const BACK: [Swell; 3] = [
-    Swell { x: -0.05, radius: 0.62, sway: 0.05, phase: 0.1, speed: SWAY_SLOW }
-    Swell { x: 0.55, radius: 0.7, sway: 0.06, phase: 0.55, speed: SWAY_FAST }
-    Swell { x: 1.1, radius: 0.6, sway: 0.05, phase: 0.3, speed: SWAY_SLOW }
-]
+const BACK: Wave = Wave { height: 0.03, turns: 0.9, phase: 0.35, speed: SWAY_SLOW }
+const FRONT: Wave = Wave { height: 0.04, turns: 1.1, phase: 0.0, speed: SWAY_FAST }
 
-priv const FRONT: [Swell; 3] = [
-    Swell { x: 0.0, radius: 0.66, sway: 0.05, phase: 0.6, speed: SWAY_FAST }
-    Swell { x: 0.42, radius: 0.72, sway: 0.045, phase: 0.0, speed: SWAY_SLOW }
-    Swell { x: 0.95, radius: 0.64, sway: 0.055, phase: 0.2, speed: SWAY_FAST }
-]
+@derive(Copy)
+struct Liquid { side: f32, surface: f32, sway: f32, moving: bool, seconds: f64 }
 
-priv fn paint_swells(mut c: ui.canvas.Ctx, swells: [Swell; 3], side: f32, surface: f32, ink: ui.Color, moving: bool) {
-    for swell in swells {
-        let from = swell.phase * ui.motion.TAU
-        let radius = swell.radius * side
-        c.arc(ui.canvas.Pt.new(swell.x * side, surface + radius), swell.sway * side, from, from + 0.02, ui.canvas.StrokeStyle {
-            width: 2.0 * radius
+fn bead_x(bead: u64) -> f32 { (1.0 + 2.0 * OVERHANG) * bead.to_f32() / (BEADS - 1).to_f32() - OVERHANG }
+
+fn Wave.angle(wave: Wave, bead: u64) -> f32 { (wave.phase - wave.turns * bead_x(bead)) * ui.motion.TAU }
+
+priv fn Wave.travelled(wave: Wave, seconds: f64) -> f32 {
+    let turns = wave.speed.to_f64() * seconds / ui.motion.TAU.to_f64()
+    ((turns - std.f64.floor(turns)) * ui.motion.TAU.to_f64()).to_f32()
+}
+
+fn paint_wave(mut c: ui.canvas.Ctx, wave: Wave, liquid: Liquid, ink: ui.Color) {
+    let side = liquid.side
+    let radius = BEAD_R * side
+    let middle = liquid.surface + radius
+    let frozen = if liquid.moving { 0.0 } else { wave.travelled(liquid.seconds) }
+    let style = ui.canvas.StrokeStyle { width: 2.0 * radius, ink, caps: ui.CAP_ROUND, drift: turning(wave.speed, !liquid.moving) }
+    for i in 0..BEADS {
+        let from = wave.angle(i) + frozen
+        c.arc(ui.canvas.Pt.new(side * bead_x(i), middle), wave.height * side * liquid.sway, from, from + 0.01, style)
+    }
+    if middle < side {
+        let bed = (middle + side) * 0.5
+        c.line(ui.canvas.Pt.new(0.0, bed), ui.canvas.Pt.new(side, bed), ui.canvas.StrokeStyle { width: side - middle, ink })
+    }
+}
+
+priv const DROP_R: f32 = 0.045
+priv const DROP_SLICES: u64 = 16
+priv const DROP_STRETCH: f32 = 0.05
+
+priv fn paint_drop(mut c: ui.canvas.Ctx, liquid: Liquid, ink: ui.Color) {
+    let side = liquid.side
+    let radius = DROP_R * side
+    let x = side * 0.5
+    let start = 0.0 - radius
+    let end = liquid.surface + 0.24 * side
+    for i in 0..DROP_SLICES {
+        let up = i.to_f32() / (DROP_SLICES - 1).to_f32()
+        let taper = 1.0 - up
+        let style = ui.canvas.StrokeStyle {
+            width: 2.0 * radius * taper * (1.0 + up * 0.35)
             ink
+            s1: 0.012
             caps: ui.CAP_ROUND
-            drift: turning(swell.speed, !moving)
-        })
+            drift: .Slide { period_ns: DROP_NS }
+        }
+        let top = start - up * radius * 2.6
+        c.line(ui.canvas.Pt.new(x, top), ui.canvas.Pt.new(x, end - up * (radius * 2.6 + DROP_STRETCH * side)), style)
     }
-    let bed = surface + 0.24 * side
-    if bed < side {
-        let middle = (bed + side) * 0.5
-        c.line(ui.canvas.Pt.new(0.0, middle), ui.canvas.Pt.new(side, middle), ui.canvas.StrokeStyle { width: side - bed, ink })
+}
+
+priv fn paint_liquid_in<Msg>(mut v: ui.View<Msg>, vessel: Vessel, side: f32, look: Look) {
+    let running = vessel.flow is .Running
+    let draining = vessel.flow is .Draining
+    let still = is_still(v)
+    let moving = running && !still
+    let level = v.spring("level", ui.clamp01(vessel.level) * (if draining { SETTLED } else { 1.0 }), LIQUID_BODY)
+    let sway = v.spring("sway", if running { 1.0 } else { 0.0 }, LIQUID_BODY)
+    let dim = v.spring("dim", if draining { DIMMED } else { 0.0 }, LIQUID_BODY)
+    v.canvas("liquid", ui.Size { w: side, h: side }) { mut c, time =>
+        let seconds = if still { 0.0 } else { time.seconds() }
+        let liquid = Liquid { side, surface: side * (1.0 - level * 0.92), sway, moving, seconds }
+        if level > 0.0 {
+            paint_wave(mut c, BACK, Liquid { surface: liquid.surface - 0.035 * side, ..liquid }, ui.Color.mix_srgb(look.accent_deep, look.page, dim))
+        }
+        if moving { paint_drop(mut c, liquid, look.accent) }
+        if level > 0.0 { paint_wave(mut c, FRONT, liquid, ui.Color.mix_srgb(look.accent, look.page, dim)) }
     }
+    v.decorative()
 }
 
 pub fn vessel<Msg>(mut v: ui.View<Msg>, key: str, vessel: Vessel, look: Look) {
     let side = vessel.side()
-    let moving = vessel.flow is .Running && !is_still(v)
-    v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, style: v.style(ui.Style { bg: .Some(look.page), corners: .Circle, clip_children: true }) }) { mut v =>
-        let level = v.spring("level", if vessel.flow is .Draining { 0.0 } else { ui.clamp01(vessel.level) }, LIQUID_BODY)
-        let surface = side * (1.0 - level * 0.92)
-        v.canvas("liquid", ui.Size { w: side, h: side }) { mut c, _ =>
-            if moving {
-                let x = side * 0.5
-                let style = ui.canvas.StrokeStyle { width: side * 0.05, ink: look.accent, s0: 0.0, s1: 0.06, caps: ui.CAP_ROUND, drift: .Slide { period_ns: DROP_NS } }
-                c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, surface + side * 0.1), style)
-            }
-            if level > 0.0 {
-                paint_swells(mut c, BACK, side, surface - 0.04 * side, look.accent_deep, moving)
-                paint_swells(mut c, FRONT, side, surface, look.accent, moving)
-            }
+    v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
+        v.stack("inset", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets.all(HAIRLINE) }) }) { mut v =>
+            let glass = v.style(ui.Style { bg: .Some(look.page), corners: .Circle, clip_children: true })
+            v.stack("glass", ui.Box { w: .Fill, h: .Fill, style: glass }) { mut v => paint_liquid_in(mut v, vessel, side - 2.0 * HAIRLINE, look) }
         }
-        v.decorative()
         let rim = v.style(ui.Style { corners: .Circle, border_w: 2.0, border: .Some(look.track) })
         v.rect("rim", ui.Box { w: .Fill, h: .Fill, style: rim })
         v.decorative()

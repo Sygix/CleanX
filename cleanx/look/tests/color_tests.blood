@@ -67,3 +67,12 @@ test "any two chart colours stay apart with and without red-green colour blindne
         }
     }
 }
+
+fn vividness(rgb: u32) -> f64 {
+    let seen = perceived(rgb, NORMAL)
+    std.f64.sqrt(seen[1] * seen[1] + seen[2] * seen[2])
+}
+
+test "no category is as vivid as the accent" {
+    for fill in cleanx.look.SERIES { assert vividness(fill) < 0.8 * vividness(cleanx.look.CRIMSON) }
+}

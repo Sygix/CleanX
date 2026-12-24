@@ -1,0 +1,30 @@
+namespace cleanx.look.vessel_tests
+
+fn top_at(wave: cleanx.look.Wave, travelled: f32, x: f32) -> f32 {
+    let highest: f32 = -1.0
+    let radius = cleanx.look.BEAD_R
+    for i in 0..cleanx.look.BEADS {
+        let angle = wave.angle(i) + travelled
+        let across = x - cleanx.look.bead_x(i) - wave.height * std.f32.cos(angle)
+        if across.abs() >= radius { continue }
+        highest = std.f32.max(highest, std.f32.sqrt(radius * radius - across * across) - radius - wave.height * std.f32.sin(angle))
+    }
+    highest
+}
+
+test "the liquid's surface has no kink and never leaves the vessel's width bare, whenever it is drawn" {
+    let step: f32 = 0.005
+    for wave in [cleanx.look.BACK, cleanx.look.FRONT] {
+        for moment in 0..24 {
+            let travelled = moment.to_f32() / 24.0 * ui.motion.TAU
+            let slope = (top_at(wave, travelled, step) - top_at(wave, travelled, 0.0)) / step
+            for i in 1..199 {
+                let x = i.to_f32() * step
+                let next = (top_at(wave, travelled, x + step) - top_at(wave, travelled, x)) / step
+                assert (next - slope).abs() < 0.2
+                assert top_at(wave, travelled, x).abs() < 1.2 * wave.height
+                slope = next
+            }
+        }
+    }
+}
