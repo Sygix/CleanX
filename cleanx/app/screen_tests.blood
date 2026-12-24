@@ -231,3 +231,15 @@ test "the title bar appears only when the system draws none" {
         assert at.x + at.w <= width && at.w > 0.0
     }
 }
+
+test "the pointer tells a button from a text field and from the page" {
+    let rig = Rig { state: State.new("/data") }
+    let w = scene_of(rig)
+    for (id, cursor) in [(path_id(), ui.PointerCursor.Text), (browse_id(), ui.PointerCursor.Pointer)] {
+        let .Some(at) = w.rect_of(id) else { assert false; return }
+        act(mut w, mut rig, .Move { x: at.x + at.w * 0.5, y: at.y + at.h * 0.5 })
+        assert w.pointer_cursor() == cursor
+    }
+    act(mut w, mut rig, .Move { x: 2.0, y: 2.0 })
+    assert w.pointer_cursor() == .Default
+}

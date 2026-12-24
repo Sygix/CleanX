@@ -1,3 +1,28 @@
+--- a/pkg/ui/app/runner.blood
++++ b/pkg/ui/app/runner.blood
+@@ -794,6 +794,14 @@
+     r.live[slot].id
+ }
+ 
++@budget(max_heap_allocs: 0)
++priv fn Runner.sync_cursors<WinId, Msg>(mut r: ui.app.Runner<WinId, Msg>) needs { ui.WindowHost } {
++    for at in 0..r.live.len() {
++        let cursor = r.live[at].session.scene.pointer_cursor()
++        let _ = r.live[at].sh.set_cursor(cursor)
++    }
++}
++
+ /// Internal turn-machine step 1: checks quit flag.
+ @budget(max_heap_allocs: 0)
+ pub fn Runner.should_exit<WinId, Msg>(r: ui.app.Runner<WinId, Msg>) -> bool { r.quit_flag }
+@@ -2653,6 +2661,7 @@
+     update: |mut S, move Msg, mut ui.Cmds<Msg>| -> (),
+ ) -> bool from {} needs { ui.WindowHost } {
+     if r.should_exit() { return false }
++    r.sync_cursors()
+     let clean = false
+     defer { if !clean { r.abort_turn() } }
+ 
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
 @@ -1313,9 +1313,20 @@
@@ -306,6 +331,25 @@
  uint64_t blood_ui_set_min_size(uint64_t host, float min_w_pt, float min_h_pt) {
      BORROW_SHELL(s, host);
      if (!s || !isfinite(min_w_pt) || !isfinite(min_h_pt)) return 0u;
+--- a/pkg/ui/step.blood
++++ b/pkg/ui/step.blood
+@@ -414,6 +414,16 @@
+     w.eph.hover
+ }
+ 
++/// The pointer shape for the hovered control: `Text` over a field, `Pointer` over a button.
++@budget(max_heap_allocs: 0)
++pub fn Scene.pointer_cursor<Msg>(w: ui.Scene<Msg>) -> ui.PointerCursor {
++    let id = w.eph.hover
++    if id.is_none() { return .Default }
++    for at in 0..w.slab.v.fields.len() { if w.slab.v.fields[at].id == id { return .Text } }
++    let .Some(node) = w.slab.v.decl.find(id) else { return .Default }
++    if w.slab.v.decl.kind[node.to_u64()] is .Button { .Pointer } else { .Default }
++}
++
+ /// Returns the currently focused control `Id`, or `Id.none()` when none is focused.
+ @budget(max_heap_allocs: 0)
+ pub fn Scene.focused<Msg>(w: ui.Scene<Msg>) -> ui.Id {
 --- a/pkg/ui/win/shell_win.c
 +++ b/pkg/ui/win/shell_win.c
 @@ -2368,6 +2368,8 @@
