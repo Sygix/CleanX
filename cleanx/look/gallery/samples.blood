@@ -67,7 +67,7 @@ fn rows(marked: u64) -> Vec<cleanx.look.TreeRow> {
         cleanx.look.TreeRow { key: 3, name: "Documents", kind: .Dir, leads: true, size: .Some(18 * GO), bar: 0.13, series: .Fifth }
         cleanx.look.TreeRow { key: 4, name: "Photos", kind: .Dir, leads: true, mark: .Reading, size: .Some(5 * GO), bar: 0.04, series: .Third }
         cleanx.look.TreeRow { key: 5, name: "node_modules", kind: .Dir, leads: true, size: .Some(2 * GO), bar: 0.02, note: "Se recrée tout seul" }
-        cleanx.look.TreeRow { key: 6, name: ".local", kind: .Dir, leads: true, mark: .Locked, size: .Some(812 * MO), bar: 0.01, note: "Protégé par CleanX" }
+        cleanx.look.TreeRow { key: 6, name: ".local", kind: .Dir, leads: true, mark: .Locked, size: .Some(812 * MO), bar: 0.01, note: "Protégé" }
         cleanx.look.TreeRow { key: 7, name: "derniere-video", kind: .Symlink, mark: .Plain, size: .Some(0), bar: 0.0 }
         cleanx.look.TreeRow { key: 8, name: "sauvegarde.sock", kind: .Other, size: .Some(0), bar: 0.0 }
         cleanx.look.TreeRow { key: 9, name: "lost+found", kind: .Dir, leads: true, mark: .Locked, size: .None, bar: 0.0, note: "Verrouillé" }

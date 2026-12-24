@@ -102,10 +102,10 @@ test "a row that cannot be ticked shows no box, ignores Space and says why" {
     for mark in [cleanx.look.RowMark.Locked, .Reading, .Plain] {
         let s = cleanx.look.stage_tests.stage()
         s.row.mark = mark
-        s.row.note = "Protégé par CleanX"
+        s.row.note = "Protégé"
         let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 600.0, 100.0)
         cleanx.look.stage_tests.show(mut w, s, draw_row)
-        assert cleanx.look.stage_tests.spoken(w, row()).contains("Protégé par CleanX")
+        assert cleanx.look.stage_tests.spoken(w, row()).contains("Protégé")
         w.input_with(mut s, .Focus { id: row() }, draw_row, cleanx.look.stage_tests.note)
         w.input_with(mut s, .Key { key: .Space }, draw_row, cleanx.look.stage_tests.note)
         w.input_with(mut s, .Down { x: cleanx.look.plan_row(600.0).check + 8.0, y: 15.0 }, draw_row, cleanx.look.stage_tests.note)

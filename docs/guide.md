@@ -22,7 +22,7 @@ A scan stays on the disk it started from. Other disks mounted inside the folder 
 - **Contenu** lists what is in the folder, **Plus gros fichiers** the largest files in it and below. Click **Nom** or **Taille** to sort, again to reverse.
 - The colours under the map are kinds of files, with their sizes. Click one to list its largest files; the map dims the rest. Click it again, or its cross above the list, to see every type.
 - The search field looks at the names in this folder and below.
-- What cannot be cleaned has a lock instead of a box, and says why: **Protégé par CleanX**, **Verrouillé**, **Accès partiel** (a locked folder is inside) or **Autre disque**.
+- What cannot be cleaned has a lock instead of a box, and says why: **Protégé**, **Verrouillé**, **Accès partiel** (a locked folder is inside) or **Autre disque**.
 - Some folders belong to the system or to someone else. **Autoriser…** asks your system for an administrator’s password, then CleanX reads their names and sizes, and nothing more. It never sees the password, and these folders cannot be cleaned.
 - **Se recrée tout seul** marks caches and `node_modules`: programs make them again when they need them. Nothing is ticked in advance.
 

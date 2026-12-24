@@ -45,7 +45,7 @@ priv fn row_note(a: Analysis, id: cleanx.core.NodeId, personal: Option<Vec<u8>>)
     match a.barrier(id) {
         .Locked | .Measured => return "Verrouillé"
         .HoldsLocked => return "Accès partiel"
-        .Protected => return "Protégé par CleanX"
+        .Protected => return "Protégé"
         .OtherDisk => return "Autre disque"
         .None => ()
     }
