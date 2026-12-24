@@ -1,0 +1,109 @@
+namespace cleanx.app
+
+priv layer Nothing: cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover {
+    fn list() -> Vec<cleanx.platform.Volume> fails { cleanx.platform.PlatformError } { fail .Unsupported }
+    fn space(_path: [u8]) -> cleanx.platform.Space fails { cleanx.platform.PlatformError } { fail .Unsupported }
+    fn all() -> Vec<Vec<u8>> fails { cleanx.platform.PlatformError } { fail .Os { errno: 5 } }
+    fn locate(path: [u8]) -> cleanx.platform.Located fails { cleanx.platform.PlatformError } {
+        cleanx.platform.Located { path: path.to_vec(), id: .None }
+    }
+    fn put(_path: [u8], _expect: cleanx.platform.Expected) -> cleanx.platform.Trashed fails { cleanx.platform.EntryError } {
+        fail .Unsupported
+    }
+    fn remove(_path: [u8], _expect: cleanx.platform.Expected, mut _report: cleanx.platform.RemoveReport)
+        fails { cleanx.platform.EntryError }
+    {
+        fail .Unsupported
+    }
+}
+
+test "history and settings failures are shown and stop neither a scan nor a cleanup" {
+    provide {
+        Quiet, cleanx.scan.Source.Memory(small_disk()), cleanx.platform.Volumes.Memory([]), cleanx.platform.Mounts.Memory([b"/"])
+        cleanx.platform.Places.Memory([]), cleanx.platform.Trash.Memory(erasable()), cleanx.platform.Remover.Memory([])
+        Journal.Memory(cleanx.history.Settings {}, .Some(.Full))
+    } {
+        let rig = Rig { state: State.new(""), orders: first_orders() }
+        scan_of(mut rig, b"/data")
+        settle(mut rig)
+        send(mut rig, .Mark { id: node_at(rig.state, "/data/notes.txt") })
+        send(mut rig, .Go { screen: .Cleanup })
+        settle(mut rig)
+        send(mut rig, .Clean)
+        send(mut rig, .PickSize { mode: .Apparent })
+        settle(mut rig)
+        assert cleanx.platform.Trash.Log.trashed().len() == 1 && total(rig.state) == 2650
+        for task in [HistoryTask.ReadSettings, HistoryTask.Record, HistoryTask.SaveSettings] {
+            assert rig.state.notices.contains(Notice.History { task, why: .Full })
+        }
+        assert rig.state.home.recent is .Failed(.Full)
+    }
+}
+
+test "a folder that cannot be scanned says why and leaves the previous result" {
+    let gone = small_disk()
+    gone.root_failure = .Some(.Denied)
+    let rig = Rig { state: State.new("") }
+    provide { Quiet, Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
+        provide { cleanx.scan.Source.Memory(small_disk()) } {
+            scan_of(mut rig, b"/data")
+            settle(mut rig)
+        }
+        provide { cleanx.scan.Source.Memory(gone) } {
+            scan_of(mut rig, b"/secret")
+            settle(mut rig)
+        }
+    }
+    assert notice_text(rig.state.notices[0]) == "Analyse de /secret impossible : accès refusé."
+    assert total(rig.state) == 5320 && rig.state.screen == .Analysis
+}
+
+test "without a guard nothing can be erased and the reason is kept" {
+    provide { Quiet, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
+        let rig = Rig { state: State.new(""), orders: first_orders() }
+        scan_of(mut rig, b"/data")
+        settle(mut rig)
+        assert rig.state.home.volumes is .Failed(.Unsupported)
+        send(mut rig, .Mark { id: node_at(rig.state, "/data/films") })
+        send(mut rig, .Go { screen: .Cleanup })
+        settle(mut rig)
+        assert rig.state.cleanup is .Unavailable { why: .Refused { error: .MountsUnreadable { .. } } }
+        send(mut rig, .Clean)
+        send(mut rig, .ConfirmClean)
+        assert rig.orders.is_empty() && rig.state.job is .Idle
+    }
+}
+
+test "a folder erased only in part stays in the tree and leads to an offer to scan again" {
+    let failures = [cleanx.platform.RemoveFailure { path: b"/data/films/long.mkv", errno: 13 }]
+    let stubborn = [known("/data/films", true, 2, .Partial { bytes: 300, failures: failures.to_vec() })]
+    provide {
+        Quiet, cleanx.scan.Source.Memory(small_disk()), cleanx.platform.Volumes.Memory([]), cleanx.platform.Mounts.Memory([b"/"])
+        cleanx.platform.Places.Memory([]), cleanx.platform.Trash.Memory([]), cleanx.platform.Remover.Memory(stubborn.to_vec())
+        Journal.Memory(cleanx.history.Settings { delete_mode: .Permanent }, .None)
+    } {
+        let rig = Rig { state: State.new(""), orders: first_orders() }
+        settle(mut rig)
+        scan_of(mut rig, b"/data")
+        settle(mut rig)
+        send(mut rig, .Mark { id: node_at(rig.state, "/data/films") })
+        send(mut rig, .Go { screen: .Cleanup })
+        settle(mut rig)
+        send(mut rig, .Clean)
+        settle(mut rig)
+        send(mut rig, .ConfirmClean)
+        settle(mut rig)
+        let .Finished { report, stale } = rig.state.cleanup else { assert false; return }
+        assert stale.folders == [b"/data/films".to_vec()] && stale.root == b"/data"
+        assert outcome_text(report.entries[0]).contains("erreur 13") && total(rig.state) == 5320
+        send(mut rig, .Rescan)
+        assert rig.state.job is .Scanning { .. }
+    }
+}
+
+test "settings chosen before the stored ones arrive are kept" {
+    let rig = Rig { state: State.new("") }
+    send(mut rig, .PickSize { mode: .Apparent })
+    tell(mut rig, .Settings { found: .Ok(cleanx.history.Settings {}) })
+    assert rig.state.settings.size_mode == .Apparent
+}

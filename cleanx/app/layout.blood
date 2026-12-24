@@ -1,0 +1,19 @@
+namespace cleanx.app
+
+pub const PAGE_PAD: f32 = 16.0
+pub const TABS_H: f32 = 40.0
+pub const NOTICE_H: f32 = 36.0
+pub const SUMMARY_H: f32 = 40.0
+pub const BANNER_H: f32 = 96.0
+pub const TOOLS_H: f32 = 36.0
+pub const FOOTER_H: f32 = 44.0
+pub const PANEL_W: f32 = 380.0
+pub const GAP: f32 = 10.0
+priv const MIN_TREE_H: f32 = 140.0
+
+pub fn tree_height(s: State) -> f32 {
+    let taken = PAGE_PAD * 2.0 + TABS_H + SUMMARY_H + TOOLS_H * 2.0 + FOOTER_H + GAP * 5.0
+    taken = taken + s.notices.len().to_f32() * (NOTICE_H + GAP)
+    if s.analysis is .Some(a) && !a.unreadable.is_empty() { taken = taken + BANNER_H + GAP }
+    std.num.max(s.height - taken, MIN_TREE_H)
+}

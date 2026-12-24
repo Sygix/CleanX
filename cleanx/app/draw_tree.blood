@@ -1,0 +1,83 @@
+namespace cleanx.app
+
+priv const MARK_W: f32 = 28.0
+priv const INDENT: f32 = 16.0
+priv const ARROW_W: f32 = 18.0
+priv const MAX_INDENT: u32 = 24
+
+priv fn indent_of(depth: u32) -> f32 { std.num.min(depth, MAX_INDENT).to_f32() * INDENT }
+
+priv fn tree_key(key: ui.KeyIn) -> Option<TreeKey> {
+    match key {
+        .Up => .Some(.Up)
+        .Down => .Some(.Down)
+        .PageUp => .Some(.PageUp)
+        .PageDown => .Some(.PageDown)
+        .Home => .Some(.First)
+        .End => .Some(.Last)
+        .Left => .Some(.Collapse)
+        .Right => .Some(.Expand)
+        .Space => .Some(.Mark)
+        .Enter => .Some(.Enter)
+        _ => .None
+    }
+}
+
+priv fn row_at(a: Analysis, y: f32) -> Option<cleanx.core.Row> {
+    let at = (a.list.offset() + ui.engine.units(y)) / ui.engine.units(ROW_H)
+    if at < 0 || at.to_u64() >= a.rows.len() { .None } else { .Some(a.rows[at.to_u64()]) }
+}
+
+priv fn press_at(a: Analysis, x: f32, y: f32, clicks: u32) -> ui.Reply<Msg> {
+    let .Some(row) = row_at(a, y) else { return .Take }
+    let arrow = MARK_W + indent_of(row.depth)
+    if x < MARK_W { return .Send(.Mark { id: row.id }) }
+    if x >= arrow && x < arrow + ARROW_W && a.is_folder(row.id) { return .Send(.Toggle { id: row.id }) }
+    if clicks == 2 { return .Send(.ViewFolder { id: row.id }) }
+    .Send(.Click { id: row.id })
+}
+
+priv fn respond(a: Analysis, e: ui.InputEvent) -> ui.Reply<Msg> {
+    match e.kind {
+        .Down { button: .Left, clicks } => press_at(a, e.x, e.y, clicks)
+        .Wheel { dy, .. } => .Send(.Wheel { dy })
+        .Key { key, .. } => {
+            if e.mods != (ui.Mods {}) { return .Pass }
+            let .Some(press) = tree_key(key) else { return .Pass }
+            .Send(.Press { key: press })
+        }
+        _ => .Pass
+    }
+}
+
+priv fn draw_tree(a: Analysis, list_h: f32, mut v: ui.View<Msg>) {
+    if a.rows.is_empty() { say(mut v, "empty", .Muted, "Aucun fichier ne correspond à ces critères.") }
+    v.col("tree", ui.Box { h: .Fixed(list_h) }) { mut v =>
+        let seen = a.list.shown()
+        v.list("rows", ui.Box { h: .Fixed(list_h) }, seen) { mut v =>
+            for at in seen.first..seen.end { draw_row(a, a.rows[at], at, mut v) }
+        }
+    }
+    v.on_input { move e => respond(a, e) }
+}
+
+priv fn mark_text(a: Analysis, id: cleanx.core.NodeId) -> str {
+    if a.marked.contains(id) { "[x]" } else if a.is_covered(id) { "[·]" } else { "[  ]" }
+}
+
+priv fn draw_row(a: Analysis, row: cleanx.core.Row, at: u64, mut v: ui.View<Msg>) {
+    let style = row_style(mut v, a.selected == row.id)
+    v.row_ix(at, ui.Box { h: .Fixed(ROW_H), align: .Center, style }) { mut v =>
+        cell(mut v, "mark", .Body, mark_text(a, row.id), .Fixed(MARK_W + indent_of(row.depth)))
+        let arrow = if !a.is_folder(row.id) { "" } else if a.is_open(row.id) { "-" } else { "+" }
+        cell(mut v, "arrow", .Muted, arrow, .Fixed(ARROW_W))
+        let name = if row.id == cleanx.core.ROOT { shown(a.tree.path(row.id)) } else { shown(a.tree.name(row.id)) }
+        let note = match a.tree.gap(row.id) {
+            .None => ""
+            .Unreadable { .. } => " (illisible)"
+            .MountPoint => " (autre disque)"
+        }
+        cell(mut v, "name", .Body, "$name$note", .Fill)
+        cell(mut v, "size", .Muted, cleanx.core.format_bytes(a.tree.size(row.id, a.mode)), .Fixed(90.0))
+    }
+}

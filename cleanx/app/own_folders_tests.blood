@@ -1,0 +1,31 @@
+namespace cleanx.app
+
+priv fn upwards(from: str) -> Vec<str> {
+    let seen: Vec<str> = []
+    let at = std.bytes.of_str(from)
+    while above(at) is .Some(parent) {
+        seen.push(shown(parent))
+        at = parent
+    }
+    seen
+}
+
+test "going up from any folder ends at the top of the disk" {
+    assert upwards("/a/b//c/") == ["/a/b/", "/a", "/"]
+    assert upwards("/a") == ["/"]
+    assert upwards("/").is_empty() && upwards("").is_empty() && upwards("relative").is_empty()
+    assert child_path(b"/", b"a") == b"/a" && child_path(b"/a", b"b") == b"/a/b"
+}
+
+priv fn read(words: Vec<str>) -> Options fails { OptionError } { read_options([std.bytes.of_str(word) for word in words])? }
+
+test "a picture without a screen refuses to use the real data folder" {
+    let refused = try read(["--headless-render", "a.png"])
+    assert refused is .Err(.HeadlessWithoutData)
+    let options = read(["--data", "/tmp/d", "--headless-render", "a.png", "--frames", "20", "/scan"])?
+    assert options.headless && options.data == .Some(b"/tmp/d") && options.folder == .Some(b"/scan")
+    let unknown = try read(["--dta", "/tmp/d"])
+    assert unknown is .Err(.Unknown { .. })
+    let cut = try read(["--data"])
+    assert cut is .Err(.MissingValue { .. })
+}

@@ -1,0 +1,114 @@
+namespace cleanx.app
+
+priv const SORT_LABELS: [str; 3] = ["Plus gros", "Plus petits", "Nom"]
+priv const MINIMUM_LABELS: [str; 5] = ["Tout", "1 Mio", "10 Mio", "100 Mio", "1 Gio"]
+priv const PANELS: [Panel; 4] = [.Contents, .Files, .Extensions, .Sizes]
+priv const PANEL_LABELS: [str; 4] = ["Contenu", "Fichiers", "Types", "Tailles"]
+priv const MAX_LISTED_GAPS: u64 = 200
+
+priv fn draw_analysis(s: State, mut v: ui.View<Msg>) {
+    if s.job is .Scanning { .. } {
+        draw_job(s, mut v)
+        return
+    }
+    let .Some(a) = s.analysis else {
+        say(mut v, "none", .Muted, "Choisissez un dossier à analyser dans l'accueil.")
+        return
+    }
+    draw_summary(s, a, mut v)
+    if !a.unreadable.is_empty() { draw_gaps(a, mut v) }
+    v.row("trail", ui.Box { h: .Fixed(TOOLS_H), gap: 4.0, align: .Center }) { mut v =>
+        let trail = a.trail(a.viewed)
+        for at in 0..trail.len() {
+            let name = if at == 0 { shown(a.tree.path(trail[at])) } else { shown(a.tree.name(trail[at])) }
+            v.row_ix(at, ui.Box { w: .Hug }) { mut v =>
+                action(mut v, "open", .Link, name, true, .ViewFolder { id: trail[at] })
+            }
+        }
+    }
+    v.row("tools", ui.Box { h: .Fixed(TOOLS_H), gap: GAP, align: .Center }) { mut v =>
+        entry(mut v, "search", "Rechercher", a.text) { move text => .Search { text } }
+        choice(mut v, "minimum", MINIMUM_LABELS, MINIMUMS, a.minimum(), 330.0) { size => .PickMinimum { size } }
+        choice(mut v, "sort", SORT_LABELS, SORTS, a.sort, 240.0) { sort => .PickSort { sort } }
+    }
+    let list_h = tree_height(s)
+    v.row("body", ui.Box { h: .Fixed(list_h), gap: GAP, align: .Start }) { mut v =>
+        v.col("left", ui.Box { h: .Fixed(list_h) }) { mut v => draw_tree(a, list_h, mut v) }
+        v.col("panel", ui.Box { w: .Fixed(PANEL_W), h: .Fixed(list_h), gap: GAP }) { mut v => draw_panel(a, mut v) }
+    }
+    draw_selection(s, a, mut v)
+}
+
+priv fn draw_summary(s: State, a: Analysis, mut v: ui.View<Msg>) {
+    v.row("summary", ui.Box { h: .Fixed(SUMMARY_H), gap: GAP, align: .Center }) { mut v =>
+        let root = cleanx.core.ROOT
+        say(mut v, "total", .Title, cleanx.core.format_bytes(a.tree.size(root, a.mode)))
+        let files = amount(a.tree.file_count(root), "fichier", "fichiers")
+        let folders = amount(a.tree.dir_count(root), "dossier", "dossiers")
+        cell(mut v, "counts", .Muted, "$files, $folders, en ${cleanx.core.format_duration_ms(a.duration_ms)}", .Fill)
+        action(mut v, "again", .Secondary, "Analyser à nouveau", s.can_scan(), .Rescan)
+    }
+}
+
+priv fn draw_gaps(a: Analysis, mut v: ui.View<Msg>) {
+    v.col("gaps", ui.Box { h: .Fixed(BANNER_H), gap: 4.0 }) { mut v =>
+        let count = amount(a.unreadable.len(), "dossier illisible", "dossiers illisibles")
+        say(mut v, "title", .Strong, "Analyse partielle : $count. L'espace réel est plus grand.")
+        v.scroll("paths", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
+            let listed = std.num.min(a.unreadable.len(), MAX_LISTED_GAPS)
+            for at in 0..listed {
+                v.row_ix(at, ui.Box {}) { mut v => say(mut v, "path", .Muted, shown(a.tree.path(a.unreadable[at]))) }
+            }
+            if listed < a.unreadable.len() {
+                say(mut v, "more", .Muted, "et ${cleanx.core.format_count(a.unreadable.len() - listed)} autres")
+            }
+        }
+    }
+}
+
+priv fn draw_entry(a: Analysis, key: str, at: u64, id: cleanx.core.NodeId, mut v: ui.View<Msg>) {
+    let style = row_style(mut v, a.selected == id)
+    v.row_at(key, at, ui.Box { gap: GAP, align: .Center, style }) { mut v =>
+        action(mut v, "pick", .Link, shown(a.tree.name(id)), true, .Select { id })
+        v.space()
+        say(mut v, "size", .Muted, cleanx.core.format_bytes(a.tree.size(id, a.mode)))
+    }
+}
+
+priv fn draw_panel(a: Analysis, mut v: ui.View<Msg>) {
+    choice(mut v, "tabs", PANEL_LABELS, PANELS, a.panel, PANEL_W) { panel => .ShowPanel { panel } }
+    v.scroll("list", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
+        match a.panel {
+            .Contents => for at in 0..a.charts.contents.len() { draw_entry(a, "child", at, a.charts.contents[at], mut v) }
+            .Files => for at in 0..a.charts.files.len() { draw_entry(a, "file", at, a.charts.files[at], mut v) }
+            .Extensions => for at in 0..a.charts.extensions.len() {
+                let share = a.charts.extensions[at]
+                v.row_at("extension", at, ui.Box { gap: GAP }) { mut v =>
+                    let name = if share.extension.is_empty() { "sans extension" } else { ".${shown(share.extension)}" }
+                    cell(mut v, "name", .Body, name, .Fill)
+                    say(mut v, "size", .Muted, "${amount(share.files, "fichier", "fichiers")}, ${cleanx.core.format_bytes(share.size)}")
+                }
+            }
+            .Sizes => for at in 0..a.charts.sizes.len() {
+                let bucket = a.charts.sizes[at]
+                v.row_at("bucket", at, ui.Box { gap: GAP, align: .Center }) { mut v =>
+                    let label = "À partir de ${cleanx.core.format_bytes(bucket.min)}"
+                    action(mut v, "pick", .Link, label, true, .PickBucket { at })
+                    v.space()
+                    say(mut v, "size", .Muted, "${amount(bucket.files, "fichier", "fichiers")}, ${cleanx.core.format_bytes(bucket.size)}")
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_selection(s: State, a: Analysis, mut v: ui.View<Msg>) {
+    v.row("selection", ui.Box { h: .Fixed(FOOTER_H), gap: GAP, align: .Center }) { mut v =>
+        let size = cleanx.core.format_bytes(a.tree.size(a.selected, a.mode))
+        cell(mut v, "path", .Body, "${shown(a.tree.path(a.selected))}, $size", .Fill)
+        let label = if a.marked.contains(a.selected) { "Retirer du nettoyage" } else { "Ajouter au nettoyage" }
+        action(mut v, "mark", .Secondary, label, a.selected != cleanx.core.ROOT, .Mark { id: a.selected })
+        let marked = amount(a.marked.len(), "élément", "éléments")
+        action(mut v, "review", .Primary, "Nettoyer $marked", !a.marked.is_empty(), .Go { screen: .Cleanup })
+    }
+}

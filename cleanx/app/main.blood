@@ -1,0 +1,41 @@
+namespace cleanx.app
+
+bundle System = {
+    std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemProcess, std.sys.Clock.Live, std.os.Libc,
+    cleanx.platform.PlatformSys, ui.WindowHost, Bell, std.tasks.PoolTasks
+}
+
+priv fn start(options: Options) -> u8
+    needs {
+        std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc, cleanx.platform.PlatformSys, ui.WindowHost, Bell,
+        std.tasks.Tasks
+    }
+{
+    let own = usual_folders(options.data.clone())
+    provide {
+        cleanx.scan.Source.Live, cleanx.platform.Volumes.Live, cleanx.platform.Mounts.Live, cleanx.platform.Places.Live,
+        cleanx.platform.Trash.Live(own.trash.clone()), cleanx.platform.Remover.Live, Journal.Live(own.data.clone())
+    } {
+        let state = State.new("")
+        let orders = first_orders()
+        if options.folder is .Some(folder) {
+            let cmds = ui.Cmds.new<Msg>()
+            start_scan(mut state, folder.clone(), mut cmds, mut orders)
+        }
+        run(mut state, own, options.headless, move orders)
+    }
+}
+
+pub fn main() -> u8 {
+    provide { System } {
+        let args: Vec<Vec<u8>> = [word.view_of().to_vec() for word in std.os.args_bytes()]
+        let read = try read_options(args)
+        match move read {
+            .Ok(options) => start(options)
+            .Err(error) => {
+                std.sys.Stdio.write_err_bytes(std.bytes.of_str("${option_error_text(error)}\n")) catch { std.sys.IoError { .. } => return 1 }
+                2
+            }
+        }
+    }
+}

@@ -1,0 +1,62 @@
+namespace cleanx.app
+
+pub fn start_scan(mut s: State, move path: Vec<u8>, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    if path.is_empty() || !s.can_scan() { return }
+    let ticket = take_ticket(mut s)
+    orders.push(.Scan { ticket, path: path.clone() })
+    s.home.path = std.text.from_utf8_lossy(path)
+    s.home.browser = .None
+    s.job = .Scanning { ticket, path, counts: cleanx.scan.Counts {}, stop: .Keep }
+    s.screen = .Analysis
+    cmds.focus(cancel_id())
+}
+
+priv fn scan_volume(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    let path: Vec<u8> = []
+    if s.home.volumes is .Ready(volumes) && at < volumes.len() { path = volumes[at].mount_point.clone() }
+    start_scan(mut s, path, mut cmds, mut orders)
+}
+
+priv fn scan_recent(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    let path: Vec<u8> = []
+    if s.home.recent is .Ready(events) && at < events.len() && events[at].event is .Scan(record) { path = record.path.clone() }
+    start_scan(mut s, path, mut cmds, mut orders)
+}
+
+priv fn scan_browsed(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    let path: Vec<u8> = []
+    if s.home.browser is .Some(browser) { path = browser.at.clone() }
+    start_scan(mut s, path, mut cmds, mut orders)
+}
+
+priv fn rescan(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    let path: Vec<u8> = []
+    if s.analysis is .Some(a) { path = a.tree.path(cleanx.core.ROOT) }
+    start_scan(mut s, path, mut cmds, mut orders)
+}
+
+pub fn reload_volumes(mut s: State, mut orders: Vec<Order>) {
+    if s.home.volumes is .Waiting { return }
+    s.home.volumes = .Waiting
+    orders.push(.ReadVolumes)
+}
+
+priv fn browse(mut s: State, at: [u8], mut orders: Vec<Order>) {
+    let request = take_ticket(mut s)
+    orders.push(.ReadFolder { request, path: at.to_vec() })
+    s.home.browser = .Some(Browser { request, at: at.to_vec() })
+}
+
+priv fn browse_into(mut s: State, at: u64, mut orders: Vec<Order>) {
+    let into: Option<Vec<u8>> = .None
+    if s.home.browser is .Some(browser) && browser.names is .Ready(names) && at < names.len() {
+        into = .Some(child_path(browser.at, names[at]))
+    }
+    if into is .Some(path) { browse(mut s, path, mut orders) }
+}
+
+priv fn browse_up(mut s: State, mut orders: Vec<Order>) {
+    let parent: Option<Vec<u8>> = .None
+    if s.home.browser is .Some(browser) { parent = above(browser.at) }
+    if parent is .Some(path) { browse(mut s, path, mut orders) }
+}

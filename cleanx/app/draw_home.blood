@@ -1,0 +1,90 @@
+namespace cleanx.app
+
+priv fn draw_home(s: State, mut v: ui.View<Msg>) {
+    let free = s.can_scan()
+    v.row("choose", ui.Box { h: .Hug, gap: GAP, align: .Center }) { mut v =>
+        entry(mut v, "path", "Dossier à analyser", s.home.path) { move text => .TypePath { text } }
+        v.key(.Enter, ui.Mods {}, .ScanTyped)
+        action(mut v, "browse", .Secondary, "Parcourir…", true, .Browse)
+        action(mut v, "scan", .Primary, "Analyser", free && !std.text.trim(s.home.path).is_empty(), .ScanTyped)
+    }
+    v.scroll("lists", ui.Box { h: .Fill, gap: GAP }) { mut v =>
+        v.row("disks", ui.Box { gap: GAP, align: .Center }) { mut v =>
+            say(mut v, "title", .Title, "Disques")
+            action(mut v, "reload", .Secondary, "Actualiser", !(s.home.volumes is .Waiting), .ReloadVolumes)
+        }
+        draw_volumes(s, free, mut v)
+        say(mut v, "recent", .Title, "Activité récente")
+        draw_recent(s, free, mut v)
+    }
+}
+
+priv fn draw_volumes(s: State, free: bool, mut v: ui.View<Msg>) {
+    match s.home.volumes {
+        .Waiting => say(mut v, "wait", .Muted, "Lecture des disques… Un disque réseau qui ne répond pas peut la retarder.")
+        .Failed(why) => say(mut v, "failed", .Strong, "Disques indisponibles : ${platform_error_text(why)}.")
+        .Ready(volumes) => {
+            if volumes.is_empty() { say(mut v, "none", .Muted, "Aucun disque trouvé.") }
+            for at in 0..volumes.len() {
+                let volume = volumes[at]
+                v.row_at("volume", at, ui.Box { gap: GAP, align: .Center }) { mut v =>
+                    cell(mut v, "name", .Strong, shown(volume.mount_point), .Fixed(240.0))
+                    ui.kit.progress_bar(
+                        mut v, "used", volume.space.used.to_f32() / std.num.max(volume.space.total, 1).to_f32(), 160.0, THEME,
+                    )
+                    let used = cleanx.core.format_bytes(volume.space.used)
+                    let available = cleanx.core.format_bytes(volume.space.available)
+                    cell(mut v, "space", .Body, "$used utilisés, $available disponibles", .Fill)
+                    action(mut v, "scan", .Secondary, "Analyser", free, .ScanVolume { at })
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_recent(s: State, free: bool, mut v: ui.View<Msg>) {
+    match s.home.recent {
+        .Waiting => say(mut v, "reading", .Muted, "Lecture de l'historique…")
+        .Failed(why) => say(mut v, "unread", .Strong, history_problem(.Read, why))
+        .Ready(events) => {
+            if events.is_empty() { say(mut v, "nothing", .Muted, "Aucune analyse pour l'instant.") }
+            for at in 0..events.len() {
+                let past = events[at]
+                v.row_at("event", at, ui.Box { gap: GAP, align: .Center }) { mut v =>
+                    cell(mut v, "date", .Muted, past.date, .Fixed(130.0))
+                    cell(mut v, "what", .Body, event_text(past.event), .Fill)
+                    if past.event is .Scan(_) { action(mut v, "again", .Secondary, "Analyser", free, .ScanRecent { at }) }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_browser(s: State, mut v: ui.View<Msg>) {
+    let .Some(browser) = s.home.browser else { return }
+    ui.kit.dialog(mut v, "browser", true, "Choisir un dossier", THEME, .CloseBrowser) { mut v => draw_folders(s, browser, mut v) }
+}
+
+priv fn draw_folders(s: State, browser: Browser, mut v: ui.View<Msg>) {
+    say(mut v, "at", .Strong, shown(browser.at))
+    v.scroll("names", ui.Box { h: .Fixed(280.0), gap: 4.0 }) { mut v =>
+        match browser.names {
+            .Waiting => say(mut v, "wait", .Muted, "Lecture du dossier… Un disque réseau peut la retarder.")
+            .Failed(why) => say(mut v, "failed", .Strong, "Lecture impossible : ${scan_failure_text(why)}.")
+            .Ready(names) => {
+                if names.is_empty() { say(mut v, "none", .Muted, "Aucun sous-dossier.") }
+                for at in 0..names.len() {
+                    v.row_at("name", at, ui.Box {}) { mut v =>
+                        action(mut v, "open", .Secondary, shown(names[at]), true, .BrowseInto { at })
+                    }
+                }
+            }
+        }
+    }
+    v.row("actions", ui.Box { gap: GAP }) { mut v =>
+        action(mut v, "up", .Secondary, "Dossier parent", above(browser.at) is .Some(_), .BrowseUp)
+        v.space()
+        action(mut v, "close", .Secondary, "Annuler", true, .CloseBrowser)
+        action(mut v, "scan", .Primary, "Analyser", s.can_scan() && browser.names is .Ready(_), .ScanBrowsed)
+    }
+}

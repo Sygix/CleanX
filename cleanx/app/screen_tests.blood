@@ -1,0 +1,133 @@
+namespace cleanx.app
+
+priv fn wide_disk(entries: u64) -> cleanx.scan.MemoryTree {
+    let disk = cleanx.scan.MemoryTree.new(entry_of("", true, 0, 1))
+    for at in 0..entries { let _ = disk.add(0, entry_of("f${at + 100_000}", false, 10, at + 2)) }
+    disk
+}
+
+priv fn opened(move disk: cleanx.scan.MemoryTree) -> Rig needs { std.tasks.Tasks, std.sys.Clock } {
+    let rig = Rig { state: State.new("") }
+    provide { cleanx.scan.Source.Memory(disk), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
+        scan_of(mut rig, b"/data")
+        settle(mut rig)
+    }
+    rig
+}
+
+priv fn draw_rig(rig: Rig, mut v: ui.View<Msg>) { draw(rig.state, mut v) }
+
+priv fn on(mut rig: Rig, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    update(mut rig.state, move msg, mut cmds, mut rig.orders)
+    cmds
+}
+
+priv fn show_frame(mut w: ui.Scene<Msg>, rig: Rig) {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(rig, mut shell, ui.OutlineText {}, draw_rig)
+}
+
+priv fn act(mut w: ui.Scene<Msg>, mut rig: Rig, input: ui.Input) {
+    w.input_with(mut rig, input, draw_rig, on)
+    show_frame(mut w, rig)
+    show_frame(mut w, rig)
+}
+
+priv fn type_key(mut w: ui.Scene<Msg>, mut rig: Rig, key: ui.KeyIn) { act(mut w, mut rig, .Key { key }) }
+
+priv fn selected_path(rig: Rig) -> str { if rig.state.analysis is .Some(a) { shown(a.tree.path(a.selected)) } else { "" } }
+
+priv fn scene_of(rig: Rig) -> ui.Scene<Msg> {
+    let w = ui.Scene.open<Msg>(4096, 1180.0, 760.0)
+    w.prefer(.Instant)
+    show_frame(mut w, rig)
+    w
+}
+
+test "the tree is driven by the usual keys" {
+    let rig = provide { Quiet } { opened(small_disk()) }
+    let w = scene_of(rig)
+    act(mut w, mut rig, .Focus { id: tree_id() })
+    assert w.focused() == tree_id()
+    type_key(mut w, mut rig, .Down)
+    assert selected_path(rig) == "/data/films"
+    type_key(mut w, mut rig, .Right)
+    type_key(mut w, mut rig, .Right)
+    assert selected_path(rig) == "/data/films/long.mkv"
+    type_key(mut w, mut rig, .Space)
+    assert marked_ids(rig.state) == [node_at(rig.state, "/data/films/long.mkv")]
+    type_key(mut w, mut rig, .Left)
+    assert selected_path(rig) == "/data/films"
+    type_key(mut w, mut rig, .Enter)
+    let .Some(a) = rig.state.analysis else { assert false; return }
+    assert a.viewed == node_at(rig.state, "/data/films")
+    type_key(mut w, mut rig, .Left)
+    type_key(mut w, mut rig, .End)
+    assert selected_path(rig) == "/data/notes.txt" && w.focused() == tree_id()
+}
+
+test "a click selects the row under the pointer and the box in front of it marks it" {
+    let rig = provide { Quiet } { opened(small_disk()) }
+    let w = scene_of(rig)
+    let .Some(tree) = w.rect_of(tree_id()) else { assert false; return }
+    let y = tree.y + ROW_H * 2.5
+    act(mut w, mut rig, .Down { x: tree.x + 200.0, y })
+    act(mut w, mut rig, .Up { x: tree.x + 200.0, y })
+    assert selected_path(rig) == "/data/notes.txt" && marked_ids(rig.state).is_empty()
+    act(mut w, mut rig, .Down { x: tree.x + 5.0, y })
+    act(mut w, mut rig, .Up { x: tree.x + 5.0, y })
+    assert marked_ids(rig.state) == [node_at(rig.state, "/data/notes.txt")]
+}
+
+test "a folder of 100,000 entries builds only the rows in view, at the top and at the end" {
+    let rig = provide { Quiet } { opened(wide_disk(100_000)) }
+    let w = scene_of(rig)
+    let .Some(a) = rig.state.analysis else { assert false; return }
+    assert a.rows.len() == 100_001 && w.node_count() < 1000
+    act(mut w, mut rig, .Focus { id: tree_id() })
+    type_key(mut w, mut rig, .End)
+    assert selected_path(rig).starts_with("/data/f") && w.node_count() < 1000
+    let .Some(b) = rig.state.analysis else { assert false; return }
+    assert b.cursor == .Some(100_000) && b.list.shown().end == 100_001 && b.list.shown().first > 99_000
+}
+
+test "Escape closes the folder browser and gives the focus back to its button" {
+    let rig = Rig { state: State.new("") }
+    let w = scene_of(rig)
+    act(mut w, mut rig, .Activate { id: browse_id() })
+    assert rig.state.home.browser is .Some(_) && w.focused() == browser_close_id()
+    type_key(mut w, mut rig, .Escape)
+    assert rig.state.home.browser is .None && w.focused() == browse_id()
+}
+
+test "clearing the history asks first, with the focus on the way out" {
+    let rig = Rig { state: State.new("") }
+    let w = scene_of(rig)
+    send(mut rig, .Go { screen: .Settings })
+    w = scene_of(rig)
+    act(mut w, mut rig, .Activate { id: clear_id() })
+    assert rig.state.clearing && w.focused() == clear_cancel_id()
+    type_key(mut w, mut rig, .Enter)
+    assert !rig.state.clearing && rig.orders.is_empty() && w.focused() == clear_id()
+}
+
+test "the permanent deletion dialog erases nothing on Escape and gives the focus back" {
+    let rig = provide { Quiet } { opened(small_disk()) }
+    send(mut rig, .Mark { id: node_at(rig.state, "/data/films") })
+    send(mut rig, .Go { screen: .Cleanup })
+    provide {
+        Quiet, cleanx.scan.Source.Memory(small_disk()), cleanx.platform.Volumes.Memory([]), cleanx.platform.Mounts.Memory([b"/"])
+        cleanx.platform.Places.Memory([]), cleanx.platform.Trash.Memory([]), cleanx.platform.Remover.Memory([])
+        Journal.Memory(cleanx.history.Settings {}, .None)
+    } {
+        settle(mut rig)
+        send(mut rig, .PickMode { mode: .Permanent })
+        send(mut rig, .Clean)
+        settle(mut rig)
+    }
+    let w = scene_of(rig)
+    act(mut w, mut rig, .Focus { id: confirm_cancel_id() })
+    assert w.focused() == confirm_cancel_id()
+    type_key(mut w, mut rig, .Escape)
+    assert !rig.state.is_confirming() && rig.orders.is_empty() && w.focused() == clean_id()
+}

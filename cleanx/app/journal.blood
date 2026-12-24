@@ -1,0 +1,71 @@
+namespace cleanx.app
+
+pub shareable service Journal {
+    fn recent(n: u64) -> Vec<cleanx.history.Event> fails { cleanx.history.StoreError };
+    fn record_scan(record: cleanx.history.ScanRecord) fails { cleanx.history.StoreError };
+    fn record_cleanup(record: cleanx.history.CleanupRecord) fails { cleanx.history.StoreError };
+    fn clear() fails { cleanx.history.StoreError };
+    fn settings() -> cleanx.history.Settings fails { cleanx.history.StoreError };
+    fn save_settings(settings: cleanx.history.Settings) fails { cleanx.history.StoreError };
+}
+
+priv const FILE_NAME: str = "cleanx.db"
+
+priv fn open_store(folder: Option<Vec<u8>>) -> cleanx.history.Store
+    needs { std.sys.Fs, std.sys.Clock, std.os.Libc }
+    fails { cleanx.history.StoreError }
+{
+    let .Some(at) = folder else { fail .Inaccessible }
+    let folder_text = std.text.from_utf8_slice(at) catch { std.Malformed { .. } => fail .Inaccessible }
+    cleanx.history.Store.open("$folder_text/$FILE_NAME")?
+}
+
+pub layer Journal.Live(move folder: Option<Vec<u8>>): Journal needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    fn recent(n: u64) -> Vec<cleanx.history.Event> fails { cleanx.history.StoreError } { open_store(folder)?.recent(n)? }
+    fn record_scan(record: cleanx.history.ScanRecord) fails { cleanx.history.StoreError } { open_store(folder)?.record_scan(record)? }
+    fn record_cleanup(record: cleanx.history.CleanupRecord) fails { cleanx.history.StoreError } {
+        open_store(folder)?.record_cleanup(record)?
+    }
+    fn clear() fails { cleanx.history.StoreError } { open_store(folder)?.clear()? }
+    fn settings() -> cleanx.history.Settings fails { cleanx.history.StoreError } { open_store(folder)?.settings()? }
+    fn save_settings(settings: cleanx.history.Settings) fails { cleanx.history.StoreError } { open_store(folder)?.save_settings(settings)? }
+}
+
+priv struct Ledger {
+    events: Vec<cleanx.history.Event> = []
+    saved: Option<cleanx.history.Settings> = .None
+}
+
+pub layer Journal.Memory(move initial: cleanx.history.Settings, broken: Option<cleanx.history.StoreError>): Journal {
+    let ledger: Shared<Mutex<Ledger>> = Shared.new_mutex<Ledger>(Ledger {})
+
+    fn recent(n: u64) -> Vec<cleanx.history.Event> fails { cleanx.history.StoreError } {
+        if broken is .Some(why) { fail why }
+        Shared.with_mutex(ledger) { mut l =>
+            let events = l.events.clone()
+            events.reverse()
+            events.truncate(n)
+            events
+        }
+    }
+    fn record_scan(record: cleanx.history.ScanRecord) fails { cleanx.history.StoreError } {
+        if broken is .Some(why) { fail why }
+        Shared.with_mutex(ledger) { mut l => l.events.push(.Scan(record.clone())) }
+    }
+    fn record_cleanup(record: cleanx.history.CleanupRecord) fails { cleanx.history.StoreError } {
+        if broken is .Some(why) { fail why }
+        Shared.with_mutex(ledger) { mut l => l.events.push(.Cleanup(record.clone())) }
+    }
+    fn clear() fails { cleanx.history.StoreError } {
+        if broken is .Some(why) { fail why }
+        Shared.with_mutex(ledger) { mut l => l.events.clear() }
+    }
+    fn settings() -> cleanx.history.Settings fails { cleanx.history.StoreError } {
+        if broken is .Some(why) { fail why }
+        Shared.with_mutex(ledger) { mut l => l.saved ?? initial }
+    }
+    fn save_settings(settings: cleanx.history.Settings) fails { cleanx.history.StoreError } {
+        if broken is .Some(why) { fail why }
+        Shared.with_mutex(ledger) { mut l => l.saved = .Some(settings) }
+    }
+}

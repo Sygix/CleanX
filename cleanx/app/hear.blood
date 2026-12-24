@@ -1,0 +1,180 @@
+namespace cleanx.app
+
+pub fn hear(mut s: State, move news: News, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    match move news {
+        .Volumes { found } => {
+            s.home.volumes = match move found {
+                .Ok(volumes) => .Ready(volumes)
+                .Err(why) => .Failed(why)
+            }
+        }
+        .Folder { request, found } => hear_folder(mut s, request, found)
+        .Guard { request, found } => hear_guard(mut s, request, found)
+        .Scanned(run) => hear_scan(mut s, run, mut cmds, mut orders)
+        .Surveyed { ticket, survey } => hear_survey(mut s, ticket, survey, mut cmds)
+        .Cleaned { ticket, report } => hear_cleanup(mut s, ticket, report, mut cmds, mut orders)
+        .History { found } => {
+            s.home.recent = match move found {
+                .Ok(events) => .Ready(events)
+                .Err(why) => .Failed(why)
+            }
+        }
+        .Settings { found } => hear_settings(mut s, found)
+        .Written { task, done } => {
+            if done is .Err(why) { notify(mut s, .History { task, why }) }
+            if task == .Clear && done is .Ok(_) { notify(mut s, .HistoryCleared) }
+            if task != .SaveSettings { orders.push(.ReadHistory) }
+        }
+    }
+}
+
+priv fn hear_folder(
+    mut s: State, request: u64, move found: Result<cleanx.scan.Subfolders, cleanx.scan.ScanFailure>,
+) {
+    let .Some(browser) = s.home.browser else { return }
+    if browser.request != request { return }
+    let at = browser.at.clone()
+    s.home.browser = match move found {
+        .Ok(folder) => .Some(Browser { request, at: folder.path, names: .Ready(folder.names) })
+        .Err(why) => .Some(Browser { request, at, names: .Failed(why) })
+    }
+}
+
+priv fn hear_guard(mut s: State, request: u64, move found: Result<cleanx.cleanup.Guard, GuardFailure>) {
+    let .Waiting { request: expected, mode } = s.cleanup else { return }
+    if request != expected { return }
+    match move found {
+        .Ok(guard) => plan_with(mut s, guard, mode)
+        .Err(why) => { s.cleanup = .Unavailable { why } }
+    }
+}
+
+priv fn hear_settings(mut s: State, move found: Result<cleanx.history.Settings, cleanx.history.StoreError>) {
+    match move found {
+        .Ok(settings) => {
+            if s.settings_origin == .Chosen { return }
+            s.settings = settings
+            s.settings_origin = .Stored
+            s.with_analysis { mut a => a.set_mode(settings.size_mode) }
+        }
+        .Err(why) => notify(mut s, .History { task: .ReadSettings, why })
+    }
+}
+
+priv fn record_of(run: ScanRun, stop: Stop) -> cleanx.history.ScanRecord {
+    let record = cleanx.history.ScanRecord {
+        path: run.path.clone()
+        started_at: run.started_at
+        duration_ms: run.duration_ms
+        outcome: .Cancelled
+        bytes: run.counts.bytes
+        files: run.counts.files
+        folders: run.counts.folders
+        errors: run.counts.errors
+    }
+    if stop != .Keep { return record }
+    match run.outcome {
+        .Complete(tree) => cleanx.history.ScanRecord {
+            path: tree.path(cleanx.core.ROOT), bytes: tree.size(cleanx.core.ROOT, .Disk), outcome: .Complete, ..record
+        }
+        .Partial(tree) => cleanx.history.ScanRecord {
+            path: tree.path(cleanx.core.ROOT), bytes: tree.size(cleanx.core.ROOT, .Disk), outcome: .Partial, ..record
+        }
+        .Cancelled => record
+        .Failed(_) => cleanx.history.ScanRecord { outcome: .Failed, ..record }
+    }
+}
+
+priv fn hear_scan(mut s: State, move run: ScanRun, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    let .Scanning { ticket, stop, .. } = s.job else { return }
+    if ticket != run.ticket { return }
+    s.job = .Idle
+    orders.push(.RecordScan { record: record_of(run, stop) })
+    let ScanRun { path, duration_ms, outcome, .. } = move run
+    if stop == .Leave { cmds.quit() }
+    if stop != .Keep {
+        abandon(mut s, .ScanCancelled { path }, mut cmds)
+        return
+    }
+    match move outcome {
+        .Complete(tree) | .Partial(tree) => {
+            s.analysis = .Some(Analysis.new(tree, duration_ms, s.settings.size_mode, tree_height(s)))
+            s.cleanup = .Empty
+            if s.screen == .Analysis { cmds.focus(tree_id()) }
+        }
+        .Cancelled => abandon(mut s, .ScanCancelled { path }, mut cmds)
+        .Failed(why) => abandon(mut s, .ScanFailed { path, why }, mut cmds)
+    }
+    let list_h = tree_height(s)
+    s.with_analysis { mut a => a.set_list_height(list_h) }
+}
+
+priv fn abandon(mut s: State, move notice: Notice, mut cmds: ui.Cmds<Msg>) {
+    notify(mut s, notice)
+    if s.screen != .Analysis { return }
+    if s.analysis is .Some(_) {
+        cmds.focus(tree_id())
+    } else {
+        s.screen = .Home
+        cmds.focus(path_id())
+    }
+}
+
+priv fn hear_survey(mut s: State, ticket: u64, move survey: Survey, mut cmds: ui.Cmds<Msg>) {
+    let .Surveying { ticket: expected, stop, .. } = s.job else { return }
+    if ticket != expected { return }
+    s.job = .Idle
+    if stop == .Leave { cmds.quit() }
+    if stop != .Keep {
+        if s.screen == .Cleanup { cmds.focus(clean_id()) }
+        return
+    }
+    if move std.mem.replace(mut s.cleanup, .Empty) is .Ready(review) {
+        review.survey = .Some(survey)
+        s.cleanup = .Ready(review)
+    }
+    if s.screen == .Cleanup { cmds.focus(confirm_cancel_id()) }
+}
+
+priv fn counts_of(report: cleanx.cleanup.Report) -> cleanx.history.CleanupCounts {
+    let counts = cleanx.history.CleanupCounts {}
+    for entry in report.entries {
+        match entry.outcome {
+            .Trashed { .. } => counts.trashed += 1
+            .Deleted => counts.deleted += 1
+            .PartlyDeleted { .. } => counts.partly_deleted += 1
+            .Changed => counts.changed += 1
+            .Refused { .. } => counts.refused += 1
+            .Failed { .. } => counts.failed += 1
+            .NotAttempted => ()
+        }
+    }
+    counts
+}
+
+priv fn hear_cleanup(
+    mut s: State, ticket: u64, move report: cleanx.cleanup.Report, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>,
+) {
+    let .Cleaning { ticket: expected, stop, .. } = s.job else { return }
+    if ticket != expected { return }
+    s.job = .Idle
+    orders.push(.RecordCleanup {
+        record: cleanx.history.CleanupRecord {
+            at: report.at
+            mode: if report.mode == .Trash { .Trash } else { .Permanent }
+            counts: counts_of(report)
+            bytes_freed: report.freed()
+            bytes_trashed: report.trashed()
+        }
+    })
+    let stale = Stale { root: [], folders: [] }
+    s.with_analysis { mut a =>
+        stale.root = a.tree.path(cleanx.core.ROOT)
+        stale.folders = [a.tree.path(id) for id in report.to_rescan()]
+        a.forget(report.gone())
+    }
+    s.cleanup = .Finished { report, stale }
+    reload_volumes(mut s, mut orders)
+    if stop == .Leave { cmds.quit() }
+    if s.screen == .Cleanup { cmds.focus(report_close_id()) }
+}

@@ -1,0 +1,99 @@
+namespace cleanx.app
+
+pub const SHOWN_EVENTS: u64 = 20
+
+pub struct Dials {
+    pub scan: cleanx.scan.Progress
+    pub cleanup: cleanx.cleanup.Progress
+}
+
+pub fn Dials.new() -> Dials { Dials { scan: cleanx.scan.Progress.new(), cleanup: cleanx.cleanup.Progress.new() } }
+
+pub fn carry_out(own: OwnFolders, order: Order, dials: Dials) -> Option<News>
+    needs {
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover,
+        Journal, std.sys.Clock, std.tasks.Tasks
+    }
+{
+    match order {
+        .ReadVolumes => .Some(.Volumes { found: try cleanx.platform.Volumes.list() })
+        .ReadFolder { request, path } => .Some(.Folder { request, found: try cleanx.scan.subfolders(path) })
+        .ReadGuard { request, root } => .Some(.Guard { request, found: try read_guard(own, root) })
+        .Scan { ticket, path } => .Some(.Scanned(timed_scan(ticket, path, dials.scan)))
+        .Survey { ticket, items } => .Some(.Surveyed { ticket, survey: survey_again(items, dials.scan) })
+        .Clean { ticket, plan, mode } => .Some(.Cleaned { ticket, report: cleanx.cleanup.execute(plan, mode, dials.cleanup) })
+        .StopScan { .. } | .StopCleaning { .. } => .None
+        .ReadHistory => .Some(.History { found: try past_events() })
+        .ReadSettings => .Some(.Settings { found: try Journal.settings() })
+        .SaveSettings { settings } => .Some(.Written { task: .SaveSettings, done: try Journal.save_settings(settings) })
+        .RecordScan { record } => .Some(.Written { task: .Record, done: try Journal.record_scan(record) })
+        .RecordCleanup { record } => .Some(.Written { task: .Record, done: try Journal.record_cleanup(record) })
+        .ClearHistory => .Some(.Written { task: .Clear, done: try Journal.clear() })
+    }
+}
+
+priv fn date_of(at: std.time.Timestamp) -> str needs { std.sys.Clock } {
+    let local = std.time.local(at) catch { std.sys.IoError { .. } => return "date inconnue" }
+    std.time.format_civil(local, "%d/%m/%Y %H:%M")
+}
+
+priv fn past_events() -> Vec<PastEvent> needs { Journal, std.sys.Clock } fails { cleanx.history.StoreError } {
+    let past: Vec<PastEvent> = []
+    for event in Journal.recent(SHOWN_EVENTS)? {
+        let at = match event {
+            .Scan(record) => record.started_at
+            .Cleanup(record) => record.at
+        }
+        past.push(PastEvent { event: event.clone(), date: date_of(at) })
+    }
+    past
+}
+
+priv fn timed_scan(ticket: u64, path: Vec<u8>, progress: cleanx.scan.Progress) -> ScanRun
+    needs { cleanx.scan.Source, std.sys.Clock, std.tasks.Tasks }
+{
+    let started_at = std.sys.Clock.wall()
+    let start = std.sys.Clock.now()
+    let outcome = cleanx.scan.run(path, cleanx.scan.ScanOptions {}, progress)
+    let duration_ms = std.sys.Clock.now().saturating_sub(start) / 1_000_000
+    ScanRun { ticket, path: path.clone(), started_at, duration_ms, counts: progress.counts(), outcome }
+}
+
+priv fn add(a: Tally, b: Tally) -> Tally {
+    Tally { bytes: a.bytes.saturating_add(b.bytes), files: a.files + b.files, folders: a.folders + b.folders }
+}
+
+priv fn survey_again(items: Vec<Surveyed>, progress: cleanx.scan.Progress) -> Survey
+    needs { cleanx.scan.Source, std.tasks.Tasks }
+{
+    let survey = Survey {}
+    for item in items {
+        survey.before = add(survey.before, item.before)
+        let now = item.before
+        if item.is_folder && !progress.is_cancelled() {
+            match move cleanx.scan.run(item.path, cleanx.scan.ScanOptions {}, progress) {
+                .Complete(tree) => now = tally_of(tree)
+                .Partial(tree) => {
+                    now = tally_of(tree)
+                    survey.unreadable += tree.unreadable().len()
+                }
+                .Cancelled => ()
+                .Failed(_) => {
+                    now = Tally {}
+                    survey.unreadable += 1
+                }
+            }
+        }
+        survey.now = add(survey.now, now)
+        if now != item.before { survey.changed.push(item.path.clone()) }
+    }
+    survey
+}
+
+priv fn tally_of(tree: cleanx.core.Tree) -> Tally {
+    Tally {
+        bytes: tree.size(cleanx.core.ROOT, .Disk)
+        files: tree.file_count(cleanx.core.ROOT)
+        folders: tree.dir_count(cleanx.core.ROOT) + 1
+    }
+}

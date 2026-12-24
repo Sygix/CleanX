@@ -1,0 +1,108 @@
+namespace cleanx.app
+
+priv fn go(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    s.screen = screen
+    if screen == .Cleanup { review(mut s, mut orders) }
+    if screen == .Analysis && s.analysis is .Some(_) && !(s.job is .Scanning { .. }) { cmds.focus(tree_id()) }
+}
+
+priv fn marked_ids(s: State) -> Vec<cleanx.core.NodeId> {
+    if s.analysis is .Some(a) { a.marked.items() } else { [] }
+}
+
+priv fn review(mut s: State, mut orders: Vec<Order>) {
+    if s.job is .Cleaning { .. } || s.job is .Surveying { .. } || s.cleanup is .Finished { .. } { return }
+    let mode = match s.cleanup {
+        .Ready(before) => before.mode
+        .Waiting { mode, .. } => mode
+        _ => mode_of(s.settings.delete_mode)
+    }
+    prepare(mut s, mode, mut orders)
+}
+
+priv fn prepare(mut s: State, mode: cleanx.cleanup.Mode, mut orders: Vec<Order>) {
+    s.cleanup = .Empty
+    if marked_ids(s).is_empty() { return }
+    let request = take_ticket(mut s)
+    if s.analysis is .Some(a) { orders.push(.ReadGuard { request, root: a.tree.path(cleanx.core.ROOT) }) }
+    s.cleanup = .Waiting { request, mode }
+}
+
+priv fn mode_of(mode: cleanx.history.DeleteMode) -> cleanx.cleanup.Mode {
+    match mode {
+        .Trash => .Trash
+        .Permanent => .Permanent
+    }
+}
+
+pub fn plan_with(mut s: State, guard: cleanx.cleanup.Guard, mode: cleanx.cleanup.Mode) {
+    let ids = marked_ids(s)
+    let planned: Option<cleanx.cleanup.Plan> = .None
+    if s.analysis is .Some(a) { planned = .Some(cleanx.cleanup.plan(a.tree, ids, guard)) }
+    s.cleanup = match move planned {
+        .Some(plan) => .Ready(Review { plan, mode })
+        .None => .Empty
+    }
+}
+
+priv fn edit_review(mut s: State, change: |mut Review| -> ()) {
+    if !(s.cleanup is .Ready(_)) { return }
+    if move std.mem.replace(mut s.cleanup, .Empty) is .Ready(edited) {
+        change(mut edited)
+        s.cleanup = .Ready(edited)
+    }
+}
+
+pub fn State.is_confirming(s: State) -> bool {
+    if s.cleanup is .Ready(review) { review.survey is .Some(_) } else { false }
+}
+
+pub fn State.can_clean(s: State) -> bool {
+    if s.cleanup is .Ready(review) { s.job is .Idle && !review.plan.items().is_empty() } else { false }
+}
+
+priv fn clean(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    if !s.can_clean() { return }
+    let permanent = if s.cleanup is .Ready(review) { review.mode == .Permanent } else { false }
+    if permanent {
+        survey(mut s, mut cmds, mut orders)
+    } else {
+        launch(mut s, mut cmds, mut orders)
+    }
+}
+
+priv fn surveyed(a: Analysis, plan: cleanx.cleanup.Plan) -> Vec<Surveyed> {
+    [Surveyed {
+        path: item.path.clone()
+        is_folder: item.expect.dir
+        before: Tally {
+            bytes: a.tree.size(item.id, .Disk)
+            files: if item.expect.dir { a.tree.file_count(item.id) } else { 1 }
+            folders: if item.expect.dir { a.tree.dir_count(item.id) + 1 } else { 0 }
+        }
+    } for item in plan.items()]
+}
+
+priv fn survey(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    let ticket = take_ticket(mut s)
+    if s.cleanup is .Ready(review) && s.analysis is .Some(a) {
+        orders.push(.Survey { ticket, items: surveyed(a, review.plan) })
+    }
+    s.job = .Surveying { ticket, counts: cleanx.scan.Counts {}, stop: .Keep }
+    cmds.focus(cancel_id())
+}
+
+priv fn withdraw_survey(mut s: State, mut orders: Vec<Order>) {
+    if s.job is .Surveying { .. } { stop_job(mut s, .Cancel, mut orders) }
+}
+
+priv fn launch(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    if !s.can_clean() { return }
+    if move std.mem.replace(mut s.cleanup, .Empty) is .Ready(accepted) {
+        let Review { plan, mode, .. } = move accepted
+        let ticket = take_ticket(mut s)
+        s.job = .Cleaning { ticket, mode, total: plan.items().len(), done: 0, stop: .Keep }
+        orders.push(.Clean { ticket, plan, mode })
+        cmds.focus(cancel_id())
+    }
+}

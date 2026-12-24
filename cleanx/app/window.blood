@@ -1,0 +1,112 @@
+namespace cleanx.app
+
+priv const TICK_MS: i64 = 100
+
+pub fn note_progress(mut s: State, controls: Controls) {
+    match s.job {
+        .Idle => ()
+        .Scanning { ticket, path, stop, .. } => {
+            s.job = .Scanning { ticket, path: path.clone(), counts: controls.scan_counts(), stop }
+        }
+        .Surveying { ticket, stop, .. } => { s.job = .Surveying { ticket, counts: controls.scan_counts(), stop } }
+        .Cleaning { ticket, mode, total, stop, .. } => {
+            s.job = .Cleaning { ticket, mode, total, done: controls.items_done(), stop }
+        }
+    }
+}
+
+pub fn take_news(mut s: State, desk: Desk, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    while desk.next_news() is .Some(news) { hear(mut s, move news, mut cmds, mut orders) }
+}
+
+priv fn declare(s: State, desk: Desk, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    sh.window_with(ui.app.MAIN, "CleanX", ui.app.WindowSpec {
+        kind: .Standard {
+            initial_size: ui.app.Size.new(s.width, s.height)
+            min: .Some(ui.app.Size.new(900.0, 560.0))
+        }
+        theme: THEME
+    })
+    sh.on_change { info => .Resized { w: info.w, h: info.h } }
+    sh.on_close(.Close)
+    sh.on_quit(.Close)
+    if s.is_busy() { sh.every("tick", std.time.millis(TICK_MS), .Tick) }
+    if desk.has_news() { sh.at("news", s.arrivals + 1, .Arrived) }
+}
+
+priv fn give_all(desk: Desk, mut controls: Controls, move orders: Vec<Order>) {
+    for order in move orders { desk.give(mut controls, move order) }
+}
+
+priv fn show(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders, headless: bool, move first: Vec<Order>) -> bool
+    needs {
+        ui.WindowHost, cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
+        cleanx.platform.Remover, Journal, std.sys.Clock, std.tasks.Tasks
+    }
+{
+    give_all(desk, mut controls, move first)
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    let opened = false
+    while r.next(
+        mut s,
+        { state, mut sh => declare(state, desk, mut sh) },
+        { _id, state, mut v => draw(state, mut v) },
+        { mut state, move msg, mut cmds =>
+            let orders: Vec<Order> = []
+            if msg == .Tick { note_progress(mut state, controls) }
+            if msg == .Arrived { take_news(mut state, desk, mut cmds, mut orders) }
+            update(mut state, move msg, mut cmds, mut orders)
+            give_all(desk, mut controls, move orders)
+        },
+    ) {
+        if !opened {
+            if !r.is_open(ui.app.MAIN) { return false }
+            opened = true
+            if !headless { desk.show_in(r.window_handle(ui.app.MAIN)) }
+        }
+        s.responsive = !desk.serve_absent(own)
+        if headless { desk.wait_until_heard() }
+    }
+    desk.show_in(0)
+    opened
+}
+
+priv fn end_cleaning(mut s: State, desk: Desk, mut controls: Controls) {
+    if s.job is .Cleaning { ticket, .. } { controls.stop(ticket) }
+    while s.job is .Cleaning { .. } {
+        let .Some(news) = desk.wait_for_news() else { return }
+        let orders: Vec<Order> = []
+        let cmds = ui.Cmds.new<Msg>()
+        hear(mut s, move news, mut cmds, mut orders)
+        give_all(desk, mut controls, move orders)
+    }
+}
+
+pub fn run(mut s: State, own: OwnFolders, headless: bool, move first: Vec<Order>) -> u8
+    needs {
+        ui.WindowHost, Bell, cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
+        cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+    }
+{
+    let desk = Desk.open()
+    let controls = Controls.new()
+    let shown = false
+    scope {
+        let work = fork { desk.tend(own, .Work) }
+        let volumes = fork { desk.tend(own, .Volumes) }
+        let folders = fork { desk.tend(own, .Folders) }
+        let journal = fork { desk.tend(own, .Journal) }
+        shown = show(mut s, desk, mut controls, own, headless, move first)
+        end_cleaning(mut s, desk, mut controls)
+        desk.stop_taking()
+        std.tasks.Task.join_ok(move journal)
+        if desk.is_working() { std.sys.Process.exit(if shown { 0 } else { 2 }) }
+        std.tasks.Task.join_ok(move work)
+        std.tasks.Task.join_ok(move volumes)
+        std.tasks.Task.join_ok(move folders)
+    }
+    controls.close()
+    desk.close()
+    if shown { 0 } else { 2 }
+}

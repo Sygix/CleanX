@@ -1,0 +1,168 @@
+namespace cleanx.app
+
+@derive(Copy, Eq, Show)
+pub enum Screen { Home, Analysis, Cleanup, Settings }
+
+@derive(Copy, Eq, Show)
+pub enum Panel { Contents, Files, Extensions, Sizes }
+
+@derive(Copy, Eq, Show)
+pub enum TreeKey { Up, Down, PageUp, PageDown, First, Last, Collapse, Expand, Mark, Enter }
+
+@derive(Eq, Show)
+pub enum Msg {
+    Go { screen: Screen }
+    Resized { w: f32, h: f32 }
+    Tick
+    Arrived
+    Close
+    DismissNotice { at: u64 }
+    TypePath { text: str }
+    ScanTyped
+    ScanVolume { at: u64 }
+    ScanRecent { at: u64 }
+    ReloadVolumes
+    Browse
+    BrowseInto { at: u64 }
+    BrowseUp
+    ScanBrowsed
+    CloseBrowser
+    Cancel
+    Rescan
+    Search { text: str }
+    SearchDue { revision: u64 }
+    PickMinimum { size: u64 }
+    PickBucket { at: u64 }
+    PickSort { sort: cleanx.core.Sort }
+    Press { key: TreeKey }
+    Click { id: cleanx.core.NodeId }
+    Toggle { id: cleanx.core.NodeId }
+    Mark { id: cleanx.core.NodeId }
+    Wheel { dy: f32 }
+    Select { id: cleanx.core.NodeId }
+    ViewFolder { id: cleanx.core.NodeId }
+    ShowPanel { panel: Panel }
+    UnmarkAll
+    PickMode { mode: cleanx.cleanup.Mode }
+    Clean
+    ConfirmClean
+    CancelClean
+    CloseReport
+    PickSize { mode: cleanx.core.SizeMode }
+    PickDeletion { mode: cleanx.history.DeleteMode }
+    AskClear
+    ConfirmClear
+    CancelClear
+}
+
+pub enum Fetched<T, E> {
+    Waiting
+    Ready(T)
+    Failed(E)
+}
+
+@derive(Copy, Eq, Show)
+pub enum Stop { Keep, Cancel, Leave }
+
+pub enum Job {
+    Idle
+    Scanning { ticket: u64, path: Vec<u8>, counts: cleanx.scan.Counts, stop: Stop }
+    Surveying { ticket: u64, counts: cleanx.scan.Counts, stop: Stop }
+    Cleaning { ticket: u64, mode: cleanx.cleanup.Mode, total: u64, done: u64, stop: Stop }
+}
+
+@derive(Copy, Eq, Show)
+pub enum HistoryTask { Read, ReadSettings, SaveSettings, Record, Clear }
+
+@derive(Eq, Show)
+pub enum Notice {
+    ScanFailed { path: Vec<u8>, why: cleanx.scan.ScanFailure }
+    ScanCancelled { path: Vec<u8> }
+    History { task: HistoryTask, why: cleanx.history.StoreError }
+    HistoryCleared
+}
+
+@derive(Eq, Show)
+pub enum GuardFailure {
+    NoHome
+    NoDataFolder
+    Refused { error: cleanx.cleanup.GuardError }
+}
+
+pub struct Browser {
+    pub request: u64
+    pub at: Vec<u8>
+    pub names: Fetched<Vec<Vec<u8>>, cleanx.scan.ScanFailure> = .Waiting
+}
+
+pub struct PastEvent { pub event: cleanx.history.Event, pub date: str }
+
+pub struct Home {
+    pub volumes: Fetched<Vec<cleanx.platform.Volume>, cleanx.platform.PlatformError> = .Waiting
+    pub recent: Fetched<Vec<PastEvent>, cleanx.history.StoreError> = .Waiting
+    pub path: str
+    pub browser: Option<Browser> = .None
+}
+
+@derive(Copy, Eq, Show)
+pub struct Tally { pub bytes: u64 = 0, pub files: u64 = 0, pub folders: u64 = 0 }
+
+pub struct Survey {
+    pub before: Tally = Tally {}
+    pub now: Tally = Tally {}
+    pub changed: Vec<Vec<u8>> = []
+    pub unreadable: u64 = 0
+}
+
+pub struct Review {
+    pub plan: cleanx.cleanup.Plan
+    pub mode: cleanx.cleanup.Mode
+    pub survey: Option<Survey> = .None
+}
+
+pub struct Stale { pub root: Vec<u8>, pub folders: Vec<Vec<u8>> }
+
+pub enum Cleanup {
+    Empty
+    Waiting { request: u64, mode: cleanx.cleanup.Mode }
+    Unavailable { why: GuardFailure }
+    Ready(Review)
+    Finished { report: cleanx.cleanup.Report, stale: Stale }
+}
+
+@derive(Copy, Eq, Show)
+pub enum SettingsOrigin { Default, Stored, Chosen }
+
+pub struct State {
+    pub screen: Screen = .Home
+    pub width: f32 = 1180.0
+    pub height: f32 = 760.0
+    pub job: Job = .Idle
+    pub home: Home
+    pub analysis: Option<Analysis> = .None
+    pub cleanup: Cleanup = .Empty
+    pub settings: cleanx.history.Settings = cleanx.history.Settings {}
+    pub settings_origin: SettingsOrigin = .Default
+    pub clearing: bool = false
+    pub notices: Vec<Notice> = []
+    pub arrivals: u64 = 0
+    pub responsive: bool = true
+    priv last_ticket: u64 = 0
+}
+
+pub fn State.new(start: str) -> State { State { home: Home { path: start.clone() } } }
+
+priv fn take_ticket(mut s: State) -> u64 {
+    s.last_ticket += 1
+    s.last_ticket
+}
+
+pub fn State.is_busy(s: State) -> bool { !(s.job is .Idle) }
+
+pub fn State.can_scan(s: State) -> bool {
+    match s.job {
+        .Idle => true
+        .Scanning { stop, .. } => stop == .Cancel
+        .Surveying { .. } | .Cleaning { .. } => false
+    }
+}

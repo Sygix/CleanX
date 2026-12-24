@@ -1,0 +1,111 @@
+namespace cleanx.app
+
+priv const MODES: [cleanx.cleanup.Mode; 2] = [.Trash, .Permanent]
+priv const MODE_LABELS: [str; 2] = ["Corbeille", "Suppression définitive"]
+priv const MAX_LISTED_ITEMS: u64 = 500
+
+priv fn draw_cleanup(s: State, mut v: ui.View<Msg>) {
+    if s.job is .Cleaning { .. } || s.job is .Surveying { .. } {
+        draw_job(s, mut v)
+        return
+    }
+    match s.cleanup {
+        .Empty => say(mut v, "none", .Muted, "Ajoutez des fichiers ou des dossiers au nettoyage depuis l'analyse.")
+        .Waiting { .. } => say(mut v, "wait", .Muted, "Vérification des dossiers protégés…")
+        .Unavailable { why } => {
+            say(mut v, "blocked", .Strong, "Nettoyage indisponible : ${guard_failure_text(why)}. Rien ne sera effacé.")
+        }
+        .Ready(review) => draw_review(s, review, mut v)
+        .Finished { report, stale } => draw_report(s, report, stale, mut v)
+    }
+}
+
+priv fn draw_more(count: u64, mut v: ui.View<Msg>) {
+    if count > MAX_LISTED_ITEMS { say(mut v, "more", .Muted, "et ${cleanx.core.format_count(count - MAX_LISTED_ITEMS)} autres") }
+}
+
+priv fn draw_review(s: State, review: Review, mut v: ui.View<Msg>) {
+    let items = review.plan.items()
+    let refused = review.plan.refused()
+    say(mut v, "title", .Title, "${cleanx.core.format_bytes(review.plan.reclaimable())} récupérables")
+    say(mut v, "detail", .Muted, "${amount(items.len(), "élément à effacer", "éléments à effacer")}, ${amount(refused.len(), "refusé", "refusés")}")
+    v.scroll("items", ui.Box { h: .Fill, gap: 4.0 }) { mut v =>
+        for at in 0..std.num.min(refused.len(), MAX_LISTED_ITEMS) {
+            v.row_at("refused", at, ui.Box { gap: GAP, align: .Center }) { mut v =>
+                let path = if s.analysis is .Some(a) { shown(a.tree.path(refused[at].id)) } else { "" }
+                cell(mut v, "why", .Strong, "$path : refusé, ${refusal_text(refused[at].why)}", .Fill)
+                action(mut v, "remove", .Secondary, "Retirer", true, .Mark { id: refused[at].id })
+            }
+        }
+        for at in 0..std.num.min(items.len(), MAX_LISTED_ITEMS) {
+            v.row_at("item", at, ui.Box { gap: GAP, align: .Center }) { mut v =>
+                cell(mut v, "path", .Body, shown(items[at].path), .Fill)
+                say(mut v, "size", .Muted, cleanx.core.format_bytes(items[at].size))
+                action(mut v, "remove", .Secondary, "Retirer", true, .Mark { id: items[at].id })
+            }
+        }
+        draw_more(std.num.max(items.len(), refused.len()), mut v)
+    }
+    if review.mode == .Trash {
+        say(mut v, "note", .Muted, "La corbeille occupe toujours le disque tant qu'elle n'est pas vidée.")
+    }
+    v.row("actions", ui.Box { gap: GAP, align: .Center }) { mut v =>
+        choice(mut v, "mode", MODE_LABELS, MODES, review.mode, 320.0) { mode => .PickMode { mode } }
+        v.space()
+        action(mut v, "none", .Secondary, "Tout retirer", true, .UnmarkAll)
+        if review.mode == .Trash {
+            action(mut v, "clean", .Primary, "Mettre à la corbeille", s.can_clean(), .Clean)
+        } else {
+            action(mut v, "clean", .Danger, "Supprimer définitivement…", s.can_clean(), .Clean)
+        }
+    }
+}
+
+priv fn draw_confirmation(s: State, mut v: ui.View<Msg>) {
+    let .Ready(review) = s.cleanup else { return }
+    let .Some(survey) = review.survey else { return }
+    ui.kit.dialog(mut v, "confirm", true, "Supprimer définitivement ?", THEME, .CancelClean) { mut v => draw_survey(s, survey, mut v) }
+}
+
+priv fn draw_survey(s: State, survey: Survey, mut v: ui.View<Msg>) {
+    say(mut v, "now", .Body, "${tally_text(survey.now)}. Cette action est irréversible.")
+    if !survey.changed.is_empty() {
+        say(mut v, "changed", .Strong, "Le contenu a changé depuis l'analyse. Il y avait ${tally_text(survey.before)}.")
+        say(mut v, "first", .Muted, "Premier dossier modifié : ${shown(survey.changed[0])}")
+    }
+    if survey.unreadable > 0 {
+        say(mut v, "unreadable", .Strong, "${amount(survey.unreadable, "dossier n'a pas pu être relu", "dossiers n'ont pas pu être relus")}.")
+    }
+    v.row("actions", ui.Box { gap: GAP }) { mut v =>
+        v.space()
+        action(mut v, "keep", .Secondary, "Annuler", true, .CancelClean)
+        action(mut v, "erase", .Danger, "Supprimer définitivement", s.can_clean(), .ConfirmClean)
+    }
+}
+
+priv fn draw_report(s: State, report: cleanx.cleanup.Report, stale: Stale, mut v: ui.View<Msg>) {
+    let freed = cleanx.core.format_bytes(report.freed())
+    let title = if report.mode == .Trash {
+        "${cleanx.core.format_bytes(report.trashed())} mis à la corbeille"
+    } else {
+        "$freed libérés"
+    }
+    say(mut v, "title", .Title, title)
+    if !stale.folders.is_empty() {
+        let folders = amount(stale.folders.len(), "dossier ne correspond plus", "dossiers ne correspondent plus")
+        v.row("stale", ui.Box { gap: GAP, align: .Center }) { mut v =>
+            cell(mut v, "text", .Strong, "$folders à l'analyse, dont ${shown(stale.folders[0])}.", .Fill)
+            action(mut v, "again", .Primary, "Analyser à nouveau ${shown(stale.root)}", s.can_scan(), .Rescan)
+        }
+    }
+    v.scroll("entries", ui.Box { h: .Fill, gap: 4.0 }) { mut v =>
+        for at in 0..std.num.min(report.entries.len(), MAX_LISTED_ITEMS) {
+            let entry = report.entries[at]
+            v.row_at("entry", at, ui.Box {}) { mut v =>
+                cell(mut v, "text", .Body, "${shown(entry.item.path)} : ${outcome_text(entry)}", .Fill)
+            }
+        }
+        draw_more(report.entries.len(), mut v)
+    }
+    v.row("actions", ui.Box { gap: GAP }) { mut v => action(mut v, "close", .Secondary, if marked_ids(s).is_empty() { "Fermer le rapport" } else { "Préparer à nouveau le reste" }, true, .CloseReport) }
+}

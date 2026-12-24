@@ -1,0 +1,48 @@
+namespace cleanx.app
+
+pub struct Options {
+    pub data: Option<Vec<u8>> = .None
+    pub folder: Option<Vec<u8>> = .None
+    pub headless: bool = false
+}
+
+@derive(Eq, Show)
+pub enum OptionError {
+    MissingValue { option: str }
+    Unknown { option: str }
+    TwoFolders
+    HeadlessWithoutData
+}
+
+pub fn read_options(args: Vec<Vec<u8>>) -> Options fails { OptionError } {
+    let options = Options {}
+    let at: u64 = 0
+    while at < args.len() {
+        let name = shown(args[at])
+        at += 1
+        match name {
+            "--data" | "--headless-render" | "--frames" => {
+                if at == args.len() { fail .MissingValue { option: name } }
+                if name == "--data" { options.data = .Some(args[at].clone()) }
+                if name == "--headless-render" { options.headless = true }
+                at += 1
+            }
+            _ => {
+                if name.starts_with("--") { fail .Unknown { option: name } }
+                if options.folder is .Some(_) { fail .TwoFolders }
+                options.folder = .Some(args[at - 1].clone())
+            }
+        }
+    }
+    if options.headless && options.data is .None { fail .HeadlessWithoutData }
+    options
+}
+
+pub fn option_error_text(error: OptionError) -> str {
+    match error {
+        .MissingValue { option } => "Il manque la valeur de $option."
+        .Unknown { option } => "Option inconnue : $option. Usage : cleanx [--data DOSSIER] [DOSSIER_À_ANALYSER]"
+        .TwoFolders => "Un seul dossier peut être analysé."
+        .HeadlessWithoutData => "--headless-render demande --data, pour ne pas toucher aux données de l'utilisateur."
+    }
+}

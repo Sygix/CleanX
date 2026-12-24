@@ -1,0 +1,25 @@
+namespace cleanx.app
+
+priv const SIZE_MODES: [cleanx.core.SizeMode; 2] = [.Disk, .Apparent]
+priv const DELETE_MODES: [cleanx.history.DeleteMode; 2] = [.Trash, .Permanent]
+
+priv fn draw_settings(s: State, mut v: ui.View<Msg>) {
+    say(mut v, "sizes", .Title, "Tailles affichées")
+    choice(mut v, "size", ["Place sur le disque", "Taille des fichiers"], SIZE_MODES, s.settings.size_mode, 360.0) { mode => .PickSize { mode } }
+    say(mut v, "deletion", .Title, "Nettoyage proposé")
+    choice(mut v, "delete", MODE_LABELS, DELETE_MODES, s.settings.delete_mode, 360.0) { mode => .PickDeletion { mode } }
+    say(mut v, "past", .Title, "Historique")
+    v.row("history", ui.Box { gap: GAP }) { mut v => action(mut v, "clear", .Danger, "Effacer l'historique…", true, .AskClear) }
+}
+
+priv fn draw_forget(s: State, mut v: ui.View<Msg>) {
+    if !s.clearing { return }
+    ui.kit.dialog(mut v, "forget", true, "Effacer l'historique ?", THEME, .CancelClear) { mut v =>
+        say(mut v, "text", .Body, "Les analyses et les nettoyages passés seront oubliés. Vos fichiers ne sont pas touchés.")
+        v.row("actions", ui.Box { gap: GAP }) { mut v =>
+            v.space()
+            action(mut v, "keep", .Secondary, "Annuler", true, .CancelClear)
+            action(mut v, "forget", .Danger, "Effacer", true, .ConfirmClear)
+        }
+    }
+}

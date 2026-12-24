@@ -1,0 +1,68 @@
+namespace cleanx.app
+
+priv const TABS: [str; 4] = ["Accueil", "Analyse", "Nettoyage", "Réglages"]
+priv const SCREENS: [Screen; 4] = [.Home, .Analysis, .Cleanup, .Settings]
+
+priv fn draw_notices(s: State, mut v: ui.View<Msg>) {
+    for at in 0..s.notices.len() {
+        v.row_at("notice", at, ui.Box { h: .Fixed(NOTICE_H), gap: GAP, align: .Center }) { mut v =>
+            cell(mut v, "text", .Strong, notice_text(s.notices[at]), .Fill)
+            action(mut v, "dismiss", .Secondary, "Fermer", true, .DismissNotice { at })
+        }
+    }
+    if !s.responsive {
+        say(mut v, "slow", .Strong, "Le travail en arrière-plan est indisponible : la fenêtre peut se figer pendant une opération.")
+    }
+}
+
+priv fn draw_job(s: State, mut v: ui.View<Msg>) {
+    v.col("job", ui.Box { gap: GAP }) { mut v =>
+        match s.job {
+            .Idle => ()
+            .Scanning { path, counts, stop, .. } => {
+                say(mut v, "title", .Title, if stop == .Keep { "Analyse de ${shown(path)}" } else { "Arrêt de l'analyse…" })
+                draw_counts(counts, mut v)
+                action(mut v, "cancel", .Secondary, "Annuler", stop == .Keep, .Cancel)
+            }
+            .Surveying { counts, stop, .. } => {
+                say(mut v, "title", .Title, if stop == .Keep { "Vérification du contenu à supprimer" } else { "Arrêt de la vérification…" })
+                draw_counts(counts, mut v)
+                action(mut v, "cancel", .Secondary, "Annuler", stop == .Keep, .Cancel)
+            }
+            .Cleaning { total, done, stop, .. } => {
+                let title = if stop == .Keep { "Nettoyage en cours" } else { "Arrêt après l'élément en cours…" }
+                say(mut v, "title", .Title, title)
+                say(mut v, "done", .Body, "${cleanx.core.format_count(done)} sur ${amount(total, "élément", "éléments")}")
+                ui.kit.progress_bar(mut v, "bar", done.to_f32() / std.num.max(total, 1).to_f32(), 360.0, THEME)
+                action(mut v, "cancel", .Secondary, "Arrêter", stop == .Keep, .Cancel)
+            }
+        }
+    }
+}
+
+priv fn draw_counts(counts: cleanx.scan.Counts, mut v: ui.View<Msg>) {
+    let found = Tally { bytes: counts.bytes, files: counts.files, folders: counts.folders }
+    say(mut v, "found", .Body, tally_text(found))
+    if counts.errors > 0 { say(mut v, "errors", .Muted, amount(counts.errors, "dossier illisible", "dossiers illisibles")) }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let page = v.style(ui.Style { bg: .Some(ui.Theme.dark().bg), pad: ui.Insets.all(PAGE_PAD) })
+    v.stack(ROOT_KEY, ui.Box.fill()) { mut v =>
+        v.col("page", ui.Box { h: .Fill, gap: GAP, style: page }) { mut v =>
+            v.row("tabs", ui.Box { h: .Fixed(TABS_H), align: .Center }) { mut v =>
+                choice(mut v, "screens", TABS, SCREENS, s.screen, 480.0) { screen => .Go { screen } }
+            }
+            draw_notices(s, mut v)
+            match s.screen {
+                .Home => draw_home(s, mut v)
+                .Analysis => draw_analysis(s, mut v)
+                .Cleanup => draw_cleanup(s, mut v)
+                .Settings => draw_settings(s, mut v)
+            }
+        }
+        if s.screen == .Home { draw_browser(s, mut v) }
+        if s.screen == .Cleanup { draw_confirmation(s, mut v) }
+        if s.screen == .Settings { draw_forget(s, mut v) }
+    }
+}

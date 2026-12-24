@@ -1,0 +1,65 @@
+namespace cleanx.app
+
+pub struct OwnFolders {
+    pub home: Option<Vec<u8>> = .None
+    pub trash: Option<Vec<u8>> = .None
+    pub data: Option<Vec<u8>> = .None
+}
+
+priv fn user_folder(name: str) -> Option<Vec<u8>> needs { std.sys.Env } {
+    let .Some(value) = std.sys.Env.var_bytes(name) else { return .None }
+    let path = value.into_vec()
+    if path.is_empty() { .None } else { .Some(path) }
+}
+
+pub fn child_path(folder: [u8], name: [u8]) -> Vec<u8> {
+    let path = folder.to_vec()
+    if !path.is_empty() && path[path.len() - 1] != '/' { path.push('/') }
+    for byte in name { path.push(byte) }
+    path
+}
+
+pub fn above(path: [u8]) -> Option<Vec<u8>> {
+    let end = path.len()
+    while end > 1 && path[end - 1] == '/' { end -= 1 }
+    if end <= 1 { return .None }
+    while end > 0 && path[end - 1] != '/' { end -= 1 }
+    if end == 0 { return .None }
+    .Some(path[..std.num.max(end - 1, 1)].to_vec())
+}
+
+pub fn last_name(path: [u8]) -> [u8] {
+    let end = path.len()
+    while end > 0 && path[end - 1] == '/' { end -= 1 }
+    let start = end
+    while start > 0 && path[start - 1] != '/' { start -= 1 }
+    if start == end { path } else { path[start..end] }
+}
+
+priv fn default_data(home: Option<Vec<u8>>) -> Option<Vec<u8>> needs { std.sys.Env } {
+    match std.os.target() {
+        .Windows => user_folder("LOCALAPPDATA").map({ move at => child_path(at, b"cleanx") })
+        .MacOs => home.clone().map({ move at => child_path(at, b"Library/Application Support/cleanx") })
+        _ => match user_folder("XDG_DATA_HOME") {
+            .Some(at) => .Some(child_path(at, b"cleanx"))
+            .None => home.clone().map({ move at => child_path(at, b".local/share/cleanx") })
+        }
+    }
+}
+
+pub fn usual_folders(move data: Option<Vec<u8>>) -> OwnFolders needs { std.sys.Env } {
+    let home = user_folder(if std.os.target() is .Windows { "USERPROFILE" } else { "HOME" })
+    let kept = if data is .Some(_) { data } else { default_data(home) }
+    OwnFolders { home, trash: cleanx.platform.home_trash(), data: kept }
+}
+
+pub fn read_guard(own: OwnFolders, root: [u8]) -> cleanx.cleanup.Guard
+    needs { cleanx.platform.Mounts, cleanx.platform.Places }
+    fails { GuardFailure }
+{
+    let .Some(home) = own.home else { fail .NoHome }
+    let .Some(data) = own.data else { fail .NoDataFolder }
+    let trash: Vec<Vec<u8>> = []
+    if own.trash is .Some(at) { trash.push(at.clone()) }
+    cleanx.cleanup.Guard.read(root, home, trash, data) catch { error => fail .Refused { error } }
+}

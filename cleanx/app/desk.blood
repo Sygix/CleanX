@@ -1,0 +1,195 @@
+namespace cleanx.app
+
+@derive(Copy, Eq, Show)
+pub enum Lane { Work, Volumes, Folders, Journal }
+
+priv const LANES: [Lane; 4] = [.Work, .Volumes, .Folders, .Journal]
+
+pub linear struct Errand { order: Order, dials: Shared<Dials> }
+
+pub struct Desk {
+    priv work: std.sync.Channel<Errand>
+    priv volumes: std.sync.Channel<Errand>
+    priv folders: std.sync.Channel<Errand>
+    priv journal: std.sync.Channel<Errand>
+    priv news: std.sync.Channel<News>
+    priv window: std.sync.Atomic<u64>
+    priv absent: std.sync.Atomic<u64>
+    priv pending: std.sync.Atomic<u64>
+    priv owner: u64
+}
+
+pub linear struct Controls { priv ticket: u64, priv dials: Shared<Dials> }
+
+priv shareable extern service Bell {
+    fn ring(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
+}
+
+priv const NEWS_EVENT: u64 = 0x4002
+
+pub fn Desk.open() -> Desk {
+    Desk {
+        work: std.sync.Channel.unbounded()
+        volumes: std.sync.Channel.unbounded()
+        folders: std.sync.Channel.unbounded()
+        journal: std.sync.Channel.unbounded()
+        news: std.sync.Channel.unbounded()
+        window: std.sync.Atomic.new(0)
+        absent: std.sync.Atomic.new(0)
+        pending: std.sync.Atomic.new(0)
+        owner: std.perf.thread_id()
+    }
+}
+
+pub fn Controls.new() -> Controls { Controls { ticket: 0, dials: Shared.new(Dials.new()) } }
+
+pub fn Controls.close(move c: Controls) {
+    let Controls { dials, .. } = move c
+    Shared.release(move dials)
+}
+
+pub fn Controls.scan_counts(c: Controls) -> cleanx.scan.Counts { Shared.with(c.dials) { d => d.scan.counts() } }
+pub fn Controls.items_done(c: Controls) -> u64 { Shared.with(c.dials) { d => d.cleanup.done() } }
+
+pub fn Controls.stop(c: Controls, ticket: u64) {
+    if ticket != c.ticket { return }
+    Shared.with(c.dials) { d =>
+        d.scan.cancel()
+        d.cleanup.cancel()
+    }
+}
+
+priv fn Controls.start(mut c: Controls, ticket: u64) {
+    c.ticket = ticket
+    Shared.release(move std.mem.replace(mut c.dials, Shared.new(Dials.new())))
+}
+
+pub fn lane_of(order: Order) -> Lane {
+    match order {
+        .Scan { .. } | .Survey { .. } | .StopScan { .. } | .Clean { .. } | .StopCleaning { .. } | .ReadGuard { .. } => .Work
+        .ReadVolumes => .Volumes
+        .ReadFolder { .. } => .Folders
+        .ReadHistory | .ReadSettings | .SaveSettings { .. } | .RecordScan { .. } | .RecordCleanup { .. } | .ClearHistory => .Journal
+    }
+}
+
+priv fn queue(desk: Desk, lane: Lane) -> view std.sync.Channel<Errand> {
+    match lane {
+        .Work => desk.work
+        .Volumes => desk.volumes
+        .Folders => desk.folders
+        .Journal => desk.journal
+    }
+}
+
+priv fn drop_errand(move errand: Errand) {
+    let Errand { dials, .. } = move errand
+    Shared.release(move dials)
+}
+
+pub fn Desk.give(desk: Desk, mut controls: Controls, move order: Order) {
+    match order {
+        .StopScan { ticket } | .StopCleaning { ticket } => {
+            controls.stop(ticket)
+            return
+        }
+        .Scan { ticket, .. } | .Survey { ticket, .. } | .Clean { ticket, .. } => controls.start(ticket)
+        _ => ()
+    }
+    let lane = lane_of(order)
+    let _ = desk.pending.fetch_add(1, .AcqRel)
+    match move queue(desk, lane).send(Errand { order, dials: controls.dials.share() }) {
+        .Ok(_) => ()
+        .Err(.Closed { item }) | .Err(.Full { item }) => {
+            let _ = desk.pending.fetch_sub(1, .AcqRel)
+            drop_errand(move item)
+        }
+    }
+}
+
+priv fn serve(desk: Desk, own: OwnFolders, move errand: Errand)
+    needs {
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover,
+        Journal, std.sys.Clock, std.tasks.Tasks
+    }
+{
+    let Errand { order, dials } = move errand
+    let answer: Option<News> = .None
+    Shared.with(dials) { d => answer = carry_out(own, order, d) }
+    Shared.release(move dials)
+    if move answer is .Some(news) { let _ = desk.news.send(news) }
+    let _ = desk.pending.fetch_sub(1, .AcqRel)
+}
+
+priv fn bit(lane: Lane) -> u64 {
+    match lane {
+        .Work => 1
+        .Volumes => 2
+        .Folders => 4
+        .Journal => 8
+    }
+}
+
+pub fn Desk.tend(desk: Desk, own: OwnFolders, lane: Lane)
+    needs {
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover,
+        Journal, std.sys.Clock, std.tasks.Tasks, Bell
+    }
+{
+    if std.perf.thread_id() == desk.owner {
+        let _ = desk.absent.fetch_or(bit(lane), .AcqRel)
+        return
+    }
+    loop {
+        let errand = queue(desk, lane).recv() catch { std.sync.ChannelClosed { .. } => break }
+        serve(desk, own, move errand)
+        let window = desk.window.load(.Acquire)
+        if window != 0 { let _ = Bell.ring(window, NEWS_EVENT, 0, 0, 0) }
+    }
+}
+
+pub fn Desk.serve_absent(desk: Desk, own: OwnFolders) -> bool
+    needs {
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover,
+        Journal, std.sys.Clock, std.tasks.Tasks
+    }
+{
+    let absent = desk.absent.load(.Acquire)
+    for lane in LANES {
+        if absent & bit(lane) == 0 { continue }
+        while queue(desk, lane).try_recv() is .Ok(errand) { serve(desk, own, move errand) }
+    }
+    absent != 0
+}
+
+pub fn Desk.show_in(desk: Desk, window: u64) { desk.window.store(window, .Release) }
+
+pub fn Desk.has_news(desk: Desk) -> bool { desk.news.len() > 0 }
+
+pub fn Desk.is_working(desk: Desk) -> bool { desk.pending.load(.Acquire) > 0 }
+
+pub fn Desk.wait_for_news(desk: Desk) -> Option<News> { try { .Some(desk.news.recv()?) } catch { std.sync.ChannelClosed { .. } => .None } }
+
+pub fn Desk.wait_until_heard(desk: Desk) needs { std.sys.Clock } {
+    while desk.is_working() && !desk.has_news() { std.sys.Clock.sleep(std.time.millis(1)) }
+}
+
+pub fn Desk.next_news(desk: Desk) -> Option<News> {
+    match move desk.news.try_recv() {
+        .Ok(news) => .Some(news)
+        .Err(_) => .None
+    }
+}
+
+pub fn Desk.stop_taking(desk: Desk) {
+    for lane in LANES { queue(desk, lane).close() }
+}
+
+pub fn Desk.close(move desk: Desk) {
+    let Desk { work, volumes, folders, journal, news, .. } = move desk
+    std.sync.Channel.close_drain(move work) { move errand => drop_errand(move errand) }
+    std.sync.Channel.close_drain(move volumes) { move errand => drop_errand(move errand) }
+    std.sync.Channel.close_drain(move folders) { move errand => drop_errand(move errand) }
+    std.sync.Channel.close_drain(move journal) { move errand => drop_errand(move errand) }
+    std.sync.Channel.release(move news)
+}

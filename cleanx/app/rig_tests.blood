@@ -1,0 +1,99 @@
+namespace cleanx.app
+
+priv struct Rig { state: State, orders: Vec<Order> = [], quit: bool = false }
+
+priv fn own_folders() -> OwnFolders {
+    OwnFolders { home: .Some(b"/home/me"), trash: .Some(b"/home/me/Trash"), data: .Some(b"/home/me/cleanx") }
+}
+
+priv fn note_effects(mut rig: Rig, move cmds: ui.Cmds<Msg>) {
+    while cmds.pop() is .Some(effect) { if effect is .Quit { rig.quit = true } }
+}
+
+priv fn send(mut rig: Rig, move msg: Msg) {
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut rig.state, move msg, mut cmds, mut rig.orders)
+    note_effects(mut rig, move cmds)
+}
+
+priv fn tell(mut rig: Rig, move news: News) {
+    let cmds = ui.Cmds.new<Msg>()
+    hear(mut rig.state, move news, mut cmds, mut rig.orders)
+    note_effects(mut rig, move cmds)
+}
+
+priv fn scan_of(mut rig: Rig, path: [u8]) {
+    let cmds = ui.Cmds.new<Msg>()
+    start_scan(mut rig.state, path.to_vec(), mut cmds, mut rig.orders)
+}
+
+priv fn settle(mut rig: Rig)
+    needs {
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
+        cleanx.platform.Remover, Journal, std.sys.Clock, std.tasks.Tasks
+    }
+{
+    while !rig.orders.is_empty() {
+        let waiting = std.mem.take(mut rig.orders)
+        for order in waiting {
+            if move carry_out(own_folders(), order, Dials.new()) is .Some(news) { tell(mut rig, move news) }
+        }
+    }
+}
+
+priv fn entry_of(name: str, dir: bool, size: u64, ino: u64) -> cleanx.core.Entry {
+    cleanx.core.Entry {
+        name: std.bytes.of_str(name)
+        kind: if dir { .Dir } else { .File }
+        disk: size
+        apparent: size / 2
+        id: cleanx.core.Identity { dev: 1, ino }
+    }
+}
+
+priv fn small_disk() -> cleanx.scan.MemoryTree {
+    let disk = cleanx.scan.MemoryTree.new(entry_of("", true, 0, 1))
+    let films = disk.add(0, entry_of("films", true, 0, 2))
+    let _ = disk.add(films, entry_of("long.mkv", false, 5000, 3))
+    let _ = disk.add(films, entry_of("court.mkv", false, 300, 4))
+    let _ = disk.add(0, entry_of("notes.txt", false, 20, 5))
+    disk
+}
+
+priv fn known(path: str, dir: bool, ino: u64, move outcome: cleanx.platform.FakeOutcome) -> cleanx.platform.FakeEntry {
+    cleanx.platform.FakeEntry { path: std.bytes.of_str(path), now: cleanx.platform.Expected { dev: 1, ino, dir }, outcome }
+}
+
+priv fn erasable() -> Vec<cleanx.platform.FakeEntry> {
+    [
+        known("/data/films", true, 2, .Done(5300)), known("/data/films/long.mkv", false, 3, .Done(5000))
+        known("/data/films/court.mkv", false, 4, .Done(300)), known("/data/notes.txt", false, 5, .Done(20))
+    ]
+}
+
+priv fn some_volume() -> cleanx.platform.Volume {
+    cleanx.platform.Volume {
+        mount_point: b"/data", device: "/dev/x", fs: "ext4", kind: .Local, group: "x"
+        space: cleanx.platform.Space { total: 100_000, used: 6000, available: 90_000 }
+    }
+}
+
+priv fn node_at(s: State, path: str) -> cleanx.core.NodeId {
+    let .Some(a) = s.analysis else { return cleanx.core.ROOT }
+    for ix in 0..a.tree.len() {
+        let id = cleanx.core.NodeId { ix: ix.to_u32() }
+        if a.tree.contains(id) && a.tree.path(id) == std.bytes.of_str(path) { return id }
+    }
+    cleanx.core.ROOT
+}
+
+priv fn row_names(s: State) -> Vec<str> {
+    let .Some(a) = s.analysis else { return [] }
+    [shown(a.tree.name(row.id)) for row in a.rows if row.id != cleanx.core.ROOT]
+}
+
+priv fn total(s: State) -> u64 { if s.analysis is .Some(a) { a.tree.size(cleanx.core.ROOT, a.mode) } else { 0 } }
+
+priv fn asks_to_erase(rig: Rig) -> bool { rig.orders.any({ order => order is .Clean { .. } }) }
+
+bundle Quiet = { std.tasks.PoolTasks, std.sys.Clock.Test }

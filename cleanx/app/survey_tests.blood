@@ -1,0 +1,21 @@
+namespace cleanx.app
+
+test "the look before a permanent deletion sees files added since the scan, and only then says so" {
+    provide {
+        std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Live, std.os.Libc, std.tasks.PoolTasks, cleanx.scan.Source.Live
+    } {
+        let dir = std.r#test.TempDir.with_prefix("survey")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let folder = dir.join("films")?
+        std.sys.Fs.create_dir_mode(folder, 493)?
+        std.sys.Fs.write("$folder/un", b"abc")?
+        let first = cleanx.scan.run(std.bytes.of_str(folder), cleanx.scan.ScanOptions {}, cleanx.scan.Progress.new())
+        let before = if first is .Complete(tree) { tally_of(tree) } else { Tally {} }
+        assert before.files == 1 && before.folders == 1
+        let items = [Surveyed { path: std.bytes.of_str(folder), is_folder: true, before }].to_vec()
+        assert survey_again(items, cleanx.scan.Progress.new()).changed.is_empty()
+        std.sys.Fs.write("$folder/deux", b"abc")?
+        let now = survey_again(items, cleanx.scan.Progress.new())
+        assert now.changed.len() == 1 && now.now.files == 2 && now.before.files == 1
+    }
+}

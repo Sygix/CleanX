@@ -1,0 +1,40 @@
+namespace cleanx.app
+
+test "a helper that runs on the window's own thread leaves its work to the window" {
+    provide {
+        Quiet, Bell, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing
+    } {
+        let desk = Desk.open()
+        let controls = Controls.new()
+        desk.tend(own_folders(), .Volumes)
+        desk.give(mut controls, .ReadVolumes)
+        assert desk.is_working() && !desk.has_news()
+        assert desk.serve_absent(own_folders())
+        assert !desk.is_working() && desk.next_news() is .Some(.Volumes { .. })
+        desk.stop_taking()
+        controls.close()
+        desk.close()
+    }
+}
+
+test "a helper on its own thread answers, and stopping an older job does not touch the current one" {
+    provide {
+        Quiet, Bell, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing
+    } {
+        let desk = Desk.open()
+        let controls = Controls.new()
+        let finished = false
+        scope {
+            let work = fork { desk.tend(own_folders(), .Work) }
+            desk.give(mut controls, .Scan { ticket: 7, path: b"/data" })
+            controls.stop(6)
+            let _ = desk.serve_absent(own_folders())
+            if desk.wait_for_news() is .Some(.Scanned(run)) { finished = run.ticket == 7 && run.outcome is .Complete(_) }
+            desk.stop_taking()
+            std.tasks.Task.join_ok(move work)
+        }
+        assert finished
+        controls.close()
+        desk.close()
+    }
+}

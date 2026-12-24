@@ -64,11 +64,12 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - `Progress.new()`, `counts() -> Counts { files, folders, bytes, errors }`, `cancel()` and `is_cancelled()` work from any thread. Use a new one for each scan. `bytes` counts every hard link, so it can exceed the final size. A cancel is seen after at most one block of about 1000 entries.
 - `shareable service Source` gives access to folders through handles, because a path can be longer than the system accepts: `root(path)`, `open(parent, name)`, `read(folder, mut listing) -> bool` (one block at a time, `false` at the end), `close(folder)` and `handle_limit()`. `Source.Live` needs `std.os.Libc` and works on Linux 5.8 or later; elsewhere `run` returns `Failed`. `Source.Memory(tree)` serves a `MemoryTree` with chosen errors.
 - Each worker keeps the folders above its current one open, up to a fixed number, and reopens the others from the root one name at a time without following links.
+- `subfolders(path) -> Subfolders { path, names }` lists the folders in one folder, for a folder chooser. It fails with a `ScanFailure`.
 
 ## `cleanx.cleanup`
 
 - `plan(tree, ids, guard: Guard) -> Plan` is pure. `Plan.items() -> [Item]` is what may be erased, `Plan.refused() -> [RefusedItem]` the rest with a `Refusal`, both in id order, and `Plan.reclaimable() -> u64` what the accepted items would really free. Only `plan` can make a `Plan`.
-- `Guard.read(tree, home, trash, data) -> Guard needs { Mounts, Places } fails { GuardError }` is the only way to get a `Guard`: read a new one for each plan. `home` is the home folder, `trash` every trash folder CleanX uses (`home_trash()`) and `data` CleanX's own data folder, all absolute; links in them are resolved. A place that does not exist is fine. One that exists but cannot be identified, a path with `.` or `..`, or unreadable mounts give a `GuardError` (`Unclear { path }`, `Unreadable { path, error }`, `MountsUnreadable { error }`) and nothing can be erased. Outside Linux it always fails, as `Trash` and `Remover` do.
+- `Guard.read(root, home, trash, data) -> Guard needs { Mounts, Places } fails { GuardError }` is the only way to get a `Guard`: read a new one for each plan, away from the window's thread. `root` is `Tree.path(ROOT)`. `home` is the home folder, `trash` every trash folder CleanX uses (`home_trash()`) and `data` CleanX's own data folder, all absolute; links in them are resolved. A place that does not exist is fine. One that exists but cannot be identified, a path with `.` or `..`, or unreadable mounts give a `GuardError` (`Unclear { path }`, `Unreadable { path, error }`, `MountsUnreadable { error }`) and nothing can be erased. Outside Linux it always fails, as `Trash` and `Remover` do.
 - The guard also holds the device and inode of the home, trash, data and system folders, and of the folders above the scan root. A protected folder is therefore recognised when the scan reached it by another path: a bind mount, a link, or the top of a Btrfs disk mounted elsewhere. `at` is then its usual path. Not recognised: a snapshot or a copy, which has its own identity, and the trash of another mount (`.Trash-*`) seen by a second path.
 - A selection nested in an accepted selection is dropped. One nested in a refused selection is judged on its own.
 - Paths are compared folder name by folder name, on bytes, ignoring ASCII case on macOS and Windows. `Refusal.Protected { what, relation, at }` says that the item is (`Same`), contains (`Holds`) or is inside (`Inside`) the protected place `at`, never the item inside it:
@@ -117,6 +118,30 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - On Linux `ui` does not draw icons (`system_symbol`), and `ui.kit` uses red as its accent. So arrows, check marks and signs are drawn in `look/glyphs.blood`, and primary buttons come from `look`.
 - `cleanx.look.gallery` shows everything with invented data. Arguments: a page (`volumes`, `graphiques`, `arbre`, `etats`, `corbeille`, `suppression`) and `clair` for the light theme. Headless rendering presses Tab then Space, so the first button does nothing.
 
+## `cleanx.app`
+
+**State.** `State` (`model.blood`) is the only owner of what the window shows. The one `Tree` is in `State.analysis`, is moved there from the scan and is never cloned: change it only through `State.with_analysis`. `Analysis` keeps the rows, the list and the chart values ready, and recomputes them in its own methods when the filter, the sort, the open folders, the viewed folder or the tree changes. Drawing code only reads. `Job` is `Idle`, `Scanning`, `Surveying` or `Cleaning`, so two jobs cannot exist together. `Cleanup` says what the Nettoyage screen shows.
+
+**Messages.**
+
+1. A widget sends a `Msg`. `update` changes the state and may add an `Order`; it does no I/O.
+2. `Desk.give` puts the order in the queue of its lane. `carry_out` (`serve.blood`) does the work and returns a `News`.
+3. The window wakes up, and `hear` applies the news to the state.
+
+Each job has a ticket. News with another ticket than the current job's is dropped, which is how late and cancelled results are ignored. Folder and guard requests have a number for the same reason.
+
+**Threads.** `run` (`window.blood`) starts one helper for each `Lane`: `Work` (scan, second look, cleanup, guard), `Volumes`, `Folders` and `Journal`, so a dead network disk blocks only its own lane. If a fork runs inline, `Desk.tend` returns at once and the window serves that lane itself, and says that it may freeze. Counts and cancelling go through `Shared<Dials>`, one for each job. `Controls` belongs to the window's thread.
+
+**Closing.** Idle: quits. During a scan: cancels it, then quits; a second close does not wait. During a cleanup: waits for the current item to end. History writes are always finished. A volume or folder read that is still blocked does not hold the program.
+
+**Erasing.** `read_guard` (`own_folders.blood`) is the only place that makes a `Guard`, again each time the selection is prepared. Without a guard, nothing can be erased and the screen says why. A permanent deletion first scans the selected folders again (`Order.Survey`) and shows the result in the confirmation. Changing the selection or the mode withdraws that result.
+
+**History and settings.** `Journal` (`journal.blood`) wraps `cleanx.history`. Its failures become notices and never stop a scan or a cleanup.
+
+**Options.** `cleanx [--data <folder>] [<folder to scan>]`. Without a screen, `--data` is required, so that a trial run never writes to the user's history. The trash is not redirected.
+
+**Tests.** `rig_tests.blood` has the `Rig`: `send` a message, `settle` the orders with Memory layers. Screen tests draw the real `draw` in a `ui.Scene`; the ids they use are in `ids.blood`.
+
 ## Rules
 
 - A package that depends on `cleanx.platform` or `ui` declares `allow_ffi: true` for it. Without it, Blood takes the right to call C away from that package everywhere in the workspace.
@@ -127,4 +152,4 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - Tests that delete anything work only inside `std.r#test.TempDir`.
 - Tests are native. `--engine vm` refuses every system effect, so it only suits `core` and task-order tests. `blood test` picks it by itself for a test that takes `(seed: u64)` and has no system effect: such a test must call `attempt`, not `run`, in `cleanx.scan`.
 - Never compare `st_dev` with the device in `/proc/self/mountinfo`: they differ on Btrfs. Use the mount id from `statx`.
-- To run the window without a screen or a GPU: `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json <binary> --headless-render out.png --frames 20`.
+- To run the window without a screen or a GPU: `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json <binary> --data <new folder> --headless-render out.png --frames 20`.
