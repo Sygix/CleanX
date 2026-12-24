@@ -49,20 +49,30 @@ priv fn check_below(tree: cleanx.core.Tree, id: cleanx.core.NodeId, guard: Guard
     }
 }
 
-priv fn check_node(tree: cleanx.core.Tree, id: cleanx.core.NodeId, guard: Guard) -> Item fails { Refusal } {
+priv fn check_place(tree: cleanx.core.Tree, id: cleanx.core.NodeId, guard: Guard) -> cleanx.core.NodeId fails { Refusal } {
+    if tree.is_growing() { fail .ScanUnfinished }
+    if !tree.contains(id) { fail .NotInTree }
     let .Some(parent) = tree.parent(id) else { fail .ScanRoot }
     let root = tree.path(cleanx.core.ROOT)
     if root != guard.root { fail .PlaceChanged(root) }
-    let path = tree.path(id)
-    check_path(guard.os, path, guard.rules, guard.mounts)?
+    check_path(guard.os, tree.path(id), guard.rules, guard.mounts)?
     check_landmark(guard, tree, id, .Same)?
     check_landmarks_above(guard, tree, id)?
     check_above(tree, id)?
     check_entry(tree, id, parent, .Same)?
+    parent
+}
+
+pub fn obstacle(tree: cleanx.core.Tree, id: cleanx.core.NodeId, guard: Guard) -> Option<Refusal> {
+    (try check_place(tree, id, guard)).err()
+}
+
+priv fn check_node(tree: cleanx.core.Tree, id: cleanx.core.NodeId, guard: Guard) -> Item fails { Refusal } {
+    let parent = check_place(tree, id, guard)?
     check_below(tree, id, guard)?
     let found = tree.identity(id)
     let expect = cleanx.platform.Expected { dev: found.dev, ino: found.ino, dir: is_folder(tree, id) }
-    Item { id, parent, path, expect, size: tree.size(id, .Disk) }
+    Item { id, parent, path: tree.path(id), expect, size: tree.size(id, .Disk) }
 }
 
 pub fn plan(tree: cleanx.core.Tree, ids: [cleanx.core.NodeId], guard: Guard) -> Plan {
@@ -75,15 +85,7 @@ pub fn plan(tree: cleanx.core.Tree, ids: [cleanx.core.NodeId], guard: Guard) -> 
         accepted: [], rejected: [], freeable: 0, rules: guard.rules.clone(), places: guard.places.clone(), os: guard.os
     }
     for id in ordered {
-        if tree.is_growing() {
-            result.rejected.push(RefusedItem { id, why: .ScanUnfinished })
-            continue
-        }
-        if !tree.contains(id) {
-            result.rejected.push(RefusedItem { id, why: .NotInTree })
-            continue
-        }
-        if has_accepted_ancestor(tree, id, accepted) { continue }
+        if tree.contains(id) && has_accepted_ancestor(tree, id, accepted) { continue }
         try {
             result.accepted.push(check_node(tree, id, guard)?)
             let _ = accepted.insert(id)

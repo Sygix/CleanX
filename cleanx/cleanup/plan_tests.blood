@@ -170,6 +170,22 @@ test "a selection is accepted exactly when nothing protected is at, above or bel
     }
 }
 
+test "an obstacle is the refusal of the plan, unless the reason is below the entry" {
+    verify.property(seed: 35, trials: 400) { mut t =>
+        let scene = draw_scene(mut t)
+        let built = build(scene.root, scene.sketches)
+        let guard = linux(scene.safe)
+        for id in built.ids {
+            let refused = plan(built.tree, [id], guard).refused()
+            let why: Option<Refusal> = if refused.is_empty() { .None } else { .Some(refused[0].why.clone()) }
+            let seen = obstacle(built.tree, id, guard)
+            if seen == why { continue }
+            if !(seen is .None && why is .Some(.Protected { relation: .Holds, .. })) { return false }
+        }
+        true
+    }
+}
+
 test "accepted items never overlap" {
     verify.property(seed: 22, trials: 500) { mut t =>
         let scene = draw_scene(mut t)
