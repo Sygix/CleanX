@@ -24,11 +24,11 @@ pub fn format_bytes(n: u64) -> str {
         unit += 1
         scale *= STEP
     }
-    let whole = rounded(n, scale)
-    if whole == STEP && unit + 1 < UNITS.len() { return "1,0$SPACE${UNITS[unit + 1]}" }
-    if whole >= 100 { return "$whole$SPACE${UNITS[unit]}" }
     let tenths = rounded(n, scale / 10)
-    if tenths == STEP { return "100$SPACE${UNITS[unit]}" }
+    if tenths >= STEP {
+        let whole = rounded(n, scale)
+        return if whole == STEP && unit + 1 < UNITS.len() { "1,0$SPACE${UNITS[unit + 1]}" } else { "$whole$SPACE${UNITS[unit]}" }
+    }
     "${tenths / 10},${tenths % 10}$SPACE${UNITS[unit]}"
 }
 
