@@ -231,7 +231,7 @@ test "worker threads can trash and remove through the live services" {
     }
 }
 
-test "a trash kept apart receives the entry itself" {
+test "a trash kept apart receives the entry itself, and no other trash replaces it" {
     provide { TestDisk } {
         let tmp = std.r#test.TempDir.with_prefix("trash")?
         defer std.r#test.TempDir.close_quiet(move tmp)
@@ -240,5 +240,9 @@ test "a trash kept apart receives the entry itself" {
         let place: TrashPlace = .Only { folder: at(tmp.path(), b"apart") }
         let done = put_in_trash(place, path, expected(path)?)?
         assert done.path == at(tmp.path(), b"apart/files/note") && read_bytes(done.path)?.view_of().eq(b"a")
+        write_file(path, "b")?
+        let unreachable: TrashPlace = .Only { folder: b"apart" }
+        assert (try put_in_trash(unreachable, path, expected(path)?)).err() == .Some(.Unsupported)
+        assert read_bytes(path)?.view_of().eq(b"b")
     }
 }
