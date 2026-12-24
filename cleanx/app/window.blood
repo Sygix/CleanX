@@ -82,15 +82,36 @@ priv fn show(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders, 
     opened
 }
 
-priv fn end_cleaning(mut s: State, desk: Desk, mut controls: Controls) {
+const HELPERS: [Lane; 7] = [.Work, .Study, .Volumes, .Folders, .Journal, .Work, .Work]
+
+priv fn end_cleaning(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders)
+    needs {
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
+        cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+    }
+{
     if s.job is .Cleaning { ticket, .. } { controls.stop(ticket) }
     while s.job is .Cleaning { .. } {
+        let _ = desk.serve_absent(own)
+        if desk.is_stalled() { return }
         let .Some(news) = desk.wait_for_news() else { return }
         let orders: Vec<Order> = []
         let cmds = ui.Cmds.new<Msg>()
         hear(mut s, move news, mut cmds, mut orders)
         give_all(desk, mut controls, move orders)
     }
+}
+
+pub fn wind_up(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders)
+    needs {
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
+        cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+    }
+{
+    end_cleaning(mut s, desk, mut controls, own)
+    let _ = desk.serve_absent(own)
+    desk.stop_taking()
+    desk.finish_writing(LAST_WRITES_NS)
 }
 
 pub fn run(mut s: State, own: OwnFolders, headless: bool, move first: Vec<Order>) -> u8
@@ -103,25 +124,12 @@ pub fn run(mut s: State, own: OwnFolders, headless: bool, move first: Vec<Order>
     let controls = Controls.new()
     let shown = false
     scope {
-        let work = fork { desk.tend(own, .Work) }
-        let study = fork { desk.tend(own, .Study) }
-        let volumes = fork { desk.tend(own, .Volumes) }
-        let folders = fork { desk.tend(own, .Folders) }
-        let journal = fork { desk.tend(own, .Journal) }
-        let relief = fork { desk.tend(own, .Work) }
-        let last_relief = fork { desk.tend(own, .Work) }
+        let helpers = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for at in 0..HELPERS.len() { helpers.push(fork { desk.tend(own, HELPERS[at]) }) }
         shown = show(mut s, desk, mut controls, own, headless, move first)
-        end_cleaning(mut s, desk, mut controls)
-        desk.stop_taking()
-        desk.finish_writing(LAST_WRITES_NS)
+        wind_up(mut s, desk, mut controls, own)
         if desk.is_working() { std.sys.Process.exit(if shown { 0 } else { 2 }) }
-        std.tasks.Task.join_ok(move journal)
-        std.tasks.Task.join_ok(move work)
-        std.tasks.Task.join_ok(move study)
-        std.tasks.Task.join_ok(move relief)
-        std.tasks.Task.join_ok(move last_relief)
-        std.tasks.Task.join_ok(move volumes)
-        std.tasks.Task.join_ok(move folders)
+        for helper in move helpers { std.tasks.Task.join_ok(move helper) }
     }
     controls.close()
     desk.close()

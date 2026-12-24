@@ -39,6 +39,8 @@ test "a helper on its own thread answers, and stopping an older job does not tou
     }
 }
 
+priv const PATIENCE_NS: u64 = 2_000_000_000
+
 priv struct Gate { arrived: std.sync.Channel<u64>, opened: std.sync.Channel<u64> }
 
 priv layer DeadDisk(gate: Gate): cleanx.scan.Source needs { cleanx.scan.Source } {
@@ -60,15 +62,15 @@ priv layer DeadDisk(gate: Gate): cleanx.scan.Source needs { cleanx.scan.Source }
 test "a scan stuck on a dead disk leaves room for the next one, and three of them are reported" {
     let gate = Gate { arrived: std.sync.Channel.unbounded(), opened: std.sync.Channel.unbounded() }
     let answered = false
+    let stuck: u64 = 0
     let stalled_early = true
     let stalled_late = false
     provide { Quiet, Bell, cleanx.scan.Source.Memory(small_disk()), DeadDisk(gate), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
         let desk = Desk.open()
         let controls = Controls.new()
         scope {
-            let first = fork { desk.tend(own_folders(), .Work) }
-            let second = fork { desk.tend(own_folders(), .Work) }
-            let third = fork { desk.tend(own_folders(), .Work) }
+            let helpers = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+            for at in 0..HELPERS.len() { helpers.push(fork { desk.tend(own_folders(), HELPERS[at]) }) }
             desk.give(mut controls, .Scan { ticket: 1, path: b"/dead", mode: .Disk })
             let _ = try gate.arrived.recv()
             controls.stop(1)
@@ -77,15 +79,13 @@ test "a scan stuck on a dead disk leaves room for the next one, and three of the
             stalled_early = desk.is_stalled()
             for ticket in 3u64..5 {
                 desk.give(mut controls, .Scan { ticket, path: b"/dead", mode: .Disk })
-                let _ = try gate.arrived.recv()
+                if gate.arrived.recv_timeout(PATIENCE_NS) is .Ok(_) { stuck += 1 }
             }
             desk.give(mut controls, .Scan { ticket: 5, path: b"/good", mode: .Disk })
             stalled_late = desk.is_stalled()
             gate.opened.close()
             desk.stop_taking()
-            std.tasks.Task.join_ok(move first)
-            std.tasks.Task.join_ok(move second)
-            std.tasks.Task.join_ok(move third)
+            for helper in move helpers { std.tasks.Task.join_ok(move helper) }
         }
         controls.close()
         desk.close()
@@ -93,7 +93,7 @@ test "a scan stuck on a dead disk leaves room for the next one, and three of the
     let Gate { arrived, opened } = move gate
     std.sync.Channel.release(move arrived)
     std.sync.Channel.release(move opened)
-    assert answered && !stalled_early && stalled_late
+    assert answered && !stalled_early && stuck == 2 && stalled_late
 }
 
 test "leaving waits for the last history entries, but not for ever" {
@@ -107,6 +107,39 @@ test "leaving waits for the last history entries, but not for ever" {
         desk.finish_writing(5_000_000)
         assert std.sys.Clock.now() - start >= 5_000_000 && desk.is_working()
         desk.stop_taking()
+        controls.close()
+        desk.close()
+    }
+}
+
+test "leaving finishes the history even when the window has to do the work itself" {
+    provide {
+        Quiet, Bell, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing
+    } {
+        let desk = Desk.open()
+        let controls = Controls.new()
+        let state = State.new("")
+        desk.tend(own_folders(), .Journal)
+        desk.give(mut controls, .RecordCancelled { path: b"/data", counts: cleanx.scan.Counts {}, elapsed_ms: 1 })
+        wind_up(mut state, desk, mut controls, own_folders())
+        let kept = try Journal.recent(1)
+        controls.close()
+        desk.close()
+        assert kept is .Ok(events) && events.len() == 1
+    }
+}
+
+test "leaving does not wait for a cleanup that is still in the queue" {
+    provide {
+        Quiet, Bell, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing
+    } {
+        let desk = Desk.open()
+        let controls = Controls.new()
+        let state = State.new("")
+        state.job = .Cleaning { ticket: 1, mode: .Trash, total: 0, done: 0, stop: .Keep }
+        desk.give(mut controls, .ReadGuard { request: 1, root: b"/data" })
+        wind_up(mut state, desk, mut controls, own_folders())
+        assert desk.is_working()
         controls.close()
         desk.close()
     }
