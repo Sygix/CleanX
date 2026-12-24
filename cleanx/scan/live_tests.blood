@@ -7,7 +7,9 @@ priv fn write(path: str, bytes: u64) needs { std.sys.Fs } fails { std.sys.IoErro
 }
 
 priv fn scan_path(path: str) -> Outcome needs { Source, std.tasks.Tasks } {
-    run(std.bytes.of_str(path), ScanOptions {}, Progress.new())
+    let progress = Progress.new()
+    defer progress.close()
+    run(std.bytes.of_str(path), ScanOptions {}, progress)
 }
 
 priv fn refusal(parent: Folder, name: [u8]) -> Option<SourceError> needs { Source } {

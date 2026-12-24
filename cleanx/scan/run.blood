@@ -12,7 +12,7 @@ pub enum Outcome {
 
 priv fn explore(
     root: Folder, move builder: cleanx.core.Builder, workers: u64, progress: Progress,
-) -> cleanx.core.Builder needs { Source, std.tasks.Tasks } {
+) -> Option<cleanx.core.Builder> needs { Source, std.tasks.Tasks } {
     let plan = walk.compute_fd_plan_for_reserved(std.num.clamp(workers, 1, MAX_WORKERS), 1, Source.handle_limit(), 1)
     let kept_folders = std.num.max(plan.pin_budget.to_u64(), 1)
     let queue: std.sync.Channel<Vec<Job>> = std.sync.Channel.unbounded()
@@ -21,21 +21,23 @@ priv fn explore(
         queue,
         busy: std.sync.Atomic.new(1),
         idle: std.sync.Atomic.new(0),
-        builder: std.sync.Mutex.new(builder),
         trail: std.sync.Mutex.new(Trail {}),
     }
+    let started: Vec<cleanx.core.Builder> = [builder]
+    progress.found.with { mut found => found = std.mem.take(mut started) }
     let _ = std.tasks.run_workers(plan.workers) { index => work(crew, progress, root, index, kept_folders) }
-    let Crew { queue: finished, builder: filled, trail, .. } = move crew
+    let Crew { queue: finished, trail, .. } = move crew
     std.sync.Channel.release(move finished)
     let _ = std.sync.Mutex.into_inner(move trail)
-    std.sync.Mutex.into_inner(move filled)
+    progress.found.with { mut found => found.try_pop() }
 }
 
 priv fn scan(path: [u8], opts: ScanOptions, progress: Progress) -> Outcome needs { Source, std.tasks.Tasks } fails { ScanFailure } {
     let Root { folder, path: resolved, entry } = Source.root(path)?
-    let filled = explore(folder, cleanx.core.Builder.new(resolved, entry), opts.workers, progress)
+    let explored = explore(folder, cleanx.core.Builder.new(resolved, entry), opts.workers, progress)
     Source.close(move folder)
     if progress.is_cancelled() { return .Cancelled }
+    let .Some(filled) = move explored else { return .Cancelled }
     let tree = filled.finish()
     if tree.unreadable().is_empty() { .Complete(tree) } else { .Partial(tree) }
 }

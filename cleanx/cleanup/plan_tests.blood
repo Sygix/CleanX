@@ -153,6 +153,10 @@ priv fn sorted_ids(ids: Vec<cleanx.core.NodeId>) -> Vec<u32> {
     plain
 }
 
+priv fn folder_entry(name: str, ino: u64) -> cleanx.core.Entry {
+    cleanx.core.Entry { name: std.bytes.of_str(name), kind: .Dir, disk: 0, apparent: 0, id: cleanx.core.Identity { dev: 1, ino } }
+}
+
 test "a selection is accepted exactly when nothing protected is at, above or below it" {
     verify.property(seed: 21, trials: 1500) { mut t =>
         let scene = draw_scene(mut t)
@@ -262,6 +266,17 @@ test "an entry that left the tree is refused" {
     let made = plan(built.tree, [built.ids[1], cleanx.core.NodeId { ix: 50 }], linux(Safe {}))
     assert made.items().len() == 0
     assert [r.why.clone() for r in made.refused()] == [Refusal.NotInTree, Refusal.NotInTree]
+}
+
+test "nothing in a scan that is still running can be planned" {
+    let builder = cleanx.core.Builder.new(b"/data", folder_entry("", 1))
+    let first = builder.add_dir(cleanx.core.ROOT, [folder_entry("ready", 2), folder_entry("later", 3)])
+    let _ = builder.add_dir(first, [])
+    let copy = builder.start_copy()
+    while builder.copy_more(mut copy, 10) {}
+    let running = plan(copy.finish(), [first], linux(Safe {}))
+    assert running.items().is_empty() && [r.why.clone() for r in running.refused()] == [Refusal.ScanUnfinished]
+    assert plan(builder.finish(), [first], linux(Safe {})).items().len() == 1
 }
 
 test "a guard with an unclear path cannot be built" {

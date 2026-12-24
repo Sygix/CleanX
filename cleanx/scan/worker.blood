@@ -11,7 +11,6 @@ priv linear struct Crew {
     queue: std.sync.Channel<Vec<Job>>
     busy: std.sync.Atomic<u64>
     idle: std.sync.Atomic<u64>
-    builder: std.sync.Mutex<cleanx.core.Builder>
     trail: std.sync.Mutex<Trail>
 }
 
@@ -104,8 +103,8 @@ priv fn gap(reason: SourceError) -> cleanx.core.Gap {
     }
 }
 
-priv fn mark(crew: Crew, progress: Progress, worker: u64, node: cleanx.core.NodeId, reason: SourceError) {
-    crew.builder.with { mut b => b.mark(node, gap(reason)) }
+priv fn mark(progress: Progress, worker: u64, node: cleanx.core.NodeId, reason: SourceError) {
+    progress.found.with { mut found => found[0].mark(node, gap(reason)) }
     if reason is .Unreadable { .. } { add_counts(progress, worker, Counts { errors: 1 }) }
 }
 
@@ -137,15 +136,15 @@ priv fn store(mut w: Worker, crew: Crew, progress: Progress, job: Job) -> bool {
             w.stack.push(Job { node: cleanx.core.NodeId { ix: i.to_u32() }, step, depth: job.depth + 1 })
         }
     }
-    let first = crew.builder.with { mut b =>
-        let first = b.add_dir(job.node, std.mem.take(mut w.listing.entries)).ix
+    let first = progress.found.with { mut found =>
+        let first = found[0].add_dir(job.node, std.mem.take(mut w.listing.entries)).ix
         for blocked in w.listing.blocked {
-            b.mark(cleanx.core.NodeId { ix: first + blocked.entry.to_u32() }, gap(blocked.reason))
+            found[0].mark(cleanx.core.NodeId { ix: first + blocked.entry.to_u32() }, gap(blocked.reason))
         }
         first
     }
     for i in above..w.stack.len() { w.stack[i].node.ix += first }
-    if w.listing.errno is .Some(errno) { mark(crew, progress, w.index, job.node, .Unreadable { errno }) }
+    if w.listing.errno is .Some(errno) { mark(progress, w.index, job.node, .Unreadable { errno }) }
     w.stack.len() > above
 }
 
@@ -163,7 +162,7 @@ priv fn visit(mut w: Worker, crew: Crew, progress: Progress, root: Folder, job: 
                 Source.close(move folder)
             }
         },
-        .Err(reason) => mark(crew, progress, w.index, job.node, reason),
+        .Err(reason) => mark(progress, w.index, job.node, reason),
     }
 }
 

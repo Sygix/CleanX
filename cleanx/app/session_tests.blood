@@ -73,7 +73,7 @@ test "a cancelled scan frees the window at once, is recorded, and its late resul
         assert rig.orders[0] is .StopScan { ticket: 1 }
         assert rig.state.job is .Idle && rig.state.notices == [Notice.ScanCancelled { path: b"/first" }]
         scan_of(mut rig, b"/second")
-        let .Some(late) = carry_out(own_folders(), move scan, Dials.new()) else { assert false; return }
+        let .Some(late) = answer_to(move scan) else { assert false; return }
         tell(mut rig, move late)
         assert rig.state.job is .Scanning(_) && rig.state.analysis is .None
         settle(mut rig)
@@ -280,7 +280,7 @@ test "a confirmed deletion waits for the analysis to come back, so that what it 
         asked(mut rig)
         let look = rig.orders.pop() catch { std.NotFound {} => .ReadVolumes }
         send(mut rig, .PickSize { mode: .Apparent })
-        let .Some(seen) = carry_out(own_folders(), move look, Dials.new()) else { assert false; return }
+        let .Some(seen) = answer_to(move look) else { assert false; return }
         tell(mut rig, move seen)
         confirm(mut rig)
         assert is_confirming(rig.state) && !asks_to_erase(rig)

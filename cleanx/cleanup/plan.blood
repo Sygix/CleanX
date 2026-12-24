@@ -75,6 +75,10 @@ pub fn plan(tree: cleanx.core.Tree, ids: [cleanx.core.NodeId], guard: Guard) -> 
         accepted: [], rejected: [], freeable: 0, rules: guard.rules.clone(), places: guard.places.clone(), os: guard.os
     }
     for id in ordered {
+        if tree.is_growing() {
+            result.rejected.push(RefusedItem { id, why: .ScanUnfinished })
+            continue
+        }
         if !tree.contains(id) {
             result.rejected.push(RefusedItem { id, why: .NotInTree })
             continue

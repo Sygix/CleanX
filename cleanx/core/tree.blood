@@ -36,6 +36,7 @@ pub struct Tree {
     priv groups: Vec<LinkGroup> = []
     priv gaps: Map<NodeId, Gap> = Map.new()
     priv live: u64 = 0
+    priv awaited: Option<Vec<bool>> = .None
 }
 
 @inline
@@ -45,6 +46,12 @@ pub fn NodeId.at(id: NodeId) -> u64 { id.ix.to_u64() }
 priv fn node(ix: u64) -> NodeId { NodeId { ix: ix.to_u32() } }
 
 pub fn Tree.len(t: Tree) -> u64 { t.live }
+
+pub fn Tree.is_growing(t: Tree) -> bool { t.awaited is .Some(_) }
+
+pub fn Tree.is_awaited(t: Tree, id: NodeId) -> bool {
+    if t.awaited is .Some(awaited) && is_dir(t, id) { awaited[t.slots[id.at()].to_u64()] } else { false }
+}
 
 pub fn Tree.contains(t: Tree, id: NodeId) -> bool { id.at() < t.present.len() && t.present[id.at()] }
 

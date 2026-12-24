@@ -27,6 +27,17 @@ priv fn scan_of(mut rig: Rig, path: [u8]) {
     start_scan(mut rig.state, path.to_vec(), mut cmds, mut rig.orders)
 }
 
+priv fn answer_to(move order: Order) -> Option<News>
+    needs {
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
+        cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+    }
+{
+    let dials = Dials.new()
+    defer dials.close()
+    carry_out(own_folders(), move order, dials)
+}
+
 priv fn settle(mut rig: Rig)
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
@@ -36,7 +47,7 @@ priv fn settle(mut rig: Rig)
     while !rig.orders.is_empty() {
         let waiting = std.mem.take(mut rig.orders)
         for order in move waiting {
-            if move carry_out(own_folders(), move order, Dials.new()) is .Some(news) { tell(mut rig, move news) }
+            if move answer_to(move order) is .Some(news) { tell(mut rig, move news) }
         }
     }
 }

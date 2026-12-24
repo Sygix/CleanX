@@ -42,8 +42,10 @@ fn Trip.settle(mut t: Trip)
 {
     while !t.orders.is_empty() {
         let waiting = std.mem.take(mut t.orders)
+        let dials = cleanx.app.Dials.new()
+        defer dials.close()
         for order in move waiting {
-            if move cleanx.app.carry_out(own_folders(), move order, cleanx.app.Dials.new()) is .Some(news) { t.tell(move news) }
+            if move cleanx.app.carry_out(own_folders(), move order, dials) is .Some(news) { t.tell(move news) }
         }
     }
 }

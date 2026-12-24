@@ -9,6 +9,7 @@ pub enum Relation { Same, Holds, Inside }
 @derive(Eq, Show)
 pub enum Refusal {
     ScanRoot
+    ScanUnfinished
     NotInTree
     UnclearPath
     Protected { what: Protected, relation: Relation, at: Vec<u8> }

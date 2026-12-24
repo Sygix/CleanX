@@ -1,9 +1,24 @@
 namespace cleanx.scan
 
-priv fn scan_yielding(move tree: MemoryTree, workers: u64, progress: Progress) -> Outcome needs { std.tasks.Tasks } {
+priv fn let_go(move progress: std.sync.Shared<Progress>) { std.sync.Shared.release_with(move progress) { move p => p.close() } }
+
+priv fn forget(move seen: std.sync.Shared<std.sync.Mutex<Vec<cleanx.core.Tree>>>) { std.sync.Shared.release_mutex(move seen) }
+
+priv fn note(seen: std.sync.Shared<std.sync.Mutex<Vec<cleanx.core.Tree>>>, move tree: cleanx.core.Tree) {
+    let one: Vec<cleanx.core.Tree> = [tree]
+    std.sync.Shared.with_mutex(seen) { mut trees => trees.append_move(std.mem.take(mut one)) }
+}
+
+priv fn scan_watched(move tree: MemoryTree, workers: u64, progress: Progress) -> Outcome needs { std.tasks.Tasks } {
     provide { Source.Memory(tree) } {
         provide { YieldingSource } { attempt(b"/fake", ScanOptions { workers }, progress) }
     }
+}
+
+priv fn scan_yielding(move tree: MemoryTree, workers: u64) -> Outcome needs { std.tasks.Tasks } {
+    let progress = Progress.new()
+    defer progress.close()
+    scan_watched(tree, workers, progress)
 }
 
 test "every schedule of the workers gives the tree that is on the disk" (seed: u64, mut t: std.Tape) {
@@ -15,7 +30,7 @@ test "every schedule of the workers gives the tree that is on the disk" (seed: u
             tree.handles = 3 + t.pick(30)
             tree.entries_per_read = 1 + t.pick(4)
             let workers = 1 + t.pick(8)
-            assert describe(scan_yielding(tree, workers, Progress.new())) == expected(sketches)
+            assert describe(scan_yielding(tree, workers)) == expected(sketches)
         }
     }
 }
@@ -33,7 +48,7 @@ test "a cancel at any step stops every worker and closes every folder" (seed: u6
             let step = t.pick(folders)
             let workers = 1 + t.pick(8)
             let progress = std.sync.Shared.new(Progress.new())
-            defer std.sync.Shared.release(move progress)
+            defer let_go(move progress)
             provide { Source.Memory(tree) } {
                 provide { CancelAt(progress.share(), step) } {
                     provide { YieldingSource } {
@@ -41,8 +56,38 @@ test "a cancel at any step stops every worker and closes every folder" (seed: u6
                         assert stopped is .Cancelled
                     }
                 }
-                let again = attempt(b"/fake", ScanOptions { workers }, Progress.new())
+                let fresh = Progress.new()
+                defer fresh.close()
+                let again = attempt(b"/fake", ScanOptions { workers }, fresh)
                 assert describe(again) == expected(sketches)
+            }
+        }
+    }
+}
+
+test "looking at a scan while it runs disturbs nothing, and shows entries under the numbers they keep" (seed: u64, mut t: std.Tape) {
+    std.tasks.fiber_seed(seed)
+    provide { std.tasks.Tasks.Deterministic } {
+        for _ in 0..12 {
+            let sketches = draw_disk(mut t, 40)
+            let folders = as_tree(sketches).dir_count(cleanx.core.ROOT) + 1 - blocked_count(sketches, as_tree(sketches))
+            let progress = std.sync.Shared.new(Progress.new())
+            defer let_go(move progress)
+            let seen: std.sync.Shared<std.sync.Mutex<Vec<cleanx.core.Tree>>> = std.sync.Shared.new_mutex([])
+            defer forget(move seen)
+            let outcome = provide { Source.Memory(as_memory(sketches)) } {
+                provide { PeekAt(progress.share(), t.pick(folders), seen.share()) } {
+                    provide { YieldingSource } { progress.with { p => attempt(b"/fake", ScanOptions { workers: 1 + t.pick(8) }, p) } }
+                }
+            }
+            assert describe(outcome) == expected(sketches)
+            assert progress.with({ p => p.peek() }) is .None
+            let .Complete(whole) | .Partial(whole) = outcome else { assert false; return }
+            let .Some(early) = std.sync.Shared.with_mutex(seen) { mut trees => trees.try_pop() } else { assert false; return }
+            assert early.is_growing() && early.len() <= whole.len()
+            for i in 0..early.len() {
+                let id = cleanx.core.NodeId { ix: i.to_u32() }
+                assert early.name(id).eq(whole.name(id)) && early.parent(id) == whole.parent(id) && early.identity(id) == whole.identity(id)
             }
         }
     }
@@ -56,8 +101,9 @@ test "a scan cancelled before it starts reads one folder at most" {
         }
         tree.entries_per_read = 5
         let progress = Progress.new()
+        defer progress.close()
         progress.cancel()
-        assert scan_yielding(tree, 8, progress) is .Cancelled
+        assert scan_watched(tree, 8, progress) is .Cancelled
         assert progress.counts().folders <= 5
     }
 }
@@ -69,7 +115,8 @@ test "progress ends with every entry, byte and error found" (seed: u64, mut t: s
             let sketches = draw_disk(mut t, 40)
             let found = as_tree(sketches)
             let progress = Progress.new()
-            let _ = scan_yielding(as_memory(sketches), 4, progress)
+            defer progress.close()
+            let _ = scan_watched(as_memory(sketches), 4, progress)
             let bytes: u64 = 0
             for i in 1..found.len() {
                 bytes += entry_disk(sketches, found.identity(cleanx.core.NodeId { ix: i.to_u32() }))
@@ -89,7 +136,7 @@ test "a root that cannot be opened fails with its reason" {
         for reason in [ScanFailure.NotFound, .NotAFolder, .Denied, .VirtualFileSystem, .Unreadable { errno: 5 }] {
             let tree = MemoryTree.new(folder_entry("/fake"))
             tree.root_failure = .Some(reason)
-            assert describe(scan_yielding(tree, 8, Progress.new())) == "failed $reason"
+            assert describe(scan_yielding(tree, 8)) == "failed $reason"
         }
     }
 }
@@ -101,8 +148,25 @@ test "threads give the same tree whatever their number" {
             let tree = as_memory(sketches)
             tree.handles = 3 + t.pick(40)
             let workers = 1 + t.pick(8)
-            let got = provide { Source.Memory(tree) } { run(b"/fake", ScanOptions { workers }, Progress.new()) }
+            let progress = Progress.new()
+            defer progress.close()
+            let got = provide { Source.Memory(tree) } { run(b"/fake", ScanOptions { workers }, progress) }
             describe(got) == expected(sketches)
         }
     }
+}
+
+priv layer PeekAt(move progress: std.sync.Shared<Progress>, step: u64, move seen: std.sync.Shared<std.sync.Mutex<Vec<cleanx.core.Tree>>>): Source needs { Source } {
+    let reads: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    defer let_go(move progress)
+    defer forget(move seen)
+
+    fn read(folder: Folder, mut into: Listing) -> bool {
+        if reads.fetch_add(1, .AcqRel) == step {
+            let found = progress.with { p => p.peek() }
+            if move found is .Some(tree) { note(seen, tree) }
+        }
+        Source.read(folder, mut into)
+    }
+    ..
 }

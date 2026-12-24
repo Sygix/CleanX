@@ -2,10 +2,12 @@ namespace cleanx.scan
 
 priv const MAX_WORKERS: u64 = 8
 priv const LANE_WORDS: u64 = 16
+priv const COPIED_AT_ONCE: u64 = 8192
 
 pub struct Progress {
     priv lanes: Vec<std.sync.Atomic<u64>>
     priv cancelled: std.sync.Atomic<bool>
+    priv found: std.sync.Mutex<Vec<cleanx.core.Builder>>
 }
 
 @derive(Copy, Eq, Show)
@@ -19,13 +21,28 @@ pub struct Counts {
 pub fn Progress.new() -> Progress {
     let lanes: Vec<std.sync.Atomic<u64>> = Vec.with_capacity(MAX_WORKERS * LANE_WORDS)
     for _ in 0..MAX_WORKERS * LANE_WORDS { lanes.push(std.sync.Atomic.new(0)) }
-    Progress { lanes, cancelled: std.sync.Atomic.new(false) }
+    Progress { lanes, cancelled: std.sync.Atomic.new(false), found: std.sync.Mutex.new([]) }
+}
+
+pub fn Progress.close(move p: Progress) {
+    let Progress { found, .. } = move p
+    let _ = std.sync.Mutex.into_inner(move found)
 }
 
 pub fn Progress.cancel(p: Progress) { p.cancelled.store(true, .Release) }
 
 @inline
 pub fn Progress.is_cancelled(p: Progress) -> bool { p.cancelled.load(.Acquire) }
+
+pub fn Progress.peek(p: Progress) -> Option<cleanx.core.Tree> {
+    let started: Option<cleanx.core.Copy> = p.found.with { mut found => if found.is_empty() { .None } else { .Some(found[0].start_copy()) } }
+    let .Some(copy) = move started else { return .None }
+    let more: Option<bool> = .Some(true)
+    while more == .Some(true) && !p.is_cancelled() {
+        more = p.found.with { mut found => if found.is_empty() { .None } else { .Some(found[0].copy_more(mut copy, COPIED_AT_ONCE)) } }
+    }
+    if more == .Some(false) { .Some(copy.finish()) } else { .None }
+}
 
 pub fn Progress.counts(p: Progress) -> Counts {
     let lanes = p.lanes.view_of()

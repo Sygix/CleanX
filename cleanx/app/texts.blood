@@ -102,6 +102,7 @@ priv fn protected_text(what: cleanx.cleanup.Protected) -> str {
 pub fn refusal_text(why: cleanx.cleanup.Refusal) -> str {
     match why {
         .ScanRoot => "c’est le dossier analysé lui-même"
+        .ScanUnfinished => "l’analyse n’est pas finie"
         .NotInTree => "il n’est plus dans l’analyse"
         .UnclearPath => "son chemin est ambigu"
         .Protected { what, relation, at } => {

@@ -1,0 +1,75 @@
+namespace cleanx.core
+
+pub struct Copy {
+    priv tree: Tree
+    priv linked: Vec<NodeId>
+    priv nodes: u64
+    priv folders: u64
+    priv links: u64
+}
+
+pub fn Builder.start_copy(b: Builder) -> Copy {
+    let nodes = b.tree.parents.len()
+    let folders = b.tree.folders.len()
+    let tree = Tree {
+        root_path: b.tree.root_path.clone()
+        names: Vec.with_capacity(b.tree.names.len())
+        name_ends: Vec.with_capacity(nodes)
+        parents: Vec.with_capacity(nodes)
+        kinds: Vec.with_capacity(nodes)
+        present: Vec.with_capacity(nodes)
+        disk: Vec.with_capacity(nodes)
+        apparent: Vec.with_capacity(nodes)
+        ids: Vec.with_capacity(nodes)
+        nlinks: Vec.with_capacity(nodes)
+        slots: Vec.with_capacity(nodes)
+        folders: Vec.with_capacity(folders)
+        gaps: b.tree.gaps.clone()
+    }
+    Copy { tree, linked: Vec.with_capacity(b.linked.len()), nodes, folders, links: b.linked.len() }
+}
+
+pub fn Builder.copy_more(b: Builder, mut c: Copy, most: u64) -> bool {
+    let from = c.tree.parents.len()
+    let to = std.num.min(from + most, c.nodes)
+    if from < to {
+        let named: u64 = if from == 0 { 0 } else { b.tree.name_ends[from - 1] }
+        c.tree.names.push_bytes(b.tree.names.view_range(named, b.tree.name_ends[to - 1]))
+        for at in from..to { c.tree.name_ends.push(b.tree.name_ends[at]) }
+        for at in from..to { c.tree.parents.push(b.tree.parents[at]) }
+        for at in from..to { c.tree.kinds.push(b.tree.kinds[at]) }
+        for at in from..to { c.tree.present.push(b.tree.present[at]) }
+        for at in from..to { c.tree.disk.push(b.tree.disk[at]) }
+        for at in from..to { c.tree.apparent.push(b.tree.apparent[at]) }
+        for at in from..to { c.tree.ids.push(b.tree.ids[at]) }
+        for at in from..to { c.tree.nlinks.push(b.tree.nlinks[at]) }
+        for at in from..to { c.tree.slots.push(b.tree.slots[at]) }
+        return true
+    }
+    let folder = c.tree.folders.len()
+    for at in folder..std.num.min(folder + most, c.folders) { c.tree.folders.push(b.tree.folders[at]) }
+    let link = c.linked.len()
+    for at in link..std.num.min(link + most, c.links) { c.linked.push(b.linked[at]) }
+    c.tree.folders.len() < c.folders || c.linked.len() < c.links
+}
+
+pub fn Copy.finish(move c: Copy) -> Tree {
+    let Copy { tree: growing, linked, nodes, folders, .. } = move c
+    for slot in 0..folders {
+        let own = growing.folders[slot]
+        if own.count > 0 && own.first.to_u64() >= nodes { growing.folders[slot] = Folder { first: 0, count: 0, ..own } }
+    }
+    let awaited = Vec.filled(folders, false)
+    let at = nodes
+    while at > 0 {
+        at -= 1
+        let id = node(at)
+        if !is_dir(growing, id) { continue }
+        let slot = growing.slots[at].to_u64()
+        if growing.folders[slot].first == 0 && growing.gap(id) is .None { awaited[slot] = true }
+        if awaited[slot] { awaited[growing.slots[growing.parents[at].at()].to_u64()] = true }
+    }
+    let tree = Builder { tree: growing, linked }.finish()
+    tree.awaited = .Some(awaited)
+    tree
+}

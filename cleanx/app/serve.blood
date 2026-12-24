@@ -9,6 +9,11 @@ pub struct Dials {
 
 pub fn Dials.new() -> Dials { Dials { scan: cleanx.scan.Progress.new(), cleanup: cleanx.cleanup.Progress.new() } }
 
+pub fn Dials.close(move d: Dials) {
+    let Dials { scan, .. } = move d
+    scan.close()
+}
+
 pub fn carry_out(own: OwnFolders, move order: Order, dials: Dials) -> Option<News>
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover,

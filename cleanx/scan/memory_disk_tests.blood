@@ -109,6 +109,7 @@ priv fn expected(sketches: [Sketch]) -> str {
 
 priv layer CancelAt(move progress: std.sync.Shared<Progress>, step: u64): Source needs { Source } {
     let reads: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    defer let_go(move progress)
 
     fn read(folder: Folder, mut into: Listing) -> bool {
         if reads.fetch_add(1, .AcqRel) == step { progress.with { p => p.cancel() } }

@@ -1,0 +1,85 @@
+namespace cleanx.core
+
+priv struct Step { dir: u64, members: Vec<u64> }
+
+priv fn steps_of(sketches: [Sketch], mut t: std.Tape) -> Vec<Step> {
+    let steps: Vec<Step> = []
+    let waiting: Vec<u64> = [0]
+    while waiting.len() > 0 {
+        let dir = waiting.swap_remove(t.pick(waiting.len())) ?? 0
+        let members = [i for i in 1..sketches.len() if sketches[i].parent == dir]
+        for member in members { if sketches[member].kind is .Dir { waiting.push(member) } }
+        steps.push(Step { dir, members })
+    }
+    steps
+}
+
+priv struct Site { builder: Builder, ids: Vec<NodeId> }
+
+priv fn new_site(sketches: [Sketch]) -> Site {
+    Site { builder: Builder.new(b"/data", entry_of(sketches[0])), ids: Vec.filled(sketches.len(), ROOT) }
+}
+
+priv fn take_step(mut site: Site, sketches: [Sketch], step: Step) {
+    let id = site.ids[step.dir]
+    if sketches[step.dir].gap is .MountPoint {
+        site.builder.mark(id, .MountPoint)
+        return
+    }
+    let first = site.builder.add_dir(id, [entry_of(sketches[i]) for i in step.members]).ix
+    if sketches[step.dir].gap != .None { site.builder.mark(id, sketches[step.dir].gap) }
+    for k in 0..step.members.len() { site.ids[step.members[k]] = NodeId { ix: first + k.to_u32() } }
+}
+
+priv fn reachable(sketches: [Sketch], move steps: Vec<Step>) -> Vec<Step> {
+    [step.clone() for step in steps if !hidden_by_mount(sketches, step.dir)]
+}
+
+priv fn hidden_by_mount(sketches: [Sketch], dir: u64) -> bool {
+    let at = dir
+    while at != 0 {
+        at = sketches[at].parent
+        if sketches[at].gap is .MountPoint { return true }
+    }
+    false
+}
+
+test "a copy taken while folders arrive is the tree of what was there when it started, and says what is awaited" {
+    verify.property(seed: 14, trials: 300) { mut t =>
+        let sketches = draw_sketches(mut t, 40)
+        let steps = reachable(sketches, steps_of(sketches, mut t))
+        let start = t.pick(steps.len() + 1)
+        let site = new_site(sketches)
+        let expected = new_site(sketches)
+        for step in steps[..start] {
+            take_step(mut site, sketches, step)
+            take_step(mut expected, sketches, step)
+        }
+        let copy = site.builder.start_copy()
+        let next = start
+        while site.builder.copy_more(mut copy, t.uint_span(1, 4)) {
+            if next < steps.len() && t.bool() {
+                take_step(mut site, sketches, steps[next])
+                next += 1
+            }
+        }
+        let during = next
+        let tree = copy.finish()
+        let ids = expected.ids.clone()
+        assert describe(tree) == describe(expected.builder.finish())
+        assert tree.is_growing()
+        for step in steps {
+            if step.dir != 0 && ids[step.dir] == ROOT { continue }
+            let late = [at for at in start..steps.len() if (steps[at].dir == 0 || ids[steps[at].dir] != ROOT) && inside(sketches, steps[at].dir, step.dir)]
+            let surely = late.any({ at => at >= during || !steps[at].members.is_empty() })
+            assert if tree.is_awaited(ids[step.dir]) { !late.is_empty() } else { !surely }
+        }
+        while next < steps.len() {
+            take_step(mut site, sketches, steps[next])
+            next += 1
+        }
+        let whole = site.builder.finish()
+        assert !whole.is_growing() && !whole.is_awaited(ROOT)
+        true
+    }
+}

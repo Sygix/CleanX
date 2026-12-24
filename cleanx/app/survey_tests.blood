@@ -8,10 +8,18 @@ priv fn chosen(root: [u8]) -> Vec<Surveyed>
     needs { cleanx.scan.Source, std.tasks.Tasks, cleanx.platform.Mounts, cleanx.platform.Places }
     fails { cleanx.cleanup.GuardError }
 {
-    let .Complete(tree) = move cleanx.scan.run(root, cleanx.scan.ScanOptions {}, cleanx.scan.Progress.new()) else { return [] }
+    let progress = cleanx.scan.Progress.new()
+    defer progress.close()
+    let .Complete(tree) = move cleanx.scan.run(root, cleanx.scan.ScanOptions {}, progress) else { return [] }
     let guard = cleanx.cleanup.Guard.read(root, b"/home/me", [], b"/home/me/cleanx")?
     let all = [id for id in tree.children(cleanx.core.ROOT)]
     surveyed(tree, cleanx.cleanup.plan(tree, all, guard))
+}
+
+priv fn look_again(items: Vec<Surveyed>) -> Survey needs { cleanx.scan.Source, std.tasks.Tasks } {
+    let progress = cleanx.scan.Progress.new()
+    defer progress.close()
+    survey_again(items, progress)
 }
 
 test "the look before a permanent deletion notices added, replaced and rewritten files, and nothing else" {
@@ -23,16 +31,16 @@ test "the look before a permanent deletion notices added, replaced and rewritten
         std.sys.Fs.write(dir.join("seul")?, b"abc")?
         let root = std.bytes.of_str(dir.path())
         let items = chosen(root)?
-        assert items.len() == 2 && survey_again(items, cleanx.scan.Progress.new()).changed.is_empty()
+        assert items.len() == 2 && look_again(items).changed.is_empty()
         std.sys.Fs.write(dir.join("autre")?, b"xyz")?
         std.sys.Fs.rename(dir.join("autre")?, dir.join("films/un")?)?
-        assert survey_again(items, cleanx.scan.Progress.new()).changed == [std.bytes.of_str(dir.join("films")?)]
+        assert look_again(items).changed == [std.bytes.of_str(dir.join("films")?)]
         std.sys.Fs.write(dir.join("films/deux")?, b"abc")?
         std.sys.Fs.write(dir.join("seul")?, b"abcd")?
-        let now = survey_again(items, cleanx.scan.Progress.new())
+        let now = look_again(items)
         assert now.changed.len() == 2 && now.now.files == 3 && now.before.files == 2
         std.sys.Fs.remove(dir.join("seul")?)?
-        assert survey_again(items, cleanx.scan.Progress.new()).unreadable == 1
+        assert look_again(items).unreadable == 1
     }
 }
 
@@ -45,6 +53,6 @@ test "a file with a link counted elsewhere in the scan does not look like a chan
         std.sys.Fs.write(dir.join("a/film")?, Vec.zeroed_u8(90_000))?
         std.os.link_bytes(std.bytes.of_str(dir.join("a/film")?), std.bytes.of_str(dir.join("b/film")?))?
         let items = chosen(std.bytes.of_str(dir.path()))?
-        assert items.len() == 2 && survey_again(items, cleanx.scan.Progress.new()).changed.is_empty()
+        assert items.len() == 2 && look_again(items).changed.is_empty()
     }
 }
