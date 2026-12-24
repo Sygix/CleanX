@@ -20,7 +20,7 @@ if [ "$(cat pkg/.commit 2>/dev/null || true)" != "$stamp" ]; then
     mkdir pkg
     for p in $packages; do cp -R "$src/pkg/$p" pkg/; done
     cp "$src/LICENSE" pkg/LICENSE
-    for f in patches/*.patch; do patch -s -p1 < "$f"; done
+    git apply patches/*.patch
     echo "$stamp" > pkg/.commit
 fi
 
