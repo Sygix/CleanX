@@ -10,17 +10,14 @@ pub struct WorkProgress {
 }
 
 pub fn work_progress<Msg>(mut v: ui.View<Msg>, key: str, work: WorkProgress, width: f32, look: Look, move stop: Msg) {
-    let frame = Panel { size: .Large }
-    let inner = width - 2.0 * frame.pad()
-    v.col(key, ui.Box { w: .Fixed { pt: width }, h: .Hug, gap: SPACE_L, style: v.style(frame.style(look)) }) { mut v =>
+    v.col(key, ui.Box { w: .Fixed { pt: width }, h: .Hug, gap: SPACE_L }) { mut v =>
         v.row("head", ui.Box { w: .Fill, h: .Hug, gap: SPACE_M, align: .Center }) { mut v =>
             spinner(mut v, "turning", .Large, look.accent_ink)
             write(mut v, "title", work.title, TITLE, look.text)
             v.space()
-            let state: ButtonState = match work.state { .Running => .Ready, .Cancelling => .Busy }
-            button(mut v, "cancel", work.stop, Button { state }, look, move stop)
+            button(mut v, "cancel", work.stop, Button { state: work.state.button() }, look, move stop)
         }
-        meter(mut v, "level", Meter { value: ratio(work.done, work.total) }, inner, look)
+        meter(mut v, "level", Meter { value: ratio(work.done, work.total) }, width, look)
         write(mut v, "detail", work.detail, BODY, look.quiet)
     }
 }

@@ -13,7 +13,7 @@ fn items(turned: bool) -> Vec<cleanx.look.MapItem> {
 
 fn draw_map(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
     let shown = items(s.level > 0.5)
-    cleanx.look.treemap(mut v, "map", "Carte", shown, s.marks, ui.Size { w: 600.0, h: 400.0 }, s.look) { e => .Map(e) }
+    cleanx.look.treemap(mut v, "map", "Carte", shown, s.marks, [], ui.Size { w: 600.0, h: 400.0 }, s.look) { e => .Map(e) }
 }
 
 fn fill_width(shell: ui.Window) -> f32 {

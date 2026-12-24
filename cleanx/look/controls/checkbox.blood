@@ -2,11 +2,10 @@ namespace cleanx.look
 
 const CHECK_SIDE: f32 = 16.0
 
-fn paint_check_box<Msg>(mut v: ui.View<Msg>, x: f32, y: f32, state: ui.kit.CheckState, look: Look) {
+fn paint_check_box<Msg>(mut v: ui.View<Msg>, x: f32, y: f32, state: ui.kit.CheckState, ring: ui.Color, look: Look) {
     let at = ui.Rect.new(x, y, CHECK_SIDE, CHECK_SIDE)
     if state is .Unchecked {
-        paint_block(mut v, at, look.page, SPACE_XS)
-        paint_ring(mut v, at, SPACE_XS, 1.5, look.quiet)
+        paint_ring(mut v, at, SPACE_XS, 1.5, ring)
     } else {
         paint_block(mut v, at, look.accent, SPACE_XS)
     }
@@ -33,7 +32,7 @@ pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, box: Checkbox, look: Look, m
         }
         v.row("face", ui.Box { w: .Hug, h: .Fill, gap: SPACE_S, align: .Center, style: v.style(ui.Style { opacity: if box.enabled { 1.0 } else { FAINT } }) }) { mut v =>
             v.stack("box", ui.Box { w: .Fixed { pt: CHECK_SIDE }, h: .Fixed { pt: CHECK_SIDE } }) { mut v =>
-                paint_check_box(mut v, 0.0, 0.0, box.state, look)
+                paint_check_box(mut v, 0.0, 0.0, box.state, look.quiet, look)
                 if check_sign(box.state) is .Some(which) { sign(mut v, "sign", which, CHECK_SIDE, look.on_accent) }
             }
             write(mut v, "label", box.label, BODY, look.text)

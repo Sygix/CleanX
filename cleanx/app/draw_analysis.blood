@@ -1,9 +1,9 @@
 namespace cleanx.app
 
-priv const MINIMUM_W: f32 = 350.0
-priv const SORT_W: f32 = 264.0
-priv const TOTAL_W: f32 = 100.0
-priv const AGAIN_W: f32 = 180.0
+priv const MINIMUM_W: f32 = 430.0
+priv const SORT_W: f32 = 270.0
+priv const TOTAL_W: f32 = 170.0
+priv const AGAIN_W: f32 = 210.0
 priv const CHOICE_W: f32 = 470.0
 priv const MAX_LISTED_GAPS: u64 = 200
 priv const GAPS_H: f32 = 300.0
@@ -26,18 +26,18 @@ priv fn draw_analysis(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     draw_summary(s, a, shape.room, look, mut v)
     if !a.unreadable.is_empty() { draw_partial(a, look, mut v) }
     draw_tools(a, shape.room, look, mut v)
-    v.row("body", ui.Box { h: .Fixed(shape.body_h), gap: GAP, align: .Start }) { mut v =>
-        cleanx.look.panel(mut v, "tree", "", card(shape.tree_w, shape.body_h), .None, look) { mut v => draw_tree(a, shape, look, mut v) }
+    v.row("body", ui.Box { h: .Fixed(shape.body_h), gap: COLUMN_GAP, align: .Start }) { mut v =>
+        v.col("tree", part(shape.tree_w, shape.body_h)) { mut v => draw_tree(a, shape, look, mut v) }
         v.col("right", ui.Box { w: .Fixed(shape.side_w), h: .Fixed(shape.body_h), gap: GAP }) { mut v => draw_side(a, shape, look, mut v) }
     }
-    cleanx.look.panel(mut v, "choice", "", card(shape.room, FOOTER_H), .None, look) { mut v => draw_choice(a, inside(shape.room), look, mut v) }
+    cleanx.look.action_bar(mut v, "choice", FOOTER_H, look) { mut v => draw_choice(a, shape.room - 2.0 * GAP, look, mut v) }
 }
 
 priv fn draw_summary(s: State, a: Analysis, room: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     v.row("summary", ui.Box { h: .Fixed(SUMMARY_H), gap: GAP, align: .Center }) { mut v =>
         let root = cleanx.core.ROOT
         v.row("total", ui.Box { w: .Fixed(TOTAL_W), h: .Hug }) { mut v =>
-            cleanx.look.words(mut v, "size", cleanx.core.format_bytes(a.tree.size(root, a.mode)), cleanx.look.Words { variant: .Figure }, look)
+            cleanx.look.words(mut v, "size", cleanx.core.format_bytes(a.tree.size(root, a.mode)), cleanx.look.Words { variant: .Display }, look)
         }
         let width = room - TOTAL_W - AGAIN_W - 3.0 * GAP
         v.col("about", ui.Box { w: .Fixed(width), h: .Hug }) { mut v =>
@@ -67,9 +67,9 @@ priv fn draw_tools(a: Analysis, room: f32, look: cleanx.look.Look, mut v: ui.Vie
         cleanx.look.field(mut v, "search", search, room - MINIMUM_W - SORT_W - 2.0 * GAP, look) { text => .Search { text: text.clone() } }
         let minimum = MINIMUMS.find_index({ size => size == a.minimum() }) ?? MINIMUMS.len()
         let sizes = cleanx.look.Segmented { options: ["Tout", "> 1 Mio", "> 10 Mio", "> 100 Mio", "> 1 Gio"], selected: minimum }
-        cleanx.look.segmented(mut v, "minimum", sizes, MINIMUM_W, look) { at => .PickMinimum { size: MINIMUMS[at] } }
+        cleanx.look.segmented(mut v, "minimum", sizes, look) { at => .PickMinimum { size: MINIMUMS[at] } }
         let sorts = cleanx.look.Segmented { options: ["Plus gros", "Plus petits", "Nom"], selected: SORTS.find_index({ sort => sort == a.sort }) ?? 0 }
-        cleanx.look.segmented(mut v, "sort", sorts, SORT_W, look) { at => .PickSort { sort: SORTS[at] } }
+        cleanx.look.segmented(mut v, "sort", sorts, look) { at => .PickSort { sort: SORTS[at] } }
     }
 }
 

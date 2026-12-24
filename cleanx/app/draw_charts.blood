@@ -2,7 +2,6 @@ namespace cleanx.app
 
 priv const DETAILS: [Panel; 3] = [.Files, .Extensions, .Sizes]
 priv const WITH_MAP: [Panel; 4] = [.Map, .Files, .Extensions, .Sizes]
-priv const TAB_W: f32 = 104.0
 priv const SCROLL_ROOM: f32 = 10.0
 
 priv fn panel_label(panel: Panel) -> str {
@@ -26,10 +25,9 @@ priv fn draw_map(a: Analysis, size: ui.Size, look: cleanx.look.Look, mut v: ui.V
         cleanx.look.LegendEntry { label: c.label(), series: c.series() } for c in CATEGORIES
         if a.charts.tiles.any({ tile => tile.series == c.series() })
     ]
-    cleanx.look.legend(mut v, "legend", present, look)
     let marks = cleanx.look.MapMarks { hovered: a.hovered, selected: a.selected_tile() }
-    let map = ui.Size { w: size.w, h: size.h - LINE_H - LEGEND_H - 2.0 * GAP }
-    cleanx.look.treemap(mut v, "treemap", "Carte du dossier affiché", a.charts.tiles, marks, map, look) { event => .Map { event } }
+    let map = ui.Size { w: size.w, h: size.h - LINE_H - GAP }
+    cleanx.look.treemap(mut v, "treemap", "Carte du dossier affiché", a.charts.tiles, marks, present, map, look) { event => .Map { event } }
 }
 
 priv fn draw_files(a: Analysis, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
@@ -61,7 +59,7 @@ priv fn draw_details(a: Analysis, panels: [Panel], open: Panel, size: ui.Size, l
     let tabs = cleanx.look.Segmented {
         options: [panel_label(panel) for panel in panels], selected: panels.find_index({ panel => panel == open }) ?? 0, size: .Small
     }
-    cleanx.look.segmented(mut v, "tabs", tabs, std.f32.min(size.w, TAB_W * panels.len().to_f32()), look) { at => .ShowPanel { panel: panels[at] } }
+    cleanx.look.segmented(mut v, "tabs", tabs, look) { at => .ShowPanel { panel: panels[at] } }
     let rest = ui.Size { w: size.w, h: size.h - LINE_H - GAP }
     match open {
         .Map => draw_map(a, rest, look, mut v)
@@ -71,27 +69,30 @@ priv fn draw_details(a: Analysis, panels: [Panel], open: Panel, size: ui.Size, l
     }
 }
 
-priv fn card(width: f32, height: f32) -> cleanx.look.Panel { cleanx.look.Panel { width: .Some(width), height: .Some(height), ..CARD } }
+priv fn part(width: f32, height: f32) -> ui.Box { ui.Box { w: .Fixed(width), h: .Fixed(height), gap: GAP } }
 
 priv fn draw_side(a: Analysis, shape: Shape, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     let w = shape.side_w
-    let map = ui.Size { w: inside(w), h: inside(shape.map_h) }
+    let map = ui.Size { w: w, h: shape.map_h }
     let open: Panel = if a.panel == .Map { .Files } else { a.panel }
-    let half = std.f32.floor((w - GAP) * 0.5)
+    let half = std.f32.floor((w - COLUMN_GAP) * 0.5)
     match shape.kind {
-        .Compact => cleanx.look.panel(mut v, "details", "", card(w, shape.body_h), .None, look) { mut v => draw_details(a, WITH_MAP, a.panel, map, look, mut v) }
+        .Compact => v.col("details", part(w, shape.body_h)) { mut v => draw_details(a, WITH_MAP, a.panel, map, look, mut v) }
         .Split => {
-            cleanx.look.panel(mut v, "map", "", card(w, shape.map_h), .None, look) { mut v => draw_map(a, map, look, mut v) }
-            let size = ui.Size { w: inside(w), h: inside(shape.details_h) }
-            cleanx.look.panel(mut v, "details", "", card(w, shape.details_h), .None, look) { mut v => draw_details(a, DETAILS, open, size, look, mut v) }
+            v.col("map", part(w, shape.map_h)) { mut v => draw_map(a, map, look, mut v) }
+            let size = ui.Size { w: w, h: shape.details_h }
+            v.col("details", part(w, shape.details_h)) { mut v => draw_details(a, DETAILS, open, size, look, mut v) }
         }
         .Wide => {
-            cleanx.look.panel(mut v, "map", "", card(w, shape.map_h), .None, look) { mut v => draw_map(a, map, look, mut v) }
-            let size = ui.Size { w: inside(half), h: inside(shape.details_h) }
-            v.row("both", ui.Box { gap: GAP }) { mut v =>
-                cleanx.look.panel(mut v, "files", "Gros fichiers", card(half, shape.details_h), .None, look) { mut v => draw_files(a, size.w, look, mut v) }
+            v.col("map", part(w, shape.map_h)) { mut v => draw_map(a, map, look, mut v) }
+            let size = ui.Size { w: half, h: shape.details_h }
+            v.row("both", ui.Box { gap: COLUMN_GAP }) { mut v =>
+                v.col("files", part(half, shape.details_h)) { mut v =>
+                    v.row("title", ui.Box { h: .Fixed(LINE_H), align: .Center }) { mut v => cleanx.look.words(mut v, "text", "Gros fichiers", cleanx.look.Words { variant: .Title }, look) }
+                    draw_files(a, size.w, look, mut v)
+                }
                 let kinds: Panel = if open == .Files { .Extensions } else { open }
-                cleanx.look.panel(mut v, "details", "", card(half, shape.details_h), .None, look) { mut v => draw_details(a, DETAILS[1..], kinds, size, look, mut v) }
+                v.col("details", part(half, shape.details_h)) { mut v => draw_details(a, DETAILS[1..], kinds, size, look, mut v) }
             }
         }
     }

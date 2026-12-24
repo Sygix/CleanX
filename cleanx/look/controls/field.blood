@@ -23,8 +23,8 @@ priv fn field_line<Msg>(mut v: ui.View<Msg>, f: Field, width: f32, look: Look, s
     let searching = f.variant is .Search
     let left = if searching { SPACE_S + side + SPACE_S } else { f.size.pad_x() }
     let clears = searching && f.value != "" && !(f.state is .Disabled)
-    let border = if f.state is .Invalid(_) { look.accent_ink } else { look.line }
-    v.stack("line", ui.Box { w: .Fill, h: .Fixed { pt: height }, style: v.style(ui.Style { bg: .Some(look.page), border_w: HAIRLINE, border: .Some(border), radius: RADIUS_CONTROL, opacity: if f.state is .Disabled { FAINT } else { 1.0 } }) }) { mut v =>
+    let border = if f.state is .Invalid(_) { look.accent_ink } else { ui.Color.clear() }
+    v.stack("line", ui.Box { w: .Fill, h: .Fixed { pt: height }, style: v.style(ui.Style { bg: .Some(look.raised), border_w: HAIRLINE, border: .Some(border), radius: RADIUS_CONTROL, opacity: if f.state is .Disabled { FAINT } else { 1.0 } }) }) { mut v =>
         let slack = (height - LINE_H) * 0.5
         let inner = v.style(ui.Style {
             font: BODY
@@ -57,8 +57,8 @@ priv fn field_clear<Msg>(mut v: ui.View<Msg>, size: Size, width: f32, look: Look
     v.stack("clear", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: width - height + SPACE_XS, top: SPACE_XS, right: SPACE_XS, bottom: SPACE_XS } }) }) { mut v =>
         let style = v.style(ui.Style {
             font: HIDDEN
-            bg: .Some(look.page)
-            hover_bg: .Some(look.raised)
+            bg: .Some(look.raised)
+            hover_bg: .Some(look.lift(look.raised, HOVER_LIFT))
             radius: RADIUS_CONTROL - SPACE_XS
             pad: ui.Insets.zero()
             focus_for: v.scope_id().child("hit")

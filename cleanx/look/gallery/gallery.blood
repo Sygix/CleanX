@@ -78,8 +78,8 @@ priv fn draw_header(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
         cleanx.look.button(mut v, "play", "Animer", cleanx.look.Button { variant: .Ghost, sign: .Some(.Retry) }, look, .Play)
         let at: u64 = 0
         for i in 0..PAGES.len() { if PAGES[i] == g.page { at = i } }
-        let pages = cleanx.look.Segmented { options: [page.title() for page in PAGES], selected: at }
-        cleanx.look.segmented(mut v, "pages", pages, 900.0, look) { i => .Open(PAGES[i]) }
+        let pages = cleanx.look.Segmented { options: [page.title() for page in PAGES], selected: at, size: .Small }
+        cleanx.look.segmented(mut v, "pages", pages, look) { i => .Open(PAGES[i]) }
     }
 }
 

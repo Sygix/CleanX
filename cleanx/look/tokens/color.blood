@@ -108,8 +108,6 @@ pub fn Look.ink(look: Look, series: Series) -> ui.Color { look.series_ink[series
 
 fn opposite(ink: ui.Color) -> ui.Color { solid(if ink == solid(ON_ACCENT) { DARK_INK } else { ON_ACCENT }) }
 
-pub fn Look.heat(look: Look, level: f32) -> ui.Color { ui.Color.mix_srgb(look.ember, look.accent, ui.clamp01(level)) }
-
 fn Look.lift(look: Look, over: ui.Color, amount: f32) -> ui.Color { ui.Color.over_srgb(over, look.text, amount) }
 
 @derive(Copy, Eq, Show)

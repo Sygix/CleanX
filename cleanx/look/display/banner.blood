@@ -21,7 +21,7 @@ pub struct Banner { pub variant: BannerVariant, pub title: str, pub detail: str 
 
 pub fn banner<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, b: Banner, action: Option<Action<Msg>>, look: Look) {
     let inks = b.variant.tone().inks(look)
-    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_M, align: .Center, style: v.style(arriving(ui.Style { bg: .Some(ui.Color.mix_srgb(look.card, inks.soft, 0.4)), border_w: HAIRLINE, border: .Some(ui.Color.mix_srgb(inks.soft, inks.ink, 0.12)), radius: RADIUS_SURFACE, pad: ui.Insets.xy(SPACE_L, SPACE_M) })) }) { mut v =>
+    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_M, align: .Center, style: v.style(arriving(ui.Style {})) }) { mut v =>
         sign(mut v, "sign", b.variant.sign(), Size.Large.sign(), inks.ink)
         v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
             write(mut v, "title", b.title, STRONG, inks.ink)

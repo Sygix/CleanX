@@ -37,12 +37,6 @@ priv fn draw_series(mut v: ui.View<Msg>, look: cleanx.look.Look) {
         let entries = legend()
         for entry in entries { swatch(mut v, entry.label, look.fill(entry.series), look) }
     }
-    v.row("ramp", line(0.0)) { mut v =>
-        for i in 0..24 {
-            let step = v.style(ui.Style { bg: .Some(look.heat(i.to_f32() / 23.0)) })
-            v.rect("step $i", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, style: step })
-        }
-    }
 }
 
 priv fn draw_button_row(mut v: ui.View<Msg>, variant: cleanx.look.ButtonVariant, look: cleanx.look.Look) {
@@ -72,7 +66,7 @@ priv fn draw_choices(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     v.row("segmented", line(GAP)) { mut v =>
         for i in 0..SIZES.len() {
             let control = cleanx.look.Segmented { options: ["Arbre", "Carte", "Types"], selected: g.segment, size: SIZES[i] }
-            cleanx.look.segmented(mut v, "size $i", control, 320.0, look) { at => .Segment(at) }
+            cleanx.look.segmented(mut v, "size $i", control, look) { at => .Segment(at) }
         }
     }
     v.row("checks", line(GAP)) { mut v =>
@@ -128,14 +122,12 @@ priv fn draw_failure(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
 
 priv fn draw_tree(mut v: ui.View<Msg>, list: [cleanx.look.TreeRow], look: cleanx.look.Look) {
     v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-        for i in 0..list.len() { cleanx.look.tree_row(mut v, i, list[i], ROOM - 32.0, look) { event => .Row { at: i, event } } }
+        for i in 0..list.len() { cleanx.look.tree_row(mut v, i, list[i], ROOM, look) { event => .Row { at: i, event } } }
     }
 }
 
 priv fn draw_map(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
-    let entries = legend()
-    cleanx.look.legend(mut v, "legend", entries, look)
-    cleanx.look.treemap(mut v, "treemap", "Carte des plus gros fichiers", if g.played { g.items } else { g.subfolder }, g.marks, ui.Size { w: ROOM - 32.0, h: 330.0 }, look) { e => .Map(e) }
+    cleanx.look.treemap(mut v, "treemap", "Carte des plus gros fichiers", if g.played { g.items } else { g.subfolder }, g.marks, legend(), ui.Size { w: ROOM, h: 330.0 }, look) { e => .Map(e) }
 }
 
 priv fn draw_extension_bars(mut v: ui.View<Msg>, g: Gallery, half: f32, look: cleanx.look.Look) {
@@ -148,4 +140,14 @@ priv fn draw_size_columns(mut v: ui.View<Msg>, g: Gallery, half: f32, look: clea
     let sizes = buckets()
     if !g.played { for size in mut sizes { size.files = 0 } }
     cleanx.look.histogram(mut v, "histogram", sizes, g.bucket, ui.Size { w: half, h: 240.0 }, look) { i => .Bucket(i) }
+}
+
+priv fn draw_bar(mut v: ui.View<Msg>, look: cleanx.look.Look) {
+    cleanx.look.action_bar(mut v, "bar", 56.0, look) { mut v => draw_bar_words(mut v, look) }
+}
+
+priv fn draw_bar_words(mut v: ui.View<Msg>, look: cleanx.look.Look) {
+    cleanx.look.words(mut v, "words", "3 éléments choisis", cleanx.look.Words { variant: .Strong }, look)
+    v.space()
+    cleanx.look.button(mut v, "go", "Nettoyer…", cleanx.look.Button { variant: .Primary }, look, .Nothing)
 }

@@ -2,19 +2,15 @@ namespace cleanx.look
 
 pub struct Dialog { pub title: str, pub sign: Sign, pub tone: Tone = .Neutral, pub size: Size = .Medium }
 
-pub fn dialog_room(size: Size) -> f32 { size.dialog_w() - 2.0 * SPACE_XL - 2.0 * HAIRLINE }
+pub fn dialog_room(size: Size) -> f32 { size.dialog_w() - 2.0 * SPACE_XL }
 
 pub fn dialog_body_id(dialog: ui.Id) -> ui.Id { dialog.child("center").child("panel").child("body") }
 
 priv fn dialog_head<Msg>(mut v: ui.View<Msg>, d: Dialog, look: Look) {
     let inks = d.tone.inks(look)
-    let side = Size.Large.control_h()
     v.row("head", ui.Box { w: .Fill, h: .Hug, gap: SPACE_M, align: .Center }) { mut v =>
-        let disc = v.style(ui.Style { bg: .Some(inks.soft), corners: .Circle })
-        v.row("disc", ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, align: .Center, justify: .Center, style: disc }) { mut v =>
-            sign(mut v, "sign", d.sign, Size.Large.sign(), inks.ink)
-        }
-        write(mut v, "title", d.title, TITLE, look.text)
+        sign(mut v, "sign", d.sign, SPACE_XL, inks.ink)
+        write(mut v, "title", d.title, FIGURE, look.text)
     }
 }
 
@@ -31,8 +27,6 @@ fn open_dialog<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, d: Dialog, look: L
         overlay: true
         blocks_input: true
         bg: .Some(look.floating)
-        border_w: HAIRLINE
-        border: .Some(look.track)
         radius: RADIUS_SURFACE
         pad: ui.Insets.all(SPACE_XL)
         shadow_blur: SPACE_XXL

@@ -14,17 +14,18 @@ pub struct Button {
     pub sign: Option<Sign> = .None
 }
 
-struct ButtonInk { rest: ui.Color, hover: ui.Color, press: ui.Color, text: ui.Color, border: ui.Color }
+@derive(Copy)
+struct ButtonInk { rest: ui.Color, hover: ui.Color, press: ui.Color, text: ui.Color }
 
 fn Button.inks(b: Button, look: Look) -> ButtonInk {
     let filled = !(b.variant is .Ghost)
     if b.state is .Disabled && filled {
-        return ButtonInk { rest: look.raised, hover: look.raised, press: look.raised, text: look.quiet, border: look.line }
+        return ButtonInk { rest: look.raised, hover: look.raised, press: look.raised, text: look.quiet }
     }
     match b.variant {
-        .Primary | .Danger => ButtonInk { rest: look.accent, hover: look.accent_hover, press: look.accent_press, text: look.on_accent, border: ui.Color.clear() }
-        .Secondary => ButtonInk { rest: look.raised, hover: look.lift(look.raised, HOVER_LIFT), press: look.lift(look.raised, PRESS_LIFT), text: look.text, border: look.line }
-        .Ghost => ButtonInk { rest: ui.Color.clear(), hover: look.raised, press: look.lift(look.raised, HOVER_LIFT), text: look.text, border: ui.Color.clear() }
+        .Primary | .Danger => ButtonInk { rest: look.accent, hover: look.accent_hover, press: look.accent_press, text: look.on_accent }
+        .Secondary => ButtonInk { rest: look.raised, hover: look.lift(look.raised, HOVER_LIFT), press: look.lift(look.raised, PRESS_LIFT), text: look.text }
+        .Ghost => ButtonInk { rest: ui.Color.clear(), hover: look.raised, press: look.lift(look.raised, HOVER_LIFT), text: look.text }
     }
 }
 
@@ -39,8 +40,6 @@ priv fn button_ground<Msg>(mut v: ui.View<Msg>, label: str, b: Button, inks: But
         bg: .Some(bg)
         hover_bg: .Some(bg)
         pressed_bg: .Some(inks.press)
-        border_w: HAIRLINE
-        border: .Some(inks.border)
         radius: RADIUS_CONTROL
         pad: ui.Insets.zero()
         focus_for: id
@@ -85,7 +84,7 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, look: L
         } else {
             let _ = move msg
             let fade = if b.state is .Disabled { FAINT } else { 1.0 }
-            let ground = v.style(ui.Style { bg: .Some(inks.rest.scale_alpha(fade)), border_w: HAIRLINE, border: .Some(inks.border), radius: RADIUS_CONTROL })
+            let ground = v.style(ui.Style { bg: .Some(inks.rest.scale_alpha(fade)), radius: RADIUS_CONTROL })
             v.rect("ground", ui.Box { w: .Fill, h: .Fill, style: ground })
             v.decorative()
             button_face(mut v, label, b, inks.text, look)

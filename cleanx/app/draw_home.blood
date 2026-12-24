@@ -1,6 +1,6 @@
 namespace cleanx.app
 
-priv const CHOOSE_W: f32 = 218.0
+priv const CHOOSE_W: f32 = 232.0
 priv const CARD_W: f32 = 290.0
 priv const HISTORY_W: f32 = 400.0
 priv const BESIDE_FROM_W: f32 = 1100.0
@@ -18,8 +18,8 @@ priv fn draw_home(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     }
     v.scroll("page", ui.Box { h: .Fill }) { mut v =>
         if room >= BESIDE_FROM_W {
-            v.row("beside", ui.Box { gap: cleanx.look.SPACE_L, align: .Start }) { mut v =>
-                let disks_w = room - HISTORY_W - cleanx.look.SPACE_L
+            v.row("beside", ui.Box { gap: COLUMN_GAP, align: .Start }) { mut v =>
+                let disks_w = room - HISTORY_W - COLUMN_GAP
                 v.col("disks", ui.Box { w: .Fixed(disks_w), gap: GAP }) { mut v => draw_disks(s, disks_w, look, mut v) }
                 v.col("past", ui.Box { w: .Fixed(HISTORY_W), gap: GAP }) { mut v => draw_past(s, HISTORY_W, look, mut v) }
             }
@@ -62,11 +62,11 @@ priv fn draw_disks(s: State, width: f32, look: cleanx.look.Look, mut v: ui.View<
         }
         .Ready(volumes) => {
             if volumes.is_empty() { cleanx.look.paragraph(mut v, "none", "Aucun disque trouvé. Choisissez un dossier ci-dessus.", cleanx.look.Words { quiet: true }, look) }
-            let columns = std.num.clamp(((width + GAP) / (CARD_W + GAP)).to_u64(), 1, 4)
-            let card_w = std.f32.floor((width - GAP * (columns - 1).to_f32()) / columns.to_f32())
+            let columns = std.num.clamp(((width + COLUMN_GAP) / (CARD_W + COLUMN_GAP)).to_u64(), 1, 4)
+            let card_w = std.f32.floor((width - COLUMN_GAP * (columns - 1).to_f32()) / columns.to_f32())
             for line in 0..(volumes.len() + columns - 1) / columns {
                 let first = line * columns
-                v.row_at("line", line, ui.Box { gap: GAP }) { mut v =>
+                v.row_at("line", line, ui.Box { gap: COLUMN_GAP }) { mut v =>
                     for at in first..std.num.min(first + columns, volumes.len()) { draw_volume(volumes, at, card_w, look, mut v) }
                 }
             }
@@ -89,7 +89,7 @@ priv fn draw_past(s: State, width: f32, look: cleanx.look.Look, mut v: ui.View<M
     v.row("head", ui.Box { h: .Fixed(TOOLS_H), gap: GAP, align: .Center }) { mut v =>
         draw_heading("Activité récente", if s.home.recent is .Ready(events) && !events.is_empty() { "Cliquez sur une analyse pour la relancer." } else { "" }, look, mut v)
     }
-    cleanx.look.panel(mut v, "card", "", cleanx.look.Panel { width: .Some(width), ..CARD }, .None, look) { mut v => draw_events(s, inside(width), look, mut v) }
+    draw_events(s, width, look, mut v)
 }
 
 priv fn draw_events(s: State, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {

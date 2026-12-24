@@ -1,0 +1,16 @@
+namespace cleanx.look
+
+pub struct LegendEntry { pub label: str, pub series: Series }
+
+fn draw_legend<Msg>(mut v: ui.View<Msg>, entries: [LegendEntry], look: Look) {
+    v.row("legend", ui.Box { w: .Fill, h: .Fixed { pt: CAPTION_H }, gap: SPACE_L, align: .Center }) { mut v =>
+        for i in 0..entries.len() {
+            v.row_ix(i, ui.Box { w: .Hug, h: .Hug, gap: SPACE_XS + HAIRLINE, align: .Center }) { mut v =>
+                let swatch = v.style(ui.Style { bg: .Some(look.fill(entries[i].series)), radius: RADIUS_MARK })
+                v.rect("swatch", ui.Box { w: .Fixed { pt: SPACE_S }, h: .Fixed { pt: SPACE_S }, style: swatch })
+                v.decorative()
+                write(mut v, "label", entries[i].label, SMALL, look.quiet)
+            }
+        }
+    }
+}

@@ -2,10 +2,9 @@ namespace cleanx.app
 
 priv const MODES: [cleanx.cleanup.Mode; 2] = [.Trash, .Permanent]
 priv const MODE_LABELS: [str; 2] = ["Corbeille", "Suppression définitive"]
-priv const MODE_W: f32 = 340.0
+priv const MODE_W: f32 = 320.0
 priv const MAX_LISTED_ITEMS: u64 = 300
 priv const MAX_REFUSED_ROWS: u64 = 3
-priv const TITLE_H: f32 = 21.0
 
 priv fn draw_cleanup(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     if s.job is .Cleaning { .. } || s.job is .Surveying(_) {
@@ -52,7 +51,7 @@ priv fn draw_review(s: State, review: Review, look: cleanx.look.Look, mut v: ui.
             cleanx.look.fitted_words(mut v, "title", title, cleanx.look.Words { variant: .Figure }, width, look)
         }
         let mode = cleanx.look.Segmented { options: MODE_LABELS.to_vec(), selected: MODES.find_index({ mode => mode == review.mode }) ?? 0 }
-        cleanx.look.segmented(mut v, "mode", mode, MODE_W, look) { at => .PickMode { mode: MODES[at] } }
+        cleanx.look.segmented(mut v, "mode", mode, look) { at => .PickMode { mode: MODES[at] } }
     }
     let note = if review.mode == .Trash {
         "Les éléments seront déplacés vers la corbeille. L’espace ne sera libéré qu’une fois la corbeille vidée."
@@ -62,11 +61,11 @@ priv fn draw_review(s: State, review: Review, look: cleanx.look.Look, mut v: ui.
     cleanx.look.paragraph(mut v, "note", note, cleanx.look.Words { quiet: true }, look)
     if refused > 0 {
         let title = "${amount(refused, "élément restera en place", "éléments resteront en place")}"
-        cleanx.look.panel(mut v, "refused", title, cleanx.look.Panel { variant: .Outlined, ..card(room, refused_h(refused)) }, .None, look) { mut v => draw_refused(a, review, inside(room), look, mut v) }
+        cleanx.look.section(mut v, "refused", title, look) { mut v => draw_refused(a, review, room, look, mut v) }
     }
     if count > 0 {
         v.stack("items", ui.Box { h: .Fill }) { mut v =>
-            cleanx.look.panel(mut v, "card", "", card(room, items_h(s, refused)), .None, look) { mut v => draw_items(a, review, inside(room), look, mut v) }
+            draw_items(a, review, room, look, mut v)
         }
     } else {
         v.stack("items", ui.Box { h: .Fill }) { mut v => cleanx.look.paragraph(mut v, "nothing", "Aucun élément choisi ne peut être effacé.", cleanx.look.Words {}, look) }
@@ -84,7 +83,8 @@ priv fn draw_refused(a: Analysis, review: Review, width: f32, look: cleanx.look.
     let refused = review.plan.refused()
     let root = a.tree.path(cleanx.core.ROOT)
     let listed = std.num.min(refused.len(), MAX_LISTED_ITEMS)
-    v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+    let height = std.num.min(refused.len(), MAX_REFUSED_ROWS).to_f32() * cleanx.look.ENTRY_H
+    v.scroll("rows", ui.Box { h: .Fixed(height) }) { mut v =>
         for at in 0..listed {
             let id = refused[at].id
             let title = if a.tree.contains(id) { below(root, a.tree.path(id)) } else { "" }
@@ -137,9 +137,7 @@ priv fn draw_report(s: State, report: cleanx.cleanup.Report, stale: Stale, look:
         v.stack("stale", ui.Box { h: .Fixed(BANNER_H) }) { mut v => cleanx.look.banner(mut v, "banner", cleanx.look.Banner { variant: .Info, title, detail }, .Some(again), look) }
     }
     v.stack("entries", ui.Box { h: .Fill }) { mut v =>
-        let used = if stale.folders.is_empty() { 0.0 } else { BANNER_H + GAP }
-        let height = free_h(s) - BANNER_H - GAP - used
-        cleanx.look.panel(mut v, "card", "", card(room, height), .None, look) { mut v => draw_outcomes(report, stale.root, inside(room), look, mut v) }
+        draw_outcomes(report, stale.root, room, look, mut v)
     }
     v.row("actions", ui.Box { h: .Fixed(HEADER_H), gap: GAP, align: .Center }) { mut v =>
         v.space()

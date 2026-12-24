@@ -19,8 +19,9 @@ fn draw_everything(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.
 fn draw_column(s: cleanx.look.stage_tests.Stage, long: str, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
     cleanx.look.volume_card(mut v, "volume", cleanx.look.VolumeCard { name: long.clone(), place: long.clone(), total: 1000, used: 999, available: 1 }, s.width, s.look, .Pressed)
     cleanx.look.scan_progress(mut v, "scan", cleanx.look.ScanProgress { place: long.clone(), files: 999_999_999, folders: 9, bytes: 1 << 50, elapsed_ms: 7_199_000, state: s.scan }, s.width, s.look, .Pressed)
+    cleanx.look.scan_strip(mut v, "strip", cleanx.look.ScanProgress { place: long.clone(), files: 999_999_999, folders: 9, bytes: 1 << 50, elapsed_ms: 7_199_000, state: s.scan }, s.width, s.look, .Pressed)
     cleanx.look.bar_ranking(mut v, "bars", [cleanx.look.BarItem { label: long.clone(), value: 5, text: "1 023,9 Mio" }], .None, s.width, s.look) { i => .Bar(i) }
-    cleanx.look.treemap(mut v, "map", "Carte", [cleanx.look.MapItem { label: long.clone(), size: 5, series: .Rest }], cleanx.look.MapMarks { hovered: .None, selected: .Some(0) }, ui.Size { w: s.width, h: 200.0 }, s.look) { e => .Map(e) }
+    cleanx.look.treemap(mut v, "map", "Carte", [cleanx.look.MapItem { label: long.clone(), size: 5, series: .Rest }], cleanx.look.MapMarks { hovered: .None, selected: .Some(0) }, [], ui.Size { w: s.width, h: 200.0 }, s.look) { e => .Map(e) }
     let again = cleanx.look.Action { label: "Réessayer", msg: cleanx.look.stage_tests.Sent.Pressed }
     cleanx.look.empty_state(mut v, "failed", cleanx.look.EmptyState { sign: .Warning, title: "Échec", detail: long.clone() }, .Some(again), s.look)
     let show = cleanx.look.Action { label: "Voir", msg: cleanx.look.stage_tests.Sent.Pressed }

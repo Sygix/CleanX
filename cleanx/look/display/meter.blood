@@ -15,16 +15,11 @@ fn Meter.fill(m: Meter, look: Look) -> ui.Color {
 
 priv const DROPLET: f32 = 2.5
 
-priv fn paint_reach<Msg>(mut v: ui.View<Msg>, at: ui.Rect, value: f32, fill: ui.Color) {
+fn paint_reach<Msg>(mut v: ui.View<Msg>, at: ui.Rect, value: f32, fill: ui.Color) {
     if !(value > 0.0) { return }
     let w = std.f32.max(at.w * ui.clamp01(value), DROPLET)
     let h = std.f32.min(at.h, w)
     paint_block(mut v, ui.Rect.new(at.x, at.y + (at.h - h) * 0.5, w, h), fill, h * 0.5)
-}
-
-fn paint_level<Msg>(mut v: ui.View<Msg>, at: ui.Rect, value: f32, fill: ui.Color, look: Look) {
-    paint_block(mut v, at, look.track, at.h * 0.5)
-    paint_reach(mut v, at, value, fill)
 }
 
 fn paint_liquid<Msg>(mut v: ui.View<Msg>, at: ui.Rect, value: f32, fill: ui.Color) {

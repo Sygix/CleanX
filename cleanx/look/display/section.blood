@@ -1,0 +1,13 @@
+namespace cleanx.look
+
+pub fn section<Msg>(mut v: ui.View<Msg>, key: str, title: str, look: Look, body: (mut ui.View<Msg>) -> ()) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_M }) { mut v =>
+        write(mut v, "title", title, TITLE, look.text)
+        body(mut v)
+    }
+}
+
+pub fn action_bar<Msg>(mut v: ui.View<Msg>, key: str, height: f32, look: Look, body: (mut ui.View<Msg>) -> ()) {
+    let surface = v.style(arriving(ui.Style { bg: .Some(look.card), radius: RADIUS_SURFACE, pad: ui.Insets.xy(SPACE_L, 0.0) }))
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: height }, gap: SPACE_L, align: .Center, style: surface }) { mut v => body(mut v) }
+}

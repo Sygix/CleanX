@@ -1,6 +1,5 @@
 namespace cleanx.app
 
-priv const NAV_W: f32 = 440.0
 priv const PROGRESS_W: f32 = 860.0
 
 priv fn button_state(ready: bool) -> cleanx.look.ButtonState { if ready { .Ready } else { .Disabled } }
@@ -29,7 +28,7 @@ priv fn draw_bar(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
         cleanx.look.badge(mut v, "job", cleanx.look.Badge { label, tone: .Accent, size: .Medium }, look)
     }
     let nav = cleanx.look.Segmented { options: ["Accueil", "Analyse", "Nettoyage", "Réglages"], selected: SCREENS.find_index({ x => x == s.screen }) ?? 0 }
-    cleanx.look.segmented(mut v, "nav", nav, NAV_W, look) { at => .Go { screen: SCREENS[at] } }
+    cleanx.look.segmented(mut v, "nav", nav, look) { at => .Go { screen: SCREENS[at] } }
     if s.frame.own { draw_frame_buttons(s.frame, look, mut v) }
 }
 

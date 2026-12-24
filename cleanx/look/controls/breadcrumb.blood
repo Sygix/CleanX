@@ -36,7 +36,7 @@ pub fn breadcrumb<Msg>(mut v: ui.View<Msg>, key: str, names: [str], width: f32, 
                 button(mut v, "step $i", names[i], Button { variant: .Ghost, size }, look, pick(i))
                 sign(mut v, "after $i", .Closed, STEP, look.quiet)
             } else {
-                v.row("here", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.xy(size.pad_x(), 0.0) }) }) { mut v =>
+                v.row("here", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: if i == 0 { 0.0 } else { size.pad_x() }, top: 0.0, right: size.pad_x(), bottom: 0.0 } }) }) { mut v =>
                     let room = std.f32.min(widths[i] - 2.0 * size.pad_x() + 1.0, width - 2.0 * size.pad_x() - (if first > 0 { STEP + SPACE_XXL } else { 0.0 }))
                     fitted_words(mut v, "name", names[i], Words { variant: .Strong }, room, look)
                 }

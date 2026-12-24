@@ -21,11 +21,11 @@ priv fn swatch(mut v: ui.View<Msg>, name: str, color: ui.Color, look: cleanx.loo
 
 fn draw_foundations(mut v: ui.View<Msg>, look: cleanx.look.Look) {
     v.row("top", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
-        cleanx.look.panel(mut v, "icon", "Icône", cleanx.look.Panel {}, .None, look) { mut v => draw_icon_sizes(mut v, look) }
-        cleanx.look.panel(mut v, "signs", "Signes", cleanx.look.Panel {}, .None, look) { mut v => draw_sign_sizes(mut v, look) }
+        cleanx.look.section(mut v, "icon", "Icône", look) { mut v => draw_icon_sizes(mut v, look) }
+        cleanx.look.section(mut v, "signs", "Signes", look) { mut v => draw_sign_sizes(mut v, look) }
     }
-    cleanx.look.panel(mut v, "surfaces", "Surfaces et textes", cleanx.look.Panel {}, .None, look) { mut v => draw_surfaces(mut v, look) }
-    cleanx.look.panel(mut v, "series", "Catégories, puis valeurs ordonnées", cleanx.look.Panel {}, .None, look) { mut v => draw_series(mut v, look) }
+    cleanx.look.section(mut v, "surfaces", "Surfaces et textes", look) { mut v => draw_surfaces(mut v, look) }
+    cleanx.look.section(mut v, "series", "Catégories", look) { mut v => draw_series(mut v, look) }
 }
 
 priv const VARIANTS: [cleanx.look.ButtonVariant; 4] = [.Primary, .Secondary, .Ghost, .Danger]
@@ -40,18 +40,18 @@ priv fn button_word(variant: cleanx.look.ButtonVariant) -> str {
 
 fn draw_buttons(mut v: ui.View<Msg>, look: cleanx.look.Look) {
     for variant in VARIANTS {
-        cleanx.look.panel(mut v, variant_name(variant), variant_name(variant), cleanx.look.Panel {}, .None, look) { mut v => draw_button_row(mut v, variant, look) }
+        cleanx.look.section(mut v, variant_name(variant), variant_name(variant), look) { mut v => draw_button_row(mut v, variant, look) }
     }
 }
 
 fn draw_inputs(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
-    cleanx.look.panel(mut v, "fields", "Field", cleanx.look.Panel {}, .None, look) { mut v => draw_fields(mut v, g, look) }
-    cleanx.look.panel(mut v, "choices", "Segmented et Checkbox", cleanx.look.Panel {}, .None, look) { mut v => draw_choices(mut v, g, look) }
-    cleanx.look.panel(mut v, "selects", "Select", cleanx.look.Panel {}, .None, look) { mut v => draw_selects(mut v, g, look) }
+    cleanx.look.section(mut v, "fields", "Field", look) { mut v => draw_fields(mut v, g, look) }
+    cleanx.look.section(mut v, "choices", "Segmented et Checkbox", look) { mut v => draw_choices(mut v, g, look) }
+    cleanx.look.section(mut v, "selects", "Select", look) { mut v => draw_selects(mut v, g, look) }
 }
 
 fn draw_display(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
-    cleanx.look.panel(mut v, "badges", "Badge et Spinner", cleanx.look.Panel {}, .None, look) { mut v => draw_badges(mut v, look) }
+    cleanx.look.section(mut v, "badges", "Badge et Spinner", look) { mut v => draw_badges(mut v, look) }
     v.row("banners", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
         v.col("left", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
             cleanx.look.banner(mut v, "info", cleanx.look.Banner { variant: .Info, title: "Analyse d’hier", detail: "Les tailles ont pu changer depuis." }, .Some(cleanx.look.Action { label: "Relancer", msg: Msg.Nothing, sign: .Some(.Retry) }), look)
@@ -63,17 +63,17 @@ fn draw_display(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
         }
     }
     v.row("pair", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
-        cleanx.look.panel(mut v, "meters", "Meter", cleanx.look.Panel {}, .None, look) { mut v => draw_meters(mut v, g, look) }
-        cleanx.look.panel(mut v, "outlined", "Panel Outlined", cleanx.look.Panel { variant: .Outlined }, .None, look) { mut v => cleanx.look.paragraph(mut v, "text", "Un cadre sans fond", cleanx.look.Words { quiet: true }, look) }
+        cleanx.look.section(mut v, "meters", "Meter", look) { mut v => draw_meters(mut v, g, look) }
+        cleanx.look.section(mut v, "bar", "ActionBar", look) { mut v => draw_bar(mut v, look) }
     }
     v.row("empties", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
-        cleanx.look.panel(mut v, "history", "Historique", cleanx.look.Panel {}, .None, look) { mut v => draw_history(mut v, g, look) }
-        cleanx.look.panel(mut v, "failure", "Analyse", cleanx.look.Panel {}, .None, look) { mut v => draw_failure(mut v, g, look) }
+        cleanx.look.section(mut v, "history", "Historique", look) { mut v => draw_history(mut v, g, look) }
+        cleanx.look.section(mut v, "failure", "Analyse", look) { mut v => draw_failure(mut v, g, look) }
     }
 }
 
 priv fn draw_simple_rows(mut v: ui.View<Msg>, look: cleanx.look.Look) {
-    let width = (ROOM - 64.0) / 3.0
+    let width = (ROOM - 32.0) / 3.0
     v.row("columns", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
         for i in 0..SIZES.len() {
             v.col("size $i", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
@@ -88,7 +88,7 @@ priv fn draw_simple_rows(mut v: ui.View<Msg>, look: cleanx.look.Look) {
 priv const STEPS: [str; 4] = ["home", "camille", "Vidéos", "Vacances 2025"]
 
 priv fn draw_lines(mut v: ui.View<Msg>, look: cleanx.look.Look) {
-    let half = (ROOM - 32.0 - GAP) / 2.0
+    let half = (ROOM - GAP) / 2.0
     v.row("path", line(GAP)) { mut v =>
         cleanx.look.breadcrumb(mut v, "whole", STEPS, half, look) { _at => .Nothing }
         cleanx.look.breadcrumb(mut v, "short", STEPS, 220.0, look) { _at => .Nothing }
@@ -104,17 +104,17 @@ priv fn draw_lines(mut v: ui.View<Msg>, look: cleanx.look.Look) {
 
 fn draw_rows(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     let list = rows(g.row)
-    cleanx.look.panel(mut v, "tree", "TreeRow", cleanx.look.Panel {}, .None, look) { mut v => draw_tree(mut v, list, look) }
-    cleanx.look.panel(mut v, "simple", "Row", cleanx.look.Panel {}, .None, look) { mut v => draw_simple_rows(mut v, look) }
-    cleanx.look.panel(mut v, "lines", "Breadcrumb, Chip et Entry", cleanx.look.Panel {}, .None, look) { mut v => draw_lines(mut v, look) }
+    cleanx.look.section(mut v, "tree", "TreeRow", look) { mut v => draw_tree(mut v, list, look) }
+    cleanx.look.section(mut v, "simple", "Row", look) { mut v => draw_simple_rows(mut v, look) }
+    cleanx.look.section(mut v, "lines", "Breadcrumb, Chip et Entry", look) { mut v => draw_lines(mut v, look) }
 }
 
 fn draw_charts(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
-    let half = (ROOM - 16.0) / 2.0 - 32.0
-    cleanx.look.panel(mut v, "map", "Plus gros fichiers", cleanx.look.Panel {}, .Some(cleanx.look.Action { label: "Tout voir", msg: Msg.Nothing, variant: .Ghost }), look) { mut v => draw_map(mut v, g, look) }
+    let half = (ROOM - 16.0) / 2.0
+    cleanx.look.section(mut v, "map", "Plus gros fichiers", look) { mut v => draw_map(mut v, g, look) }
     v.row("pair", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
-        cleanx.look.panel(mut v, "extensions", "Espace par extension", cleanx.look.Panel {}, .None, look) { mut v => draw_extension_bars(mut v, g, half, look) }
-        cleanx.look.panel(mut v, "sizes", "Nombre de fichiers par taille", cleanx.look.Panel {}, .None, look) { mut v => draw_size_columns(mut v, g, half, look) }
+        cleanx.look.section(mut v, "extensions", "Espace par extension", look) { mut v => draw_extension_bars(mut v, g, half, look) }
+        cleanx.look.section(mut v, "sizes", "Nombre de fichiers par taille", look) { mut v => draw_size_columns(mut v, g, half, look) }
     }
 }
 
@@ -125,6 +125,7 @@ fn draw_storage(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
         for i in 0..cards.len() { cleanx.look.volume_card(mut v, "volume $i", cards[i], card_w, look, .Nothing) }
     }
     cleanx.look.scan_progress(mut v, "scan", scan(g.played), ROOM, look, .Nothing)
+    cleanx.look.scan_strip(mut v, "strip", scan(g.played), ROOM, look, .Nothing)
     cleanx.look.scan_progress(mut v, "stopping", cleanx.look.ScanProgress { state: if g.played { .Cancelling } else { .Running }, ..scan(true) }, ROOM, look, .Nothing)
     v.row("vessels", line(GAP)) { mut v =>
         caption(mut v, "Vessel", look)

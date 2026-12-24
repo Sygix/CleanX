@@ -2,13 +2,13 @@ namespace cleanx.look
 
 pub const MAX_TILES: u64 = 300
 
-priv const CAPTION_H: f32 = 28.0
+priv const CAPTION_H: f32 = 32.0
 priv const TILE_GAP: f32 = 1.0
 priv const LABEL_FADE: f32 = 40.0
 priv const LABEL_PAD: f32 = 7.0
 priv const LABEL_MIN_W: f32 = 60.0
 priv const NAME_H: f32 = SMALL_LINE_H
-priv const SIZE_H: f32 = 15.0
+priv const SIZE_H: f32 = 17.0
 
 pub struct MapItem { pub label: str, pub size: u64, pub series: Series }
 
@@ -157,17 +157,12 @@ priv fn describe_tile(item: MapItem, total: u64) -> str {
     "${cleanx.core.format_bytes(item.size)} · ${percent(item.size, total)}"
 }
 
-priv fn paint_caption<Msg>(mut v: ui.View<Msg>, items: [MapItem], shown: Option<u64>, total: u64, w: f32, look: Look) {
+priv fn paint_caption<Msg>(mut v: ui.View<Msg>, items: [MapItem], at: u64, total: u64, w: f32, look: Look) {
     v.stack("caption", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: CAPTION_H } }) { mut v =>
-        let .Some(at) = shown else {
-            let all = "${count_of(items.len(), "élément", "éléments")} · ${cleanx.core.format_bytes(total)}"
-            paint_line(mut v, all, ui.Rect.new(0.0, SPACE_S, w, LINE_H), SMALL, look.quiet)
-            return
-        }
         let figures = describe_tile(items[at], total)
         let figures_w = v.measure_text(figures, STRONG) + 2.0
-        paint_block(mut v, ui.Rect.new(0.0, 12.0, 10.0, 10.0), look.fill(items[at].series), RADIUS_MARK)
-        paint_fitted(mut v, items[at].label, ui.Rect.new(18.0, SPACE_S, w - figures_w - 34.0, LINE_H), BODY, look.text)
+        paint_block(mut v, ui.Rect.new(0.0, 14.0, SPACE_S, SPACE_S), look.fill(items[at].series), RADIUS_MARK)
+        paint_fitted(mut v, items[at].label, ui.Rect.new(SPACE_L, SPACE_S, w - figures_w - SPACE_XXL, LINE_H), BODY, look.text)
         paint_line(mut v, figures, ui.Rect.new(w - figures_w, SPACE_S, figures_w, LINE_H), STRONG, look.text)
     }
 }
@@ -204,6 +199,7 @@ pub fn treemap<Msg: std.Clone>(
     name: str,
     all: [MapItem],
     marks: MapMarks,
+    legend: [LegendEntry],
     size: ui.Size,
     look: Look,
     send: MapEvent -> Msg,
@@ -243,6 +239,6 @@ pub fn treemap<Msg: std.Clone>(
                 }
             }
         }
-        paint_caption(mut v, items, if known.hovered is .Some(_) { known.hovered } else { known.selected }, total, size.w, look)
+        if known.hovered is .Some(at) { paint_caption(mut v, items, at, total, size.w, look) } else { draw_legend(mut v, legend, look) }
     }
 }

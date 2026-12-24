@@ -20,8 +20,8 @@ fn row_ground(selected: bool, look: Look, focus: ui.Id) -> ui.Style {
     ui.Style {
         font: HIDDEN
         bg: .Some(if selected { look.selected } else { look.selected.with_alpha(0.0) })
-        hover_bg: .Some(if selected { look.selected } else { look.lift(look.card, HOVER_LIFT) })
-        pressed_bg: .Some(if selected { look.selected } else { look.lift(look.card, PRESS_LIFT) })
+        hover_bg: .Some(if selected { look.selected } else { look.lift(look.page, HOVER_LIFT) })
+        pressed_bg: .Some(if selected { look.selected } else { look.lift(look.page, PRESS_LIFT) })
         radius: RADIUS_CONTROL
         pad: ui.Insets.zero()
         focus_for: focus

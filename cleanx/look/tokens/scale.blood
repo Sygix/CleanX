@@ -16,16 +16,16 @@ const HOVER_LIFT: f32 = 0.06
 const PRESS_LIFT: f32 = 0.11
 const FAINT: f32 = 0.45
 
-const LINE_H: f32 = 18.0
-const SMALL_LINE_H: f32 = 16.0
-const TITLE_LINE_H: f32 = 21.0
+const LINE_H: f32 = 20.0
+const SMALL_LINE_H: f32 = 18.0
+const TITLE_LINE_H: f32 = 22.0
 
-const DISPLAY: ui.Font = ui.Font { scale: 2.0, face: ui.FACE_SEMIBOLD, size_pt: 26.0, explicit_face: true }
-const FIGURE: ui.Font = ui.Font { scale: 1.3846154, face: ui.FACE_SEMIBOLD, size_pt: 18.0, explicit_face: true }
-const TITLE: ui.Font = ui.Font { scale: 1.1538461, face: ui.FACE_SEMIBOLD, size_pt: 15.0, explicit_face: true }
-const STRONG: ui.Font = ui.Font { scale: 1.0, face: ui.FACE_MEDIUM, size_pt: 13.0, explicit_face: true }
-const BODY: ui.Font = ui.Font { scale: 1.0, face: ui.FACE_REGULAR, size_pt: 13.0, explicit_face: true }
-const SMALL: ui.Font = ui.Font { scale: 0.9230769, face: ui.FACE_REGULAR, size_pt: 12.0, explicit_face: true }
+const DISPLAY: ui.Font = ui.Font { scale: 2.3076923, face: ui.FACE_SEMIBOLD, size_pt: 30.0, explicit_face: true }
+const FIGURE: ui.Font = ui.Font { scale: 1.5384616, face: ui.FACE_SEMIBOLD, size_pt: 20.0, explicit_face: true }
+const TITLE: ui.Font = ui.Font { scale: 1.2307693, face: ui.FACE_SEMIBOLD, size_pt: 16.0, explicit_face: true }
+const STRONG: ui.Font = ui.Font { scale: 1.0769231, face: ui.FACE_MEDIUM, size_pt: 14.0, explicit_face: true }
+const BODY: ui.Font = ui.Font { scale: 1.0769231, face: ui.FACE_REGULAR, size_pt: 14.0, explicit_face: true }
+const SMALL: ui.Font = ui.Font { scale: 1.0, face: ui.FACE_REGULAR, size_pt: 13.0, explicit_face: true }
 const HIDDEN: ui.Font = ui.Font { scale: 0.0, face: ui.FACE_REGULAR, size_pt: 0.0, explicit_face: true }
 
 fn right(font: ui.Font) -> ui.Font { ui.Font.aligned(font.size_pt, font.face, .Right) }
@@ -36,7 +36,7 @@ fn centered(font: ui.Font) -> ui.Font { ui.Font.aligned(font.size_pt, font.face,
 pub enum Size { Small, Medium, Large }
 
 fn Size.control_h(size: Size) -> f32 {
-    match size { .Small => 26.0, .Medium => 32.0, .Large => 40.0 }
+    match size { .Small => 28.0, .Medium => 34.0, .Large => 40.0 }
 }
 
 fn Size.pad_x(size: Size) -> f32 {
@@ -49,9 +49,9 @@ fn Size.sign(size: Size) -> f32 {
 
 fn Size.label(size: Size) -> ui.Font {
     match size {
-        .Small => ui.Font.sized(12.0, ui.FACE_MEDIUM)
+        .Small => ui.Font.sized(13.0, ui.FACE_MEDIUM)
         .Medium => STRONG
-        .Large => ui.Font.sized(14.0, ui.FACE_MEDIUM)
+        .Large => ui.Font.sized(15.0, ui.FACE_MEDIUM)
     }
 }
 

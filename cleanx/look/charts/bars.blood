@@ -2,8 +2,8 @@ namespace cleanx.look
 
 pub const MAX_BARS: u64 = 50
 
-priv const BAR_ROW_H: f32 = 30.0
-priv const BAR_H: f32 = 10.0
+priv const BAR_ROW_H: f32 = 32.0
+priv const BAR_H: f32 = 6.0
 priv const BAR_LABEL_W: f32 = 96.0
 priv const BAR_VALUE_W: f32 = 92.0
 priv const BAR_PAD: f32 = SPACE_S
@@ -40,7 +40,7 @@ pub fn bar_ranking<Msg>(
                     paint_fitted(mut v, item.label, ui.Rect.new(BAR_PAD, middle, BAR_LABEL_W, LINE_H), BODY, look.text)
                     let share = ratio(item.value, most)
                     let bar = ui.Rect.new(bar_x, (BAR_ROW_H - BAR_H) * 0.5, bar_room, BAR_H)
-                    paint_liquid(mut v, bar, share, look.heat(share))
+                    paint_liquid(mut v, bar, share, look.accent)
                     paint_line(mut v, item.text, ui.Rect.new(width - BAR_PAD - BAR_VALUE_W, middle, BAR_VALUE_W, LINE_H), right(BODY), look.quiet)
                 }
                 v.decorative()

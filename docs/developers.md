@@ -118,16 +118,17 @@ There is one theme, dark. `Look.new()` holds its colours: build it once per fram
 | Family | Components |
 |---|---|
 | `controls` | `button` (`Primary`, `Secondary`, `Ghost`, `Danger`; `Ready`, `Busy`, `Disabled`), `icon_button`, `checkbox`, `field` (`Text`, `Search`; `Ready`, `Invalid(why)`, `Disabled`), `select`, `segmented`, `row`, `tree_row`, `entry` (a line with a detail, a figure and an optional button), `breadcrumb`, `chip` (an active filter that a click removes) |
-| `display` | `words`, `fitted_words`, `paragraph` (`Words { variant, quiet }`), `scroll_mark`, `panel` (`Raised`, `Outlined`), `legend`, `badge`, `banner` (`Info`, `Warning`, `Error`, `Success`), `meter` (`Accent`, `Warning`), `spinner`, `vessel`, `empty_state`, `dialog` |
+| `display` | `words`, `fitted_words`, `paragraph` (`Words { variant, quiet }`), `scroll_mark`, `section` (a title above its content, with no surface), `action_bar`, `badge`, `banner` (`Info`, `Warning`, `Error`, `Success`), `meter` (`Accent`, `Warning`), `spinner`, `vessel`, `empty_state`, `dialog` |
 | `charts` | `treemap`, `bar_ranking`, `histogram` |
-| `storage` | `volume_card`, `scan_progress`, `work_progress`, `confirm_dialog` |
+| `storage` | `volume_card`, `scan_progress`, `scan_strip` (the same progress on one line, `STRIP_H` high), `work_progress`, `confirm_dialog` |
 | `signs`, `tokens` | `sign`, `app_icon`, `figure` (a number whose digits roll, or stay `Steady` when it changes all the time, as in a scan) |
 
-- `Look.fill(series)` and `Look.ink(series)` give a category colour and the text colour to write on it. `Series` is `First` to `Fifth`, then `Rest`, in a fixed order: give a category the same series everywhere. `Look.heat(0..1)` goes from ember to crimson and is only for ordered values. Tests check text contrast (4.5), fills against the card (3) and the distance between any two series, also as seen with red-green colour blindness.
+- There is one level of surface. Content sits on the page, and space, alignment and type size give it its structure. Only what floats or asks for a decision has a surface: `dialog`, the menu of `select` and `action_bar`. A control is filled or bare, never outlined, and `segmented` is text with a line under the choice, as wide as its words.
+- `Look.fill(series)` and `Look.ink(series)` give a category colour and the text colour to write on it. `Series` is `First` to `Fifth`, then `Rest`, in a fixed order: give a category the same series everywhere. Tests check text contrast (4.5), fills against the page (3) and the distance between any two series, also as seen with red-green colour blindness.
 - Crimson is the accent, so it does not mean danger by itself. Permanent deletion is the only use of `Danger`: a filled button with a light cap and a crossed bin. Moving to the trash uses a `Secondary` button.
 - `confirm_dialog(.., Confirmation, look, send)` sends `Answer`. Draw it last, in a `stack` that fills the window, and focus `confirm_cancel_id` when it opens. `Erasure.Permanent { acknowledged }` keeps the button disabled until the user ticks the box: store `Answer.Acknowledge(yes)` and start from `false` each time. It lists the first `MAX_LISTED` (6) items and counts the others: `count` is the real number when `items` is already shortened. `caution` is a banner for something the user must know first.
 - `scan_progress` fills its vessel up to `bytes / expected`, for example the used space of the volume, and half way when `expected` is `.None`. `ScanState.Cancelling` calms, lowers and dims it.
-- `treemap(.., items, marks, size, look, send)` sends `MapEvent`: `Hover`, `Pick` (click, arrows) and `Open` (double click, Enter). It draws the first `MAX_TILES` (300) items: pass the largest ones, and put the remainder in one item. It is one Tab stop: arrows move to the neighbour, Page Up and Page Down follow the size order, Home goes to the largest. Keep the same key when the folder changes, so that the tiles move to their new place; a click already counts for the new place.
+- `treemap(.., items, marks, legend, size, look, send)` sends `MapEvent`: `Hover`, `Pick` (click, arrows) and `Open` (double click, Enter). It draws the first `MAX_TILES` (300) items: pass the largest ones, and put the remainder in one item. The line below the map shows the legend, or the item under the pointer. It is one Tab stop: arrows move to the neighbour, Page Up and Page Down follow the size order, Home goes to the largest. Keep the same key when the folder changes, so that the tiles move to their new place; a click already counts for the new place.
 - `bar_ranking` draws the first `MAX_BARS` (50) items, `histogram` every bucket of `Tree.size_histogram`. Each bar is a button that sends its index.
 - `tree_row(.., index, row, width, look, send)` is one row, `ROW_H` high, for `v.list`. It sends `RowEvent`: `Select` (click), `Open` (double click, Enter), `Toggle` (arrow, Left, Right), `Check` (box, Space), the moves of the usual keys, `Leave` (Tab) and `Scroll`. After a move the window scrolls to the new row and focuses `row_id(list, index)`. The share bar is shorter below 480 points and absent below 400, so that names stay readable. Rows do not animate.
 - The id of a control for `Cmds.focus` is `control_id(parent, key)`, or `field_id(parent, key)` for a field.
@@ -135,7 +136,7 @@ There is one theme, dark. `Look.new()` holds its colours: build it once per fram
 
 Motion uses the springs of `ui.motion` with the tokens in `tokens/motion.blood`. A component starts at its value and moves when the value changes, so a bar that must fill has to be drawn at zero first. Only `spinner`, a busy button and a `Running` vessel move without end; at rest the window asks for no frame. All of them follow `WindowSpec.motion`: `.Reduced` jumps to the end and stops the liquid. `ui` does not read the system setting on Linux, so the app must read it and pass it.
 
-Blood refuses a closure that keeps a local value in a dialog, and a layout closure nested in the body closure of another package's function. Put the body of a panel or dialog in a named function.
+Blood refuses a closure that keeps a local value in a dialog, and a layout closure nested in the body closure of another package's function. Put the body of a section or dialog in a named function.
 
 Changes since the first version:
 
@@ -144,7 +145,7 @@ Changes since the first version:
 | `Look.of(theme)`, `Look.theme`, `danger`, `warn*`, `hover()`, `pressed()` | `Look.new()`; the other colours come from `Tone`, `ButtonVariant` or `MeterVariant` |
 | `ButtonRole { Primary, Plain, Destroy }` | `ButtonVariant { Primary, Secondary, Danger }` and `Ghost`, inside `Button` |
 | `disabled_button` | `Button { state: .Disabled }` or `.Busy` |
-| `panel(.., title, action, ..)`, `PanelAction` | `panel(.., title, Panel {}, action, ..)`, `Action` |
+| `panel` | `section`, or a plain layout; `Action` replaces `PanelAction` |
 | `notice`, `notice_with_action` | `empty_state(.., EmptyState, action, ..)` |
 | `partial_result` | `banner(.., Banner { variant: .Warning, .. }, action, ..)` |
 | `ScanProgress.cancelling` | `ScanProgress.state`, and `expected` is new |

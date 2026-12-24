@@ -22,7 +22,7 @@ priv fn select_trigger<Msg>(mut v: ui.View<Msg>, s: Select, width: f32, look: Lo
         let open = s.state is .Open
         if s.state is .Disabled {
             v.describe(ui.DISABLED, "${s.label}, ${s.shown()}")
-            let ground = v.style(ui.Style { bg: .Some(look.raised), border_w: HAIRLINE, border: .Some(look.line), radius: RADIUS_CONTROL })
+            let ground = v.style(ui.Style { bg: .Some(look.raised), radius: RADIUS_CONTROL })
             v.rect("ground", ui.Box { w: .Fill, h: .Fill, style: ground })
             v.decorative()
         } else {
@@ -31,8 +31,6 @@ priv fn select_trigger<Msg>(mut v: ui.View<Msg>, s: Select, width: f32, look: Lo
                 bg: .Some(look.raised)
                 hover_bg: .Some(look.lift(look.raised, HOVER_LIFT))
                 pressed_bg: .Some(look.lift(look.raised, PRESS_LIFT))
-                border_w: HAIRLINE
-                border: .Some(if open { look.quiet } else { look.line })
                 radius: RADIUS_CONTROL
                 pad: ui.Insets.zero()
                 focus_for: v.scope_id().child("hit")
@@ -59,8 +57,6 @@ priv fn select_menu<Msg>(mut v: ui.View<Msg>, s: Select, width: f32, look: Look,
         overlay: true
         blocks_input: false
         bg: .Some(look.raised)
-        border_w: HAIRLINE
-        border: .Some(look.track)
         radius: RADIUS_CONTROL
         pad: ui.Insets.all(SPACE_XS)
         shadow_blur: SPACE_XL

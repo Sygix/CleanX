@@ -11,7 +11,7 @@ priv fn Words.font(w: Words) -> ui.Font {
 }
 
 fn Words.line_h(w: Words) -> f32 {
-    match w.variant { .Display => 36.0, .Figure => 26.0, .Title => TITLE_LINE_H, .Strong | .Body => LINE_H, .Small => SMALL_LINE_H }
+    match w.variant { .Display => 40.0, .Figure => 28.0, .Title => TITLE_LINE_H, .Strong | .Body => LINE_H, .Small => SMALL_LINE_H }
 }
 
 priv fn Words.ink(w: Words, look: Look) -> ui.Color { if w.quiet { look.quiet } else { look.text } }
@@ -32,5 +32,5 @@ pub fn paragraph<Msg>(mut v: ui.View<Msg>, key: str, text: str, w: Words, look: 
 }
 
 pub fn page_style<Msg>(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
-    v.style(ui.Style { bg: .Some(look.page), pad: ui.Insets.all(SPACE_L) })
+    v.style(ui.Style { bg: .Some(look.page), pad: ui.Insets.all(SPACE_XL) })
 }

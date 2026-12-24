@@ -1,7 +1,7 @@
 namespace cleanx.look
 
-priv const AXIS_H: f32 = 22.0
-priv const COUNT_H: f32 = 20.0
+priv const AXIS_H: f32 = 26.0
+priv const COUNT_H: f32 = 22.0
 priv const COLUMN_GAP: f32 = SPACE_XS
 
 fn short_bytes(n: u64) -> str { cleanx.core.format_bytes(n).replace(",0", "") }
@@ -39,7 +39,7 @@ pub fn histogram<Msg>(
                         let share = if files == 0 { 0.0 } else { std.f32.max(ratio(files, most), 2.0 / room) }
                         let bar_h = room * v.spring("level", share, LIQUID_BODY)
                         let bar = ui.Rect.new(COLUMN_GAP, plot_h - bar_h, column - 2.0 * COLUMN_GAP, bar_h)
-                        paint_block(mut v, bar, look.heat(ratio(i, buckets.len() - 1)), std.f32.min(RADIUS_MARK, bar_h * 0.5))
+                        paint_block(mut v, bar, look.accent, std.f32.min(RADIUS_MARK, bar_h * 0.5))
                         let color = if files == 0 { look.quiet } else { look.text }
                         paint_line(mut v, cleanx.core.format_count(files), ui.Rect.new(0.0, plot_h - bar_h - COUNT_H, column, LINE_H), label, color)
                     }

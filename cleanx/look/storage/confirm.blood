@@ -5,8 +5,8 @@ pub enum Answer { Cancel, Confirm, Acknowledge(bool) }
 
 pub const MAX_LISTED: u64 = 6
 
-priv const LISTED_H: f32 = 24.0
-priv const LISTED_SIZE_W: f32 = 80.0
+priv const LISTED_H: f32 = 26.0
+priv const LISTED_SIZE_W: f32 = 90.0
 
 @derive(Copy, Eq, Show)
 pub enum Erasure { Trash, Permanent { acknowledged: bool } }
@@ -38,8 +38,8 @@ pub fn confirm_cancel_id(dialog: ui.Id) -> ui.Id {
 priv fn listed<Msg>(mut v: ui.View<Msg>, items: [DoomedItem], count: u64, look: Look) {
     let shown = std.num.min(items.len(), MAX_LISTED)
     let hidden = count.saturating_sub(shown)
-    v.col("items", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { bg: .Some(look.page), radius: RADIUS_CONTROL, pad: ui.Insets.xy(SPACE_M, SPACE_S) }) }) { mut v =>
-        let inner = Size.Medium.dialog_w() - 2.0 * SPACE_XL - 2.0 * SPACE_M
+    v.col("items", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        let inner = dialog_room(.Medium)
         let line_y = (LISTED_H - LINE_H) * 0.5
         for i in 0..shown {
             let size = cleanx.core.format_bytes(items[i].size)
