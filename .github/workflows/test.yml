@@ -17,7 +17,9 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    container: registry.fedoraproject.org/fedora:45
+    container:
+      image: registry.fedoraproject.org/fedora:45
+      options: --security-opt apparmor=unconfined
     steps:
       - run: dnf -q -y install git >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
