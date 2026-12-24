@@ -245,3 +245,51 @@ test "a confirmed deletion waits for the analysis to come back, so that what it 
         assert total(rig.state) == 10 && marked_ids(rig.state).is_empty()
     }
 }
+
+test "the question says that the contents changed even when a folder could not be read again" {
+    provide {
+        Quiet, cleanx.scan.Source.Memory(small_disk()), cleanx.platform.Volumes.Memory([]), cleanx.platform.Mounts.Memory([b"/"])
+        cleanx.platform.Places.Memory([]), cleanx.platform.Trash.Memory([]), cleanx.platform.Remover.Memory([])
+        Journal.Memory(cleanx.history.Settings {}, .None)
+    } {
+        let rig = Rig { state: State.new("") }
+        asked(mut rig)
+        let .Surveying(second) = rig.state.job else { assert false; return }
+        let survey = Survey { changed: [b"/data/films"], unreadable: 1, sizes: [5300] }
+        tell(mut rig, .Surveyed { ticket: second.ticket, survey })
+        let .Asking(question) = rig.state.cleanup else { assert false; return }
+        let .Some(caution) = question.text.caution else { assert false; return }
+        assert caution.title == "Le contenu a changé depuis l’analyse" && caution.detail.contains("n’a pas pu être relu")
+    }
+}
+
+test "retrying the rest keeps the way of erasing that was chosen" {
+    let nothing = [known("/data/films", true, 2, .Refused(.Unsupported))]
+    provide {
+        Quiet, cleanx.scan.Source.Memory(small_disk()), cleanx.platform.Volumes.Memory([]), cleanx.platform.Mounts.Memory([b"/"])
+        cleanx.platform.Places.Memory([]), cleanx.platform.Trash.Memory(nothing.to_vec()), cleanx.platform.Remover.Memory([])
+        Journal.Memory(cleanx.history.Settings { delete_mode: .Permanent }, .None)
+    } {
+        let rig = Rig { state: State.new(""), orders: first_orders() }
+        asked(mut rig)
+        send(mut rig, .PickMode { mode: .Trash })
+        send(mut rig, .Clean)
+        settle(mut rig)
+        send(mut rig, .CloseReport { to: .Cleanup })
+        settle(mut rig)
+        let .Ready(review) = rig.state.cleanup else { assert false; return }
+        assert review.mode == .Trash && review.plan.items().len() == 1
+    }
+}
+
+test "leaving does not wait for a cleanup that no helper can start" {
+    let rig = Rig { state: State.new("") }
+    rig.state.job = .Cleaning { ticket: 1, mode: .Trash, total: 1, done: 0, stop: .Keep }
+    rig.state.stalled = true
+    send(mut rig, .Tick)
+    assert !rig.quit
+    send(mut rig, .Close)
+    assert !rig.quit
+    send(mut rig, .Tick)
+    assert rig.quit
+}

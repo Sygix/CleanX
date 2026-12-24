@@ -31,7 +31,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
     match move msg {
         .Go { screen } => go(mut s, screen, mut cmds, mut orders)
         .Resized { w, h } => resize(mut s, w, h)
-        .Tick => ()
+        .Tick => { if s.stalled && s.job is .Cleaning { stop: .Leave, .. } { cmds.quit() } }
         .Arrived => { s.arrivals += 1 }
         .Close => close(mut s, mut cmds, mut orders)
         .DismissNotice { at } => dismiss(mut s, at)
@@ -94,6 +94,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
             }
         }
         .CloseReport { to } => {
+            if to == .Cleanup && s.cleanup is .Finished { report, .. } { s.cleaning = .Some(report.mode) }
             s.cleanup = .Empty
             go(mut s, to, mut cmds, mut orders)
         }

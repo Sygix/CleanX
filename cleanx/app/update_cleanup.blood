@@ -81,12 +81,13 @@ priv fn question(review: Review, survey: Survey, root: [u8], height: f32) -> cle
     let items = review.plan.items()
     let listed = std.num.min(items.len(), if height < LOW_H { LISTED_WHEN_LOW } else { cleanx.look.MAX_LISTED })
     let caution: Option<cleanx.look.Banner> = .None
-    if survey.unreadable > 0 {
-        let detail = "${amount(survey.unreadable, "dossier n’a pas pu être relu", "dossiers n’ont pas pu être relus")}."
-        caution = .Some(cleanx.look.Banner { variant: .Warning, title: "Contenu en partie inconnu", detail })
-    } else if !survey.changed.is_empty() {
-        let detail = "Il y avait ${cleanx.core.format_bytes(survey.before.bytes)} dans ${amount(survey.before.files, "fichier", "fichiers")}."
+    let unread = "${amount(survey.unreadable, "dossier n’a pas pu être relu", "dossiers n’ont pas pu être relus")}."
+    if !survey.changed.is_empty() {
+        let before = "Il y avait ${cleanx.core.format_bytes(survey.before.bytes)} dans ${amount(survey.before.files, "fichier", "fichiers")}."
+        let detail = if survey.unreadable > 0 { unread } else { before }
         caution = .Some(cleanx.look.Banner { variant: .Warning, title: "Le contenu a changé depuis l’analyse", detail })
+    } else if survey.unreadable > 0 {
+        caution = .Some(cleanx.look.Banner { variant: .Warning, title: "Contenu en partie inconnu", detail: unread })
     }
     cleanx.look.Confirmation {
         erasure: .Permanent { acknowledged: false }
