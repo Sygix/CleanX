@@ -37,10 +37,9 @@ priv fn row_at(a: Analysis, id: cleanx.core.NodeId) -> cleanx.look.TreeRow {
     cleanx.look.TreeRow {
         name: cleanx.look.display_name(a.tree.name(id))
         kind: a.tree.kind(id)
-        depth: 0
-        disclosure: if a.is_folder(id) { .Closed } else { .Leaf }
+        leads: a.is_folder(id)
         check: a.check_of(id)
-        size
+        size: if a.barrier(id) == .Locked { .None } else { .Some(size) }
         share: if whole == 0 { 0.0 } else { (size.to_f64() / whole.to_f64()).to_f32() }
         selected: a.selected == .Some(id)
         checkable: a.can_mark(id)

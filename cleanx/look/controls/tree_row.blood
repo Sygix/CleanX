@@ -2,8 +2,6 @@ namespace cleanx.look
 
 pub const ROW_H: f32 = 32.0
 
-priv const INDENT: f32 = 18.0
-priv const MAX_INDENT: f32 = 0.35
 priv const EDGE: f32 = SPACE_S
 priv const SLOT: f32 = 16.0
 priv const SLOT_GAP: f32 = SPACE_S
@@ -15,13 +13,9 @@ priv const SHARE_FROM_W: f32 = 400.0
 priv const FULL_FROM_W: f32 = 480.0
 
 @derive(Copy, Eq, Show)
-pub enum Disclosure { Leaf, Closed, Open }
-
-@derive(Copy, Eq, Show)
 pub enum RowEvent {
     Select
     Open
-    Toggle
     Check
     Previous
     Next
@@ -39,10 +33,9 @@ pub enum RowEvent {
 pub struct TreeRow {
     pub name: str
     pub kind: cleanx.core.Kind
-    pub depth: u64
-    pub disclosure: Disclosure
-    pub check: ui.kit.CheckState
-    pub size: u64
+    pub leads: bool = false
+    pub check: ui.kit.CheckState = .Unchecked
+    pub size: Option<u64>
     pub share: f32
     pub selected: bool = false
     pub checkable: bool = true
@@ -53,8 +46,8 @@ pub struct TreeRow {
 @derive(Copy)
 struct RowPlan { arrow: f32, check: f32, icon: f32, name: f32, name_w: f32, share: f32, share_w: f32, size: f32 }
 
-fn plan_row(depth: u64, width: f32) -> RowPlan {
-    let arrow = EDGE + std.f32.min(depth.to_f32() * INDENT, width * MAX_INDENT)
+fn plan_row(width: f32) -> RowPlan {
+    let arrow = EDGE
     let check = arrow + SLOT + SLOT_GAP
     let icon = check + SLOT + SLOT_GAP
     let name = icon + SLOT + SLOT_GAP
@@ -70,7 +63,6 @@ priv fn hit(plan: RowPlan, row: TreeRow, x: f32, clicks: u32) -> Option<RowEvent
     let half = SLOT_GAP * 0.5
     if row.checkable && x >= plan.check - half && x < plan.check + SLOT + half { return .Some(.Check) }
     if clicks > 1 { return .None }
-    if !(row.disclosure is .Leaf) && x >= plan.arrow - half && x < plan.arrow + SLOT + half { return .Some(.Toggle) }
     .Some(.Select)
 }
 
@@ -89,12 +81,8 @@ priv fn react_row(event: ui.InputEvent, plan: RowPlan, row: TreeRow) -> Option<R
             .End => .Some(.Last)
             .Enter => .Some(.Open)
             .Tab => .Some(.Leave { back: event.mods == ui.Mods { shift: true } })
-            .Left => .Some(if row.disclosure is .Open { .Toggle } else { .Parent })
-            .Right => match row.disclosure {
-                .Closed => .Some(.Toggle)
-                .Open => .Some(.Next)
-                .Leaf => .None
-            }
+            .Left => .Some(.Parent)
+            .Right => if row.leads { .Some(.Open) } else { .None }
             .Space => if row.checkable { .Some(.Check) } else { .None }
             _ => .None
         }
@@ -107,11 +95,12 @@ fn kind_sign(kind: cleanx.core.Kind) -> Sign {
 }
 
 priv fn row_flags(row: TreeRow) -> u8 {
-    let open = if row.disclosure is .Open { ui.EXPANDED } else { 0 }
     let checked = if row.check is .Checked { ui.CHECKED } else { 0 }
     let selected = if row.selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }
-    open | checked | selected
+    checked | selected
 }
+
+priv fn TreeRow.size_text(row: TreeRow) -> str { if row.size is .Some(size) { cleanx.core.format_bytes(size) } else { "?" } }
 
 priv fn row_name(row: TreeRow) -> str {
     let kind = match row.kind {
@@ -125,7 +114,8 @@ priv fn row_name(row: TreeRow) -> str {
         .Indeterminate => ", coché en partie"
         .Unchecked => ""
     }
-    "${row.name}, $kind, ${cleanx.core.format_bytes(row.size)}$check"
+    let size = if row.size is .Some(_) { row.size_text() } else { "taille inconnue" }
+    "${row.name}, $kind, $size$check"
 }
 
 priv fn paint_tree_row<Msg>(mut v: ui.View<Msg>, row: TreeRow, plan: RowPlan, near: bool, look: Look) {
@@ -138,16 +128,16 @@ priv fn paint_tree_row<Msg>(mut v: ui.View<Msg>, row: TreeRow, plan: RowPlan, ne
     paint_fitted(mut v, row.name, ui.Rect.new(plan.name, text_y, name_w, LINE_H), font, look.text)
     if note_w > 0.0 { paint_fitted(mut v, row.note, ui.Rect.new(plan.name + plan.name_w - note_w, text_y + 1.0, note_w, SMALL_LINE_H), SMALL, look.ember) }
     if plan.share_w > 0.0 { paint_reach(mut v, ui.Rect.new(plan.share, (ROW_H - METER_H) * 0.5, plan.share_w, METER_H), row.share, look.accent) }
-    paint_line(mut v, cleanx.core.format_bytes(row.size), ui.Rect.new(plan.size, text_y, SIZE_W, LINE_H), right(BODY), look.text)
+    paint_line(mut v, row.size_text(), ui.Rect.new(plan.size, text_y, SIZE_W, LINE_H), right(BODY), look.text)
     v.canvas_static("signs", ui.Size { w: plan.name, h: ROW_H }) { mut c =>
-        if !(row.disclosure is .Leaf) { draw_sign(mut c, if row.disclosure is .Open { .Open } else { .Closed }, Pen.at(plan.arrow, slot_y, SLOT, look.quiet)) }
+        if row.leads { draw_sign(mut c, .Closed, Pen.at(plan.arrow, slot_y, SLOT, look.quiet)) }
         if pen is .Some(at) && check_sign(row.check) is .Some(which) { draw_sign(mut c, which, at) }
         draw_sign(mut c, kind_sign(row.kind), Pen.at(plan.icon, slot_y, SLOT, if row.kind is .Dir { look.ember } else { look.quiet }))
     }
 }
 
 pub fn tree_row<Msg>(mut v: ui.View<Msg>, index: u64, row: TreeRow, width: f32, look: Look, send: RowEvent -> Msg) {
-    let plan = plan_row(row.depth, width)
+    let plan = plan_row(width)
     v.stack_ix(index, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: ROW_H } }) { mut v =>
         let id = v.scope_id().child("row")
         let near = row.selected || v.is_hovered(id)

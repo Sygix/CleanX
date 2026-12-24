@@ -419,7 +419,7 @@ pub fn Analysis.apply_row(mut a: Analysis, at: u64, event: cleanx.look.RowEvent)
     let id = a.rows[at]
     let page = std.num.max((a.list_h / ROW_H).to_u64(), 2) - 1
     match event {
-        .Select | .Open | .Toggle => press(mut a, id)
+        .Select | .Open => press(mut a, id)
         .Check => a.mark(id)
         .Previous => move_cursor(mut a, at.saturating_sub(1))
         .Next => move_cursor(mut a, at + 1)

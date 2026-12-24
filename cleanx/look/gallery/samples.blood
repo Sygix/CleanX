@@ -65,45 +65,19 @@ fn subfolder_items() -> Vec<cleanx.look.MapItem> {
     items
 }
 
-priv fn bar(move label: str, size: u64) -> cleanx.look.BarItem {
-    cleanx.look.BarItem { label, value: size, text: cleanx.core.format_bytes(size) }
-}
-
-fn extensions() -> [cleanx.look.BarItem; 8] {
-    [
-        bar(".mkv", 96 * GO)
-        bar(".qcow2", 71 * GO)
-        bar(".zst", 44 * GO)
-        bar(".mp4", 38 * GO)
-        bar(".raw", 21 * GO)
-        bar(".photoslibrary", 9 * GO)
-        bar("sans extension", 3 * GO)
-        bar(".log", 240 * MO)
-    ]
-}
-
-fn buckets() -> [cleanx.core.SizeBucket; 9] {
-    let starts: [u64; 9] = [0, 10 * KO, 100 * KO, MO, 10 * MO, 100 * MO, GO, 10 * GO, 100 * GO]
-    let files: [u64; 9] = [812_430, 301_118, 122_904, 38_611, 7_812, 1_320, 298, 14, 0]
-    let out = [cleanx.core.SizeBucket { min: 0, max: std.u64.MAX }; 9]
-    for i in 0..9 {
-        out[i] = cleanx.core.SizeBucket { min: starts[i], max: if i < 8 { starts[i + 1] - 1 } else { std.u64.MAX }, files: files[i] }
-    }
-    out
-}
-
 fn rows(marked: u64) -> Vec<cleanx.look.TreeRow> {
     let rows: Vec<cleanx.look.TreeRow> = [
-        cleanx.look.TreeRow { name: "camille", kind: .Dir, depth: 0, disclosure: .Open, check: .Indeterminate, size: 412 * GO, share: 1.0 }
-        cleanx.look.TreeRow { name: "Vidéos", kind: .Dir, depth: 1, disclosure: .Open, check: .Indeterminate, size: 143 * GO, share: 0.35 }
-        cleanx.look.TreeRow { name: "vacances-bretagne-2025-montage-final-version-corrigee-avec-sous-titres-francais-et-commentaires.mkv", kind: .File, depth: 2, disclosure: .Leaf, check: .Checked, size: 38 * GO, share: 0.27 }
-        cleanx.look.TreeRow { name: "Rushes", kind: .Dir, depth: 2, disclosure: .Closed, check: .Unchecked, size: 71 * GO, share: 0.5 }
-        cleanx.look.TreeRow { name: "derniere-video", kind: .Symlink, depth: 2, disclosure: .Leaf, check: .Unchecked, size: 0, share: 0.0 }
-        cleanx.look.TreeRow { name: "Téléchargements", kind: .Dir, depth: 1, disclosure: .Open, check: .Checked, size: 64 * GO, share: 0.16 }
-        cleanx.look.TreeRow { name: "fedora-45.iso", kind: .File, depth: 2, disclosure: .Leaf, check: .Checked, size: 5 * GO, share: 0.08 }
-        cleanx.look.TreeRow { name: "sauvegarde.sock", kind: .Other, depth: 2, disclosure: .Leaf, check: .Checked, size: 0, share: 0.0 }
-        cleanx.look.TreeRow { name: "Documents", kind: .Dir, depth: 1, disclosure: .Closed, check: .Unchecked, size: 18 * GO, share: 0.04 }
-        cleanx.look.TreeRow { name: "notes.txt", kind: .File, depth: 1, disclosure: .Leaf, check: .Unchecked, size: 12 * KO, share: 0.001 }
+        cleanx.look.TreeRow { name: "camille", kind: .Dir, leads: true, check: .Indeterminate, size: .Some(412 * GO), share: 1.0 }
+        cleanx.look.TreeRow { name: "Vidéos", kind: .Dir, leads: true, check: .Indeterminate, size: .Some(143 * GO), share: 0.35 }
+        cleanx.look.TreeRow { name: "vacances-bretagne-2025-montage-final-version-corrigee-avec-sous-titres-francais-et-commentaires.mkv", kind: .File, check: .Checked, size: .Some(38 * GO), share: 0.27 }
+        cleanx.look.TreeRow { name: "Rushes", kind: .Dir, leads: true, check: .Unchecked, size: .Some(71 * GO), share: 0.5 }
+        cleanx.look.TreeRow { name: "derniere-video", kind: .Symlink, check: .Unchecked, size: .Some(0), share: 0.0 }
+        cleanx.look.TreeRow { name: "Téléchargements", kind: .Dir, leads: true, check: .Checked, size: .Some(64 * GO), share: 0.16 }
+        cleanx.look.TreeRow { name: "fedora-45.iso", kind: .File, check: .Checked, size: .Some(5 * GO), share: 0.08 }
+        cleanx.look.TreeRow { name: "sauvegarde.sock", kind: .Other, check: .Checked, size: .Some(0), share: 0.0 }
+        cleanx.look.TreeRow { name: "Documents", kind: .Dir, leads: true, check: .Unchecked, size: .Some(18 * GO), share: 0.04 }
+        cleanx.look.TreeRow { name: "lost+found", kind: .Dir, leads: true, size: .None, share: 0.0, checkable: false, note: "verrouillé" }
+        cleanx.look.TreeRow { name: "notes.txt", kind: .File, check: .Unchecked, size: .Some(12 * KO), share: 0.001 }
     ]
     if marked < rows.len() { rows[marked].selected = true }
     rows

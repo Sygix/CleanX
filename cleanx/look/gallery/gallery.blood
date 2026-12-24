@@ -40,8 +40,6 @@ pub enum Msg {
     Open(Page)
     Play
     Map(cleanx.look.MapEvent)
-    Extension(u64)
-    Bucket(u64)
     Row { at: u64, event: cleanx.look.RowEvent }
     Answer(cleanx.look.Answer)
     Typed(str)
@@ -56,8 +54,6 @@ struct Gallery {
     items: Vec<cleanx.look.MapItem>
     subfolder: Vec<cleanx.look.MapItem>
     marks: cleanx.look.MapMarks = cleanx.look.MapMarks { hovered: .None, selected: .Some(2) }
-    extension: Option<u64> = .Some(1)
-    bucket: Option<u64> = .Some(3)
     row: u64 = 3
     typed: str = "vacances"
     segment: u64 = 0
@@ -119,8 +115,6 @@ fn update(mut g: Gallery, move msg: Msg) {
             .Hover(at) => g.marks.hovered = at
             .Pick(at) | .Open(at) => g.marks.selected = .Some(at)
         }
-        .Extension(at) => g.extension = .Some(at)
-        .Bucket(at) => g.bucket = .Some(at)
         .Row { at, event } => match event {
             .Previous => g.row = at.saturating_sub(1)
             .Next => g.row = at + 1

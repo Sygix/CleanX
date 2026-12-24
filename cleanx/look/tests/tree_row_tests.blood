@@ -8,9 +8,9 @@ fn draw_row(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_t
 
 fn row() -> ui.Id { cleanx.look.row_id(ui.key("list"), 5) }
 
-fn after(disclosure: cleanx.look.Disclosure, input: ui.Input) -> Option<cleanx.look.RowEvent> {
+fn after(leads: bool, input: ui.Input) -> Option<cleanx.look.RowEvent> {
     let s = cleanx.look.stage_tests.stage()
-    s.row.disclosure = disclosure
+    s.row.leads = leads
     let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 600.0, 100.0)
     cleanx.look.stage_tests.show(mut w, s, draw_row)
     w.input_with(mut s, .Focus { id: row() }, draw_row, cleanx.look.stage_tests.note)
@@ -19,13 +19,13 @@ fn after(disclosure: cleanx.look.Disclosure, input: ui.Input) -> Option<cleanx.l
     if s.sent[0] is .Row { at: 5, event } { .Some(event) } else { .None }
 }
 
-test "the arrow, the checkbox and the rest of the row each do their own thing" {
-    let plan = cleanx.look.plan_row(1, 600.0)
-    assert after(.Closed, .Down { x: plan.arrow + 8.0, y: 15.0 }) == .Some(.Toggle)
-    assert after(.Closed, .Down { x: plan.check + 8.0, y: 15.0 }) == .Some(.Check)
-    assert after(.Closed, .Down { x: plan.name + 20.0, y: 15.0 }) == .Some(.Select)
-    assert after(.Leaf, .Down { x: plan.arrow + 8.0, y: 15.0 }) == .Some(.Select)
-    assert after(.Leaf, .Wheel { x: plan.name, y: 15.0, dy: 40.0 }) == .Some(.Scroll { dy: 40.0 })
+test "the checkbox ticks, and the rest of the row, arrow included, selects" {
+    let plan = cleanx.look.plan_row(600.0)
+    assert after(true, .Down { x: plan.arrow + 8.0, y: 15.0 }) == .Some(.Select)
+    assert after(true, .Down { x: plan.check + 8.0, y: 15.0 }) == .Some(.Check)
+    assert after(true, .Down { x: plan.name + 20.0, y: 15.0 }) == .Some(.Select)
+    assert after(false, .Down { x: plan.arrow + 8.0, y: 15.0 }) == .Some(.Select)
+    assert after(false, .Wheel { x: plan.name, y: 15.0, dy: 40.0 }) == .Some(.Scroll { dy: 40.0 })
 }
 
 fn sent_by(lit: bool, inputs: [ui.Input]) -> Vec<cleanx.look.stage_tests.Sent> {
@@ -44,56 +44,56 @@ test "a row says that the pointer is over it, then that it left" {
 }
 
 test "a double click acts once" {
-    let arrow = cleanx.look.plan_row(1, 600.0).arrow + 8.0
-    for (x, event) in [(300.0f32, cleanx.look.RowEvent.Select), (arrow, cleanx.look.RowEvent.Toggle)] {
-        let twice = [ui.Input.Down { x, y: 15.0 }, .Up { x, y: 15.0 }, .Down { x, y: 15.0 }, .Up { x, y: 15.0 }]
-        assert sent_by(false, twice) == [cleanx.look.stage_tests.Sent.Row { at: 5, event }]
-    }
+    let twice = [ui.Input.Down { x: 300.0, y: 15.0 }, .Up { x: 300.0, y: 15.0 }, .Down { x: 300.0, y: 15.0 }, .Up { x: 300.0, y: 15.0 }]
+    assert sent_by(false, twice) == [cleanx.look.stage_tests.Sent.Row { at: 5, event: .Select }]
 }
 
-test "the keyboard moves, opens, closes, checks and selects like a file tree" {
-    assert after(.Closed, .Key { key: .Down }) == .Some(.Next)
-    assert after(.Closed, .Key { key: .Up }) == .Some(.Previous)
-    assert after(.Closed, .Key { key: .Right }) == .Some(.Toggle)
-    assert after(.Open, .Key { key: .Right }) == .Some(.Next)
-    assert after(.Leaf, .Key { key: .Right }) == .None
-    assert after(.Open, .Key { key: .Left }) == .Some(.Toggle)
-    assert after(.Closed, .Key { key: .Left }) == .Some(.Parent)
-    assert after(.Leaf, .Key { key: .Space }) == .Some(.Check)
-    assert after(.Leaf, .Key { key: .Enter }) == .Some(.Open)
-    assert after(.Leaf, .Key { key: .Home }) == .Some(.First)
-    assert after(.Leaf, .Key { key: .End }) == .Some(.Last)
-    assert after(.Leaf, .Key { key: .PageUp }) == .Some(.PageUp)
-    assert after(.Leaf, .Key { key: .PageDown }) == .Some(.PageDown)
-    assert after(.Leaf, .Key { key: .Tab }) == .Some(.Leave { back: false })
-    assert after(.Leaf, .Key { key: .Tab, mods: ui.Mods { shift: true } }) == .Some(.Leave { back: true })
+test "the keyboard moves, opens, goes back up, checks and leaves" {
+    assert after(true, .Key { key: .Down }) == .Some(.Next)
+    assert after(true, .Key { key: .Up }) == .Some(.Previous)
+    assert after(true, .Key { key: .Right }) == .Some(.Open)
+    assert after(false, .Key { key: .Right }) == .None
+    assert after(true, .Key { key: .Left }) == .Some(.Parent)
+    assert after(false, .Key { key: .Space }) == .Some(.Check)
+    assert after(false, .Key { key: .Enter }) == .Some(.Open)
+    assert after(false, .Key { key: .Home }) == .Some(.First)
+    assert after(false, .Key { key: .End }) == .Some(.Last)
+    assert after(false, .Key { key: .PageUp }) == .Some(.PageUp)
+    assert after(false, .Key { key: .PageDown }) == .Some(.PageDown)
+    assert after(false, .Key { key: .Tab }) == .Some(.Leave { back: false })
+    assert after(false, .Key { key: .Tab, mods: ui.Mods { shift: true } }) == .Some(.Leave { back: true })
 }
 
 test "a row tells a screen reader what it is and its state" {
     let s = cleanx.look.stage_tests.stage()
-    s.row.disclosure = .Open
     s.row.check = .Indeterminate
     s.row.selected = true
     let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 600.0, 100.0)
     cleanx.look.stage_tests.show(mut w, s, draw_row)
     let .Some(node) = w.a11y.node(row()) else { assert false; return }
-    assert (node.flags & ui.EXPANDED) != 0 && (node.flags & ui.SELECTED) != 0 && (node.flags & ui.CHECKED) == 0
+    assert (node.flags & ui.SELECTED) != 0 && (node.flags & ui.CHECKED) == 0
     assert cleanx.look.stage_tests.spoken(w, row()).starts_with("Vidéos, dossier, 4,1\u{a0}Ko, coché en partie")
 }
 
-test "a very deep row in a narrow list keeps its columns apart and its name inside" {
+test "a folder that could not be read has no size instead of zero" {
+    let s = cleanx.look.stage_tests.stage()
+    s.row.size = .None
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 600.0, 100.0)
+    cleanx.look.stage_tests.show(mut w, s, draw_row)
+    assert cleanx.look.stage_tests.painted(mut w, s, draw_row).any({ line => line.text == "?" })
+    assert cleanx.look.stage_tests.spoken(w, row()).starts_with("Vidéos, dossier, taille inconnue")
+}
+
+test "a row in a narrow list keeps its columns apart and its name inside" {
     for width in [320.0f32, 420.0, 900.0] {
-        for depth in [0u64, 3, 200] {
-            let s = cleanx.look.stage_tests.stage()
-            s.width = width
-            s.row.depth = depth
-            s.row.name = cleanx.look.stage_tests.HOSTILE.clone()
-            let plan = cleanx.look.plan_row(depth, width)
-            let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 900.0, 100.0)
-            for line in cleanx.look.stage_tests.painted(mut w, s, draw_row) {
-                assert line.width <= line.rect.w
-                assert line.rect.x >= plan.size || line.rect.x + line.width < plan.share
-            }
+        let s = cleanx.look.stage_tests.stage()
+        s.width = width
+        s.row.name = cleanx.look.stage_tests.HOSTILE.clone()
+        let plan = cleanx.look.plan_row(width)
+        let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 900.0, 100.0)
+        for line in cleanx.look.stage_tests.painted(mut w, s, draw_row) {
+            assert line.width <= line.rect.w
+            assert line.rect.x >= plan.size || line.rect.x + line.width < plan.share
         }
     }
 }

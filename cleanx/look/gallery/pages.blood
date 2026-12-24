@@ -72,14 +72,6 @@ fn draw_display(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     }
 }
 
-priv fn draw_simple_rows(mut v: ui.View<Msg>, look: cleanx.look.Look) {
-    let half = (ROOM - GAP) / 2.0
-    v.row("both", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
-        cleanx.look.row(mut v, "ready", cleanx.look.Row { title: "disque 2.qcow2", detail: "Machines virtuelles", trailing: "23,4 Go", sign: .Some(.File) }, half, look, .Nothing)
-        cleanx.look.row(mut v, "selected", cleanx.look.Row { title: "film.mkv", detail: "Vidéos", trailing: "4,4 Go", sign: .Some(.File), selected: true }, half, look, .Nothing)
-    }
-}
-
 priv const STEPS: [str; 4] = ["home", "camille", "Vidéos", "Vacances 2025"]
 
 priv fn draw_lines(mut v: ui.View<Msg>, look: cleanx.look.Look) {
@@ -105,17 +97,11 @@ fn draw_rows(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
         cleanx.look.section(mut v, "picks", "PickRow", look) { mut v => draw_picks(mut v, g, half, look) }
         cleanx.look.section(mut v, "folders", "FolderRow", look) { mut v => draw_folder_rows(mut v, half, look) }
     }
-    cleanx.look.section(mut v, "simple", "Row", look) { mut v => draw_simple_rows(mut v, look) }
     cleanx.look.section(mut v, "lines", "Breadcrumb, Chip et Entry", look) { mut v => draw_lines(mut v, look) }
 }
 
 fn draw_charts(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
-    let half = (ROOM - 16.0) / 2.0
     cleanx.look.section(mut v, "map", "Plus gros fichiers", look) { mut v => draw_map(mut v, g, look) }
-    v.row("pair", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
-        cleanx.look.section(mut v, "extensions", "Espace par extension", look) { mut v => draw_extension_bars(mut v, g, half, look) }
-        cleanx.look.section(mut v, "sizes", "Nombre de fichiers par taille", look) { mut v => draw_size_columns(mut v, g, half, look) }
-    }
 }
 
 priv const FLOWS: [cleanx.look.Flow; 4] = [.Running, .Draining, .Still, .Stopping]

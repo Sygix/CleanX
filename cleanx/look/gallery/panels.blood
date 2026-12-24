@@ -124,18 +124,6 @@ priv fn draw_map(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     cleanx.look.treemap(mut v, "treemap", "Carte des plus gros fichiers", if g.played { g.items } else { g.subfolder }, g.marks, legend(), ui.Size { w: ROOM, h: 330.0 }, look) { e => .Map(e) }
 }
 
-priv fn draw_extension_bars(mut v: ui.View<Msg>, g: Gallery, half: f32, look: cleanx.look.Look) {
-    let bars = extensions()
-    if !g.played { for bar in mut bars { bar.value = 0 } }
-    cleanx.look.bar_ranking(mut v, "bars", bars, g.extension, half, look) { i => .Extension(i) }
-}
-
-priv fn draw_size_columns(mut v: ui.View<Msg>, g: Gallery, half: f32, look: cleanx.look.Look) {
-    let sizes = buckets()
-    if !g.played { for size in mut sizes { size.files = 0 } }
-    cleanx.look.histogram(mut v, "histogram", sizes, g.bucket, ui.Size { w: half, h: 240.0 }, look) { i => .Bucket(i) }
-}
-
 priv fn draw_bar(mut v: ui.View<Msg>, look: cleanx.look.Look) {
     cleanx.look.action_bar(mut v, "bar", 56.0, look) { mut v => draw_bar_words(mut v, look) }
 }

@@ -1,13 +1,5 @@
 namespace cleanx.core
 
-@derive(Copy, Eq, Show)
-pub struct SizeBucket {
-    pub min: u64
-    pub max: u64
-    pub files: u64 = 0
-    pub size: u64 = 0
-}
-
 pub struct Tally {
     priv groups: u64
     priv of_entry: Vec<u8>
