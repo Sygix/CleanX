@@ -25,11 +25,14 @@ fi
 
 wgpu=${WGPU_NATIVE:-}
 if [ -z "$wgpu" ] && command -v brew >/dev/null; then wgpu=$(brew --prefix wgpu-native); fi
-[ -f "$wgpu/include/webgpu.h" ] || { echo "wgpu-native 29 not found: brew install wgpu-native, or set WGPU_NATIVE" >&2; exit 1; }
+headers=$wgpu/include
+[ -f "$headers/webgpu.h" ] || headers=$headers/webgpu
+[ -f "$headers/webgpu.h" ] || { echo "wgpu-native 29 not found: brew install wgpu-native, or set WGPU_NATIVE" >&2; exit 1; }
 rm -rf .toolchain
 mkdir -p .toolchain/bin .toolchain/include/webgpu
-cp -L "$wgpu/include/webgpu.h" "$wgpu/include/wgpu.h" .toolchain/include/webgpu/
+cp -L "$headers/webgpu.h" "$headers/wgpu.h" .toolchain/include/webgpu/
 cat > .toolchain/bin/clang <<EOF
+#!/bin/sh
 exec $(command -v clang) -Qunused-arguments -DUI_LINUX_HAS_WGPU=1 -I"$PWD/.toolchain/include" -L"$wgpu/lib" -Wl,-rpath,"$wgpu/lib" "\$@"
 EOF
 chmod +x .toolchain/bin/clang
