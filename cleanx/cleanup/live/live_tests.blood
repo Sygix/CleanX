@@ -26,7 +26,7 @@ priv fn plan_all(base: str, tree: cleanx.core.Tree) -> cleanx.cleanup.Plan
     let trash = std.bytes.of_str(std.path.join(base, "Trash"))
     let home = std.bytes.of_str(std.path.join(base, "home"))
     let data = std.bytes.of_str(std.path.join(base, "own"))
-    cleanx.cleanup.plan(tree, ids, cleanx.cleanup.Guard.read(tree, home, [trash], data)?)
+    cleanx.cleanup.plan(tree, ids, cleanx.cleanup.Guard.read(tree.path(cleanx.core.ROOT), home, [trash], data)?)
 }
 
 test "real entries move to the trash with their content and the rest stays" {
@@ -125,7 +125,7 @@ test "a real home given through a link is protected and its contents are not" {
             let ids = [id for id in tree.children(cleanx.core.ROOT)]
             let home = std.bytes.of_str(tmp.join("home")?)
             let data = std.bytes.of_str(tmp.join("own")?)
-            let planned = cleanx.cleanup.plan(tree, ids, cleanx.cleanup.Guard.read(tree, home, [], data)?)
+            let planned = cleanx.cleanup.plan(tree, ids, cleanx.cleanup.Guard.read(tree.path(cleanx.core.ROOT), home, [], data)?)
             let report = cleanx.cleanup.execute(planned, .Permanent, cleanx.cleanup.Progress.new())
             assert report.gone().len() == 1
         }

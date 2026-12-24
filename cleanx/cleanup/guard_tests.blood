@@ -25,7 +25,7 @@ priv fn read_for(tree: cleanx.core.Tree) -> Guard
     needs { cleanx.platform.Mounts, cleanx.platform.Places }
     fails { GuardError }
 {
-    Guard.read(tree, b"/home/me", [b"/home/me/Trash"], b"/home/me/cleanx")?
+    Guard.read(tree.path(cleanx.core.ROOT), b"/home/me", [b"/home/me/Trash"], b"/home/me/cleanx")?
 }
 
 priv fn answer(built: Built, at: u64, guard: Guard) -> Option<Refusal> {

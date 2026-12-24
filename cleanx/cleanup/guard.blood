@@ -87,7 +87,7 @@ priv fn identities_above(root: [u8]) -> Vec<cleanx.core.Identity> needs { cleanx
     above
 }
 
-pub fn Guard.read(tree: cleanx.core.Tree, home: [u8], trash: [Vec<u8>], data: [u8]) -> Guard
+pub fn Guard.read(root: [u8], home: [u8], trash: [Vec<u8>], data: [u8]) -> Guard
     needs { cleanx.platform.Mounts, cleanx.platform.Places }
     fails { GuardError }
 {
@@ -96,7 +96,7 @@ pub fn Guard.read(tree: cleanx.core.Tree, home: [u8], trash: [Vec<u8>], data: [u
     places.push(locate(.SystemFolder, b"/")?)
     for folder in LINUX_CLOSED { places.push(locate(.SystemFolder, folder)?) }
     for folder in LINUX_OPEN { places.push(locate(.SystemFolder, folder)?) }
-    let above = identities_above(tree.path(cleanx.core.ROOT))?
+    let above = identities_above(root)?
     let mounts = try { cleanx.platform.Mounts.all()? } catch { error => fail .MountsUnreadable(error) }
     assemble(std.os.target(), mounts, places, above)?
 }
