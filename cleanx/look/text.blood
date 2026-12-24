@@ -1,0 +1,98 @@
+namespace cleanx.look
+
+priv const SPACE: str = "\u{a0}"
+priv const ELLIPSIS: str = "…"
+
+const TITLE: ui.Font = ui.Font { scale: 1.1538461, face: ui.FACE_SEMIBOLD, size_pt: 15.0, explicit_face: true }
+const BODY: ui.Font = ui.Font { scale: 1.0, face: ui.FACE_REGULAR, size_pt: 13.0, explicit_face: true }
+const STRONG: ui.Font = ui.Font { scale: 1.0, face: ui.FACE_MEDIUM, size_pt: 13.0, explicit_face: true }
+const SMALL: ui.Font = ui.Font { scale: 0.9230769, face: ui.FACE_REGULAR, size_pt: 12.0, explicit_face: true }
+
+priv fn misleads(c: u32) -> bool {
+    c < 0x20 || (c >= 0x7f && c < 0xa0) || c == 0x200e || c == 0x200f
+        || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)
+}
+
+pub fn display_name(name: [u8]) -> str {
+    let text = std.text.from_utf8_lossy(name)
+    let clean = true
+    for c in text.chars() {
+        if misleads(c) { clean = false }
+    }
+    if clean { return text }
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let d = std.text.decode_char(text, at)
+        out.push(if misleads(d.c) { "\u{fffd}" } else { text[at..at + d.len] })
+        at += d.len
+    }
+    out
+}
+
+pub fn count_of(n: u64, one: str, many: str) -> str {
+    "${cleanx.core.format_count(n)}$SPACE${if n < 2 { one } else { many }}"
+}
+
+pub fn percent(part: u64, whole: u64) -> str {
+    if part == 0 || whole == 0 { return "0$SPACE%" }
+    let tenths = (part.to_f64() / whole.to_f64() * 1000.0 + 0.5).to_u64()
+    if tenths == 0 { return "<${SPACE}0,1$SPACE%" }
+    if tenths >= 1000 { return "${tenths / 10}$SPACE%" }
+    "${tenths / 10},${tenths % 10}$SPACE%"
+}
+
+fn ratio(part: u64, whole: u64) -> f32 {
+    if whole == 0 { 0.0 } else { ui.clamp01((part.to_f64() / whole.to_f64()).to_f32()) }
+}
+
+pub fn fit_middle<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, width: f32) -> Option<str> {
+    let total: f32 = 0.0
+    let at: u64 = 0
+    while at < text.len() {
+        let next = std.text.next_grapheme(text, at)
+        total += v.measure_text(text[at..next], font)
+        at = next
+    }
+    if total <= width { return .None }
+    let room = width - v.measure_text(ELLIPSIS, font)
+    let head: u64 = 0
+    let used: f32 = 0.0
+    while head < text.len() {
+        let next = std.text.next_grapheme(text, head)
+        let w = v.measure_text(text[head..next], font)
+        if used + w > room * 0.6 { break }
+        used += w
+        head = next
+    }
+    let tail = text.len()
+    while tail > head {
+        let before = std.text.prev_grapheme(text, tail)
+        let w = v.measure_text(text[before..tail], font)
+        if used + w > room { break }
+        used += w
+        tail = before
+    }
+    while tail < text.len() && text[tail..].starts_with(".") { tail += 1 }
+    .Some("${text[..head]}$ELLIPSIS${text[tail..]}")
+}
+
+fn paint_line<Msg>(mut v: ui.View<Msg>, text: str, at: ui.Rect, font: ui.Font, color: ui.Color) {
+    let _ = v.paint_text(text, ui.PaintText { at, color, font })
+}
+
+fn paint_fitted<Msg>(mut v: ui.View<Msg>, text: str, at: ui.Rect, font: ui.Font, color: ui.Color) {
+    match fit_middle(mut v, text, font, at.w) {
+        .Some(cut) => paint_line(mut v, cut, at, font, color)
+        .None => paint_line(mut v, text, at, font, color)
+    }
+}
+
+fn paint_block<Msg>(mut v: ui.View<Msg>, at: ui.Rect, fill: ui.Color, radius: f32) {
+    let _ = v.paint_rect(ui.PaintRect { at, fill, radius })
+}
+
+fn write<Msg>(mut v: ui.View<Msg>, key: str, text: str, font: ui.Font, color: ui.Color) {
+    let style = v.style(ui.Style { font, color: .Some(color) })
+    v.text(key, text, style)
+}

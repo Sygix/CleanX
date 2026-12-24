@@ -1,0 +1,103 @@
+namespace cleanx.look.panels_tests
+
+test "a volume is nearly full below a tenth free and an unknown size never warns" {
+    let card = cleanx.look.VolumeCard { name: "a", place: "/", total: 1000, used: 900, available: 100 }
+    assert !card.nearly_full()
+    card.available = 99
+    assert card.nearly_full()
+    card.total = 0
+    assert !card.nearly_full()
+}
+
+fn draw_everything(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    let long = cleanx.look.stage_tests.HOSTILE
+    v.stack("root", ui.Box.fill()) { mut v =>
+        v.col("page", ui.Box { w: .Fixed { pt: s.width }, h: .Hug }) { mut v => draw_column(s, long, mut v) }
+    }
+}
+
+fn draw_column(s: cleanx.look.stage_tests.Stage, long: str, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    cleanx.look.volume_card(mut v, "volume", cleanx.look.VolumeCard { name: long.clone(), place: long.clone(), total: 1000, used: 999, available: 1 }, s.width, s.look, .Pressed)
+    cleanx.look.scan_progress(mut v, "scan", cleanx.look.ScanProgress { place: long.clone(), files: 999_999_999, folders: 9, bytes: 1 << 50, elapsed_ms: 7_199_000, cancelling: s.cancelling }, s.width, s.look, .Pressed)
+    cleanx.look.bar_ranking(mut v, "bars", [cleanx.look.BarItem { label: long.clone(), value: 5, text: "1 023,9 Mio" }], .None, s.width, s.look) { i => .Bar(i) }
+    cleanx.look.treemap(mut v, "map", "Carte", [cleanx.look.MapItem { label: long.clone(), size: 5, series: .Rest }], cleanx.look.MapMarks { hovered: .None, selected: .Some(0) }, ui.Size { w: s.width, h: 200.0 }, s.look) { e => .Map(e) }
+    cleanx.look.notice_with_action(mut v, "failed", .Warning, "Échec", long, "Réessayer", s.look, .Pressed)
+    cleanx.look.partial_result(mut v, "partial", 3, s.look, .Pressed)
+}
+
+test "no text is wider than its place, whatever the names" {
+    for width in [340.0f32, 480.0, 900.0] {
+        let s = cleanx.look.stage_tests.stage()
+        s.width = width
+        let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(128, 1000.0, 1200.0)
+        let lines = cleanx.look.stage_tests.painted(mut w, s, draw_everything)
+        assert lines.len() > 15
+        for line in lines {
+            let rows = std.f32.max(std.f32.floor(line.rect.h / 14.0), 1.0)
+            assert line.width <= line.rect.w * rows + 0.5
+            assert line.rect.x + line.rect.w <= width + 0.5
+        }
+    }
+}
+
+test "every control has a name and answers the keyboard, except a scan already stopping" {
+    for cancelling in [false, true] {
+        let s = cleanx.look.stage_tests.stage()
+        s.cancelling = cancelling
+        let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(128, 1000.0, 1200.0)
+        cleanx.look.stage_tests.show(mut w, s, draw_everything)
+        let root = ui.key("root").child("page")
+        let cancel = root.child("scan").child("head").child("cancel")
+        let controls = [root.child("volume").child("head").child("scan"), root.child("failed").child("actions").child("action"), root.child("partial").child("show"), cancel]
+        let live: u64 = if cancelling { 3 } else { 4 }
+        for id in controls[..live] { assert cleanx.look.stage_tests.spoken(w, id) != "" }
+        for id in controls {
+            w.input_with(mut s, .Focus { id }, draw_everything, cleanx.look.stage_tests.note)
+            if w.focused() == id { w.input_with(mut s, .Key { key: .Enter }, draw_everything, cleanx.look.stage_tests.note) }
+        }
+        assert s.sent.len() == live
+    }
+}
+
+fn draw_dialog(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    v.stack("root", ui.Box.fill()) { mut v =>
+        v.button_box("behind", "Derrière", .Fixed { pt: 100.0 }, .Fixed { pt: 30.0 }, ui.StyleId.none(), .Pressed)
+        let items: Vec<cleanx.look.DoomedItem> = []
+        for i in 0..9 { items.push(cleanx.look.DoomedItem { label: "élément $i", size: 1024 }) }
+        let ask = cleanx.look.Confirmation { erasure: s.asking, items, reclaimable: 9216, refused: 1 }
+        cleanx.look.confirm_dialog(mut v, "ask", ask, s.look) { answer => .Answer(answer) }
+    }
+}
+
+test "the confirmation says what goes, how much and that it cannot be undone" {
+    let s = cleanx.look.stage_tests.stage()
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 800.0, 600.0)
+    let lines = cleanx.look.stage_tests.painted(mut w, s, draw_dialog)
+    for said in ["Supprimer définitivement 9\u{a0}éléments ?", "élément 5", "et 3\u{a0}autres éléments", "Cette action est irréversible. 9,0\u{a0}Kio seront libérés sur le disque.", "1\u{a0}élément protégé ne sera pas touché."] {
+        assert cleanx.look.stage_tests.says(lines, said)
+    }
+    assert !cleanx.look.stage_tests.says(lines, "élément 6")
+    s.asking = .Trash
+    let other = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 800.0, 600.0)
+    let gentle = cleanx.look.stage_tests.painted(mut other, s, draw_dialog)
+    assert cleanx.look.stage_tests.says(gentle, "Mettre 9\u{a0}éléments à la corbeille ?")
+    for line in gentle { assert !line.text.contains("irréversible") }
+}
+
+test "leaving the confirmation in any way cancels and only its button confirms" {
+    let s = cleanx.look.stage_tests.stage()
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 800.0, 600.0)
+    cleanx.look.stage_tests.show(mut w, s, draw_dialog)
+    let cancel = cleanx.look.confirm_cancel_id(ui.key("root").child("ask"))
+    w.input_with(mut s, .Down { x: 20.0, y: 10.0 }, draw_dialog, cleanx.look.stage_tests.note)
+    w.input_with(mut s, .Up { x: 20.0, y: 10.0 }, draw_dialog, cleanx.look.stage_tests.note)
+    w.input_with(mut s, .Key { key: .Escape }, draw_dialog, cleanx.look.stage_tests.note)
+    w.input_with(mut s, .Focus { id: cancel }, draw_dialog, cleanx.look.stage_tests.note)
+    assert w.focused() == cancel
+    w.input_with(mut s, .Key { key: .Enter }, draw_dialog, cleanx.look.stage_tests.note)
+    assert s.sent.len() == 3
+    for sent in s.sent { assert sent == .Answer(.Cancel) }
+    w.input_with(mut s, .Key { key: .Tab }, draw_dialog, cleanx.look.stage_tests.note)
+    w.input_with(mut s, .Key { key: .Enter }, draw_dialog, cleanx.look.stage_tests.note)
+    assert s.sent.len() == 4 && s.sent[3] == .Answer(.Confirm)
+}

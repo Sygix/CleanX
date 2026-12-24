@@ -1,0 +1,13 @@
+Package {
+    name: "cleanx.look.gallery"
+    caps: [.Env]
+    entry: "cleanx.look.gallery.main"
+    deps: [
+        Dep { name: "cleanx.core" }
+        Dep { name: "cleanx.look" }
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+    ]
+    ffi: Ffi { symbols: [] }
+}

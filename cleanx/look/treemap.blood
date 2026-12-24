@@ -1,0 +1,239 @@
+namespace cleanx.look
+
+pub const MAX_TILES: u64 = 300
+
+priv const CAPTION_H: f32 = 28.0
+priv const TILE_GAP: f32 = 1.0
+priv const LABEL_PAD: f32 = 7.0
+priv const LABEL_MIN_W: f32 = 60.0
+priv const NAME_H: f32 = 16.0
+priv const SIZE_H: f32 = 15.0
+
+pub struct MapItem { pub label: str, pub size: u64, pub series: Series }
+
+@derive(Copy, Eq, Show)
+pub struct MapMarks { pub hovered: Option<u64> = .None, pub selected: Option<u64> = .None }
+
+@derive(Copy, Eq, Show)
+pub enum MapEvent { Hover(Option<u64>), Pick(u64) }
+
+pub fn MapMarks.apply(mut marks: MapMarks, event: MapEvent) {
+    match event {
+        .Hover(at) => marks.hovered = at
+        .Pick(at) => marks.selected = .Some(at)
+    }
+}
+
+fn tiles(items: [MapItem], w: f32, h: f32) -> Vec<cleanx.core.Rect> {
+    let sizes = [item.size for item in items]
+    cleanx.core.treemap(sizes, w, h)
+}
+
+fn tile_at(rects: [cleanx.core.Rect], x: f32, y: f32) -> Option<u64> {
+    for i in 0..rects.len() {
+        let r = rects[i]
+        if x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h { return .Some(i) }
+    }
+    .None
+}
+
+@derive(Copy, Eq, Show)
+enum Side { Left, Right, Up, Down }
+
+priv fn overlap(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
+    std.f32.min(a1, b1) - std.f32.max(a0, b0)
+}
+
+priv fn gap_and_contact(from: cleanx.core.Rect, to: cleanx.core.Rect, side: Side) -> (f32, f32) {
+    let across = overlap(from.y, from.y + from.h, to.y, to.y + to.h)
+    let along = overlap(from.x, from.x + from.w, to.x, to.x + to.w)
+    match side {
+        .Left => (from.x - to.x - to.w, across)
+        .Right => (to.x - from.x - from.w, across)
+        .Up => (from.y - to.y - to.h, along)
+        .Down => (to.y - from.y - from.h, along)
+    }
+}
+
+fn neighbour(rects: [cleanx.core.Rect], from: u64, side: Side) -> Option<u64> {
+    let best: Option<u64> = .None
+    let best_gap = std.f32.INFINITY
+    let best_contact: f32 = 0.0
+    for i in 0..rects.len() {
+        if i == from || !(rects[i].w > 0.0 && rects[i].h > 0.0) { continue }
+        let (gap, contact) = gap_and_contact(rects[from], rects[i], side)
+        if gap < -0.5 || contact <= 0.5 { continue }
+        if gap < best_gap - 0.5 || (gap < best_gap + 0.5 && contact > best_contact) {
+            best = .Some(i)
+            best_gap = gap
+            best_contact = contact
+        }
+    }
+    best
+}
+
+fn by_size(items: [MapItem], from: u64, larger: bool) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..items.len() {
+        if i == from || items[i].size == 0 { continue }
+        let before = items[i].size > items[from].size || (items[i].size == items[from].size && i < from)
+        if before != larger { continue }
+        if best is .Some(b) {
+            let closer = if larger { items[i].size < items[b].size || (items[i].size == items[b].size && i > b) } else { items[i].size > items[b].size }
+            if !closer { continue }
+        }
+        best = .Some(i)
+    }
+    best
+}
+
+priv fn largest(items: [MapItem]) -> u64 {
+    let best: u64 = 0
+    for i in 0..items.len() {
+        if items[i].size > items[best].size { best = i }
+    }
+    best
+}
+
+priv fn key_target(items: [MapItem], rects: [cleanx.core.Rect], from: Option<u64>, key: ui.KeyIn) -> Option<u64> {
+    let side: Side = match key {
+        .Left => .Left
+        .Right => .Right
+        .Up => .Up
+        .Down => .Down
+        .PageUp | .PageDown => {
+            let .Some(at) = from else { return .Some(largest(items)) }
+            return by_size(items, at, key is .PageUp)
+        }
+        .Home => return .Some(largest(items))
+        _ => return .None
+    }
+    let .Some(at) = from else { return .Some(largest(items)) }
+    neighbour(rects, at, side)
+}
+
+priv fn paint_ring<Msg>(mut v: ui.View<Msg>, at: ui.Rect, radius: f32, width: f32, color: ui.Color) {
+    let _ = v.paint_rect(ui.PaintRect { at, fill: ui.Color.clear(), radius, border_w: width, border_color: color })
+}
+
+priv fn paint_tile<Msg>(mut v: ui.View<Msg>, item: MapItem, tile: cleanx.core.Rect, hovered: bool, selected: bool, look: Look) {
+    if !(tile.w > 0.0 && tile.h > 0.0) { return }
+    let inset = std.f32.min(TILE_GAP, std.f32.min(tile.w, tile.h) * 0.25)
+    let area = ui.Rect.new(tile.x + inset, tile.y + inset, tile.w - 2.0 * inset, tile.h - 2.0 * inset)
+    let fill = look.fill(item.series)
+    let ink = look.ink(item.series)
+    let radius = std.f32.min(4.0, std.f32.min(area.w, area.h) * 0.25)
+    paint_block(mut v, area, if hovered { ui.Color.over_srgb(fill, opposite(ink), 0.14) } else { fill }, radius)
+    if selected {
+        let ring = std.f32.min(2.5, std.f32.min(area.w, area.h) * 0.25)
+        let inner = ui.Rect.new(area.x + ring, area.y + ring, area.w - 2.0 * ring, area.h - 2.0 * ring)
+        paint_ring(mut v, area, radius, ring, look.text)
+        paint_ring(mut v, inner, std.f32.max(radius - ring, 0.0), ring * 0.6, look.card)
+    }
+}
+
+fn label_area(tile: cleanx.core.Rect) -> Option<ui.Rect> {
+    if tile.w < LABEL_MIN_W || tile.h < NAME_H + 8.0 { return .None }
+    let pad = LABEL_PAD + TILE_GAP
+    let top = if tile.h < NAME_H + 2.0 * pad { (tile.h - NAME_H) * 0.5 } else { pad }
+    .Some(ui.Rect.new(tile.x + pad, tile.y + top, tile.w - 2.0 * pad, NAME_H))
+}
+
+priv fn paint_label<Msg>(mut v: ui.View<Msg>, item: MapItem, tile: cleanx.core.Rect, look: Look) {
+    let .Some(area) = label_area(tile) else { return }
+    let ink = look.ink(item.series)
+    paint_fitted(mut v, item.label, area, ui.Font.sized(12.0, ui.FACE_MEDIUM), ink)
+    if tile.h < NAME_H + SIZE_H + 2.0 * LABEL_PAD { return }
+    let size = cleanx.core.format_bytes(item.size)
+    if v.measure_text(size, SMALL) > area.w { return }
+    paint_line(mut v, size, ui.Rect.new(area.x, area.y + NAME_H, area.w, SIZE_H), SMALL, ink)
+}
+
+priv fn describe_tile(item: MapItem, total: u64) -> str {
+    "${cleanx.core.format_bytes(item.size)} · ${percent(item.size, total)}"
+}
+
+priv fn paint_caption<Msg>(mut v: ui.View<Msg>, items: [MapItem], shown: Option<u64>, total: u64, w: f32, look: Look) {
+    v.stack("caption", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: CAPTION_H } }) { mut v =>
+        let .Some(at) = shown else {
+            let all = "${count_of(items.len(), "élément", "éléments")} · ${cleanx.core.format_bytes(total)}"
+            paint_line(mut v, all, ui.Rect.new(0.0, 8.0, w, 18.0), SMALL, look.quiet)
+            return
+        }
+        let figures = describe_tile(items[at], total)
+        let figures_w = v.measure_text(figures, STRONG) + 2.0
+        paint_block(mut v, ui.Rect.new(0.0, 12.0, 10.0, 10.0), look.fill(items[at].series), 3.0)
+        paint_fitted(mut v, items[at].label, ui.Rect.new(18.0, 8.0, w - figures_w - 34.0, 18.0), BODY, look.text)
+        paint_line(mut v, figures, ui.Rect.new(w - figures_w, 8.0, figures_w, 18.0), STRONG, look.text)
+    }
+}
+
+priv fn react(event: ui.InputEvent, items: [MapItem], rects: [cleanx.core.Rect], marks: MapMarks) -> Option<MapEvent> {
+    match event.kind {
+        .Move => {
+            let at = tile_at(rects, event.x, event.y)
+            if at == marks.hovered { .None } else { .Some(.Hover(at)) }
+        }
+        .Leave => if marks.hovered is .None { .None } else { .Some(.Hover(.None)) }
+        .Down { button: .Left, .. } => match tile_at(rects, event.x, event.y) {
+            .Some(at) => .Some(.Pick(at))
+            .None => .None
+        }
+        .Key { key, .. } => match key_target(items, rects, marks.selected, key) {
+            .Some(at) => .Some(.Pick(at))
+            .None => .None
+        }
+        _ => .None
+    }
+}
+
+priv fn within(at: Option<u64>, count: u64) -> Option<u64> {
+    if at is .Some(i) && i < count { at } else { .None }
+}
+
+pub fn treemap<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    name: str,
+    all: [MapItem],
+    marks: MapMarks,
+    size: ui.Size,
+    look: Look,
+    send: MapEvent -> Msg,
+) {
+    let items = all[..std.num.min(all.len(), MAX_TILES)]
+    let total: u64 = 0
+    for item in items { total = total.saturating_add(item.size) }
+    if total == 0 {
+        notice(mut v, key, .Folder, "Rien à afficher", "Aucun fichier n’occupe d’espace ici.", look)
+        return
+    }
+    let map_h = size.h - CAPTION_H
+    let rects = tiles(items, size.w, map_h)
+    let known = MapMarks { hovered: within(marks.hovered, items.len()), selected: within(marks.selected, items.len()) }
+    v.col(key, ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
+        v.stack("map", ui.Box { w: .Fill, h: .Fixed { pt: map_h } }) { mut v =>
+            for i in 0..items.len() {
+                paint_tile(mut v, items[i], rects[i], known.hovered == .Some(i), known.selected == .Some(i), look)
+                paint_label(mut v, items[i], rects[i], look)
+            }
+            let hit = v.style(ui.Style {
+                font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+                bg: .Some(ui.Color.clear())
+                radius: 4.0
+                pad: ui.Insets.zero()
+            })
+            v.button_box("tiles", name, .Fill, .Fill, hit, send(.Pick(known.selected ?? largest(items))))
+            if known.selected is .Some(at) {
+                v.describe(0, "${items[at].label}, ${describe_tile(items[at], total)}")
+            }
+            v.on_input { move e =>
+                match react(e, items, rects, known) {
+                    .Some(event) => .Send(send(event))
+                    .None => .Pass
+                }
+            }
+        }
+        paint_caption(mut v, items, if known.hovered is .Some(_) { known.hovered } else { known.selected }, total, size.w, look)
+    }
+}

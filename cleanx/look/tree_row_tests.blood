@@ -1,0 +1,69 @@
+namespace cleanx.look.tree_row_tests
+
+fn draw_row(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    v.col("list", ui.Box.fill()) { mut v =>
+        cleanx.look.tree_row(mut v, 5, s.row, s.width, s.look) { event => .Row { at: 5, event } }
+    }
+}
+
+fn row() -> ui.Id { cleanx.look.row_id(ui.key("list"), 5) }
+
+fn after(disclosure: cleanx.look.Disclosure, input: ui.Input) -> Option<cleanx.look.RowEvent> {
+    let s = cleanx.look.stage_tests.stage()
+    s.row.disclosure = disclosure
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 600.0, 100.0)
+    cleanx.look.stage_tests.show(mut w, s, draw_row)
+    w.input_with(mut s, .Focus { id: row() }, draw_row, cleanx.look.stage_tests.note)
+    w.input_with(mut s, input, draw_row, cleanx.look.stage_tests.note)
+    if s.sent.len() != 1 { return .None }
+    if s.sent[0] is .Row { at: 5, event } { .Some(event) } else { .None }
+}
+
+test "the arrow, the checkbox and the rest of the row each do their own thing" {
+    let plan = cleanx.look.plan_row(1, 600.0)
+    assert after(.Closed, .Down { x: plan.arrow + 8.0, y: 15.0 }) == .Some(.Toggle)
+    assert after(.Closed, .Down { x: plan.check + 8.0, y: 15.0 }) == .Some(.Check)
+    assert after(.Closed, .Down { x: plan.name + 20.0, y: 15.0 }) == .Some(.Select)
+    assert after(.Leaf, .Down { x: plan.arrow + 8.0, y: 15.0 }) == .Some(.Select)
+}
+
+test "the keyboard moves, opens, closes, checks and selects like a file tree" {
+    assert after(.Closed, .Key { key: .Down }) == .Some(.Next)
+    assert after(.Closed, .Key { key: .Up }) == .Some(.Previous)
+    assert after(.Closed, .Key { key: .Right }) == .Some(.Toggle)
+    assert after(.Open, .Key { key: .Right }) == .Some(.Next)
+    assert after(.Leaf, .Key { key: .Right }) == .None
+    assert after(.Open, .Key { key: .Left }) == .Some(.Toggle)
+    assert after(.Closed, .Key { key: .Left }) == .Some(.Parent)
+    assert after(.Leaf, .Key { key: .Space }) == .Some(.Check)
+    assert after(.Leaf, .Key { key: .Enter }) == .Some(.Select)
+}
+
+test "a row tells a screen reader what it is and its state" {
+    let s = cleanx.look.stage_tests.stage()
+    s.row.disclosure = .Open
+    s.row.check = .Indeterminate
+    s.row.selected = true
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 600.0, 100.0)
+    cleanx.look.stage_tests.show(mut w, s, draw_row)
+    let .Some(node) = w.a11y.node(row()) else { assert false; return }
+    assert (node.flags & ui.EXPANDED) != 0 && (node.flags & ui.SELECTED) != 0 && (node.flags & ui.CHECKED) == 0
+    assert cleanx.look.stage_tests.spoken(w, row()).starts_with("Vidéos, dossier, 4,0\u{a0}Kio, coché en partie")
+}
+
+test "a very deep row in a narrow list keeps its columns apart and its name inside" {
+    for width in [320.0f32, 420.0, 900.0] {
+        for depth in [0u64, 3, 200] {
+            let s = cleanx.look.stage_tests.stage()
+            s.width = width
+            s.row.depth = depth
+            s.row.name = cleanx.look.stage_tests.HOSTILE.clone()
+            let plan = cleanx.look.plan_row(depth, width)
+            let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 900.0, 100.0)
+            for line in cleanx.look.stage_tests.painted(mut w, s, draw_row) {
+                assert line.width <= line.rect.w
+                assert line.rect.x >= plan.size || line.rect.x + line.width < plan.share
+            }
+        }
+    }
+}

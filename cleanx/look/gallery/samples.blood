@@ -1,0 +1,127 @@
+namespace cleanx.look.gallery
+
+const KIO: u64 = 1024
+const MIO: u64 = 1_048_576
+const GIO: u64 = 1_073_741_824
+
+fn volumes() -> [cleanx.look.VolumeCard; 3] {
+    [
+        cleanx.look.VolumeCard { name: "Système", place: "/ · Btrfs", total: 931 * GIO, used: 612 * GIO, available: 311 * GIO }
+        cleanx.look.VolumeCard { name: "Photos et vidéos", place: "/run/media/photos · exFAT", total: 1863 * GIO, used: 1779 * GIO, available: 84 * GIO }
+        cleanx.look.VolumeCard { name: "Sauvegardes", place: "/mnt/sauvegardes · NFS", total: 7452 * GIO, used: 96 * GIO, available: 7356 * GIO }
+    ]
+}
+
+fn stats() -> [cleanx.look.Stat; 4] {
+    [
+        cleanx.look.Stat { label: "Taille analysée", value: cleanx.core.format_bytes(412 * GIO + 300 * MIO), hint: "Espace réellement occupé" }
+        cleanx.look.Stat { label: "Fichiers", value: cleanx.core.format_count(1_284_507), hint: "dont 312 de plus de 1 Gio" }
+        cleanx.look.Stat { label: "Dossiers", value: cleanx.core.format_count(148_212), hint: "3 illisibles" }
+        cleanx.look.Stat { label: "Durée", value: cleanx.core.format_duration_ms(7400), hint: "Aujourd’hui à 14:32" }
+    ]
+}
+
+fn legend() -> [cleanx.look.LegendEntry; 6] {
+    [
+        cleanx.look.LegendEntry { label: "Vidéos", series: .First }
+        cleanx.look.LegendEntry { label: "Archives", series: .Second }
+        cleanx.look.LegendEntry { label: "Images", series: .Third }
+        cleanx.look.LegendEntry { label: "Applications", series: .Fourth }
+        cleanx.look.LegendEntry { label: "Documents", series: .Fifth }
+        cleanx.look.LegendEntry { label: "Autres", series: .Rest }
+    ]
+}
+
+priv fn tile(move label: str, size: u64, series: cleanx.look.Series) -> cleanx.look.MapItem {
+    cleanx.look.MapItem { label, size, series }
+}
+
+fn map_items() -> Vec<cleanx.look.MapItem> {
+    let items: Vec<cleanx.look.MapItem> = [
+        tile("vacances-bretagne-2025-montage-final.mkv", 38 * GIO, .First)
+        tile("windows-11.qcow2", 31 * GIO, .Rest)
+        tile("sauvegarde-ordinateur-portable-2024-11.tar.zst", 24 * GIO, .Second)
+        tile("mariage-camille.mov", 17 * GIO, .First)
+        tile("modele-7b-q5.gguf", 13 * GIO, .Fourth)
+        tile("photos-2019.zip", 11 * GIO, .Second)
+        tile("concert.mp4", 9 * GIO, .First)
+        tile("scan-archives-familiales.tiff", 8 * GIO, .Third)
+        tile("steam-shaders.cache", 7 * GIO, .Fourth)
+        tile("fedora-45.iso", 5 * GIO, .Second)
+        tile("panorama-alpes.psd", 4 * GIO, .Third)
+        tile("comptabilite-2010-2024.pdf", 3 * GIO, .Fifth)
+        tile("journal.log", 2 * GIO, .Rest)
+        tile("these-annexes.docx", 2 * GIO, .Fifth)
+    ]
+    for i in 0..110 {
+        let series: cleanx.look.Series = match i % 6 {
+            0 => .First
+            1 => .Third
+            2 => .Fifth
+            3 => .Second
+            4 => .Fourth
+            _ => .Rest
+        }
+        items.push(tile("DSC_${4200 + i}.raw", (1400 - i * 11) * MIO, series))
+    }
+    items
+}
+
+priv fn bar(move label: str, size: u64) -> cleanx.look.BarItem {
+    cleanx.look.BarItem { label, value: size, text: cleanx.core.format_bytes(size) }
+}
+
+fn extensions() -> [cleanx.look.BarItem; 8] {
+    [
+        bar(".mkv", 96 * GIO)
+        bar(".qcow2", 71 * GIO)
+        bar(".zst", 44 * GIO)
+        bar(".mp4", 38 * GIO)
+        bar(".raw", 21 * GIO)
+        bar(".photoslibrary", 9 * GIO)
+        bar("sans extension", 3 * GIO)
+        bar(".log", 240 * MIO)
+    ]
+}
+
+fn buckets() -> [cleanx.core.SizeBucket; 9] {
+    let starts: [u64; 9] = [0, 10 * KIO, 100 * KIO, MIO, 10 * MIO, 100 * MIO, GIO, 10 * GIO, 100 * GIO]
+    let files: [u64; 9] = [812_430, 301_118, 122_904, 38_611, 7_812, 1_320, 298, 14, 0]
+    let out = [cleanx.core.SizeBucket { min: 0, max: std.u64.MAX }; 9]
+    for i in 0..9 {
+        out[i] = cleanx.core.SizeBucket { min: starts[i], max: if i < 8 { starts[i + 1] - 1 } else { std.u64.MAX }, files: files[i] }
+    }
+    out
+}
+
+fn rows(marked: u64) -> Vec<cleanx.look.TreeRow> {
+    let rows: Vec<cleanx.look.TreeRow> = [
+        cleanx.look.TreeRow { name: "camille", kind: .Dir, depth: 0, disclosure: .Open, check: .Indeterminate, size: 412 * GIO, share: 1.0 }
+        cleanx.look.TreeRow { name: "Vidéos", kind: .Dir, depth: 1, disclosure: .Open, check: .Indeterminate, size: 143 * GIO, share: 0.35 }
+        cleanx.look.TreeRow { name: "vacances-bretagne-2025-montage-final-version-corrigee-avec-sous-titres-francais-et-commentaires.mkv", kind: .File, depth: 2, disclosure: .Leaf, check: .Checked, size: 38 * GIO, share: 0.27 }
+        cleanx.look.TreeRow { name: "mariage-camille.mov", kind: .File, depth: 2, disclosure: .Leaf, check: .Unchecked, size: 17 * GIO, share: 0.12 }
+        cleanx.look.TreeRow { name: "Rushes", kind: .Dir, depth: 2, disclosure: .Closed, check: .Unchecked, size: 71 * GIO, share: 0.5 }
+        cleanx.look.TreeRow { name: "derniere-video", kind: .Symlink, depth: 2, disclosure: .Leaf, check: .Unchecked, size: 0, share: 0.0 }
+        cleanx.look.TreeRow { name: "Téléchargements", kind: .Dir, depth: 1, disclosure: .Open, check: .Checked, size: 64 * GIO, share: 0.16 }
+        cleanx.look.TreeRow { name: "fedora-45.iso", kind: .File, depth: 2, disclosure: .Leaf, check: .Checked, size: 5 * GIO, share: 0.08 }
+        cleanx.look.TreeRow { name: "sauvegarde.sock", kind: .Other, depth: 2, disclosure: .Leaf, check: .Checked, size: 0, share: 0.0 }
+        cleanx.look.TreeRow { name: "Documents", kind: .Dir, depth: 1, disclosure: .Closed, check: .Unchecked, size: 18 * GIO, share: 0.04 }
+        cleanx.look.TreeRow { name: "notes.txt", kind: .File, depth: 1, disclosure: .Leaf, check: .Unchecked, size: 12 * KIO, share: 0.001 }
+    ]
+    if marked < rows.len() { rows[marked].selected = true }
+    rows
+}
+
+fn confirmation(erasure: cleanx.look.Erasure) -> cleanx.look.Confirmation {
+    let items: Vec<cleanx.look.DoomedItem> = [
+        cleanx.look.DoomedItem { label: "Téléchargements/fedora-45.iso", size: 5 * GIO }
+        cleanx.look.DoomedItem { label: "Vidéos/vacances-bretagne-2025-montage-final-version-corrigee.mkv", size: 38 * GIO }
+        cleanx.look.DoomedItem { label: ".cache/pip", size: 3 * GIO }
+        cleanx.look.DoomedItem { label: ".cache/mozilla", size: 812 * MIO }
+        cleanx.look.DoomedItem { label: "Rushes/essais", size: 640 * MIO }
+        cleanx.look.DoomedItem { label: "notes-anciennes.txt", size: 12 * KIO }
+        cleanx.look.DoomedItem { label: "journal.log", size: 4 * KIO }
+        cleanx.look.DoomedItem { label: "journal.log.1", size: 4 * KIO }
+    ]
+    cleanx.look.Confirmation { erasure, items, reclaimable: 47 * GIO + 428 * MIO, refused: 2 }
+}

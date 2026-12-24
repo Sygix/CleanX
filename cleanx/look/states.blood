@@ -1,0 +1,67 @@
+namespace cleanx.look
+
+priv const SIGN_SIDE: f32 = 48.0
+
+priv fn centered<Msg>(mut v: ui.View<Msg>, key: str, text: str, font: ui.Font, color: ui.Color) {
+    let style = v.style(ui.Style { font, color: .Some(color), text_align: .Some(.Center) })
+    v.text_box(key, text, .Fill, .Hug, style)
+}
+
+priv fn notice_body<Msg>(mut v: ui.View<Msg>, sign: Sign, title: str, detail: str, look: Look) {
+    let (bg, ink) = if sign is .Warning { (look.warn_soft, look.warn) } else { (look.track, look.quiet) }
+    let disc = v.style(ui.Style { bg: .Some(bg), corners: .Circle })
+    v.row("sign", ui.Box { h: .Fixed { pt: SIGN_SIDE }, justify: .Center }) { mut v =>
+        v.stack("disc", ui.Box { w: .Fixed { pt: SIGN_SIDE }, h: .Fixed { pt: SIGN_SIDE }, style: disc }) { mut v =>
+            v.canvas_static("drawing", ui.Size { w: SIGN_SIDE, h: SIGN_SIDE }) { mut c => draw_sign(mut c, sign, ink) }
+        }
+        v.decorative()
+    }
+    v.spacer("air", .Fill, .Fixed { pt: ui.tokens.SPACE_SM })
+    centered(mut v, "title", title, TITLE, look.text)
+    centered(mut v, "detail", detail, BODY, look.quiet)
+}
+
+priv fn notice_box<Msg>(mut v: ui.View<Msg>) -> ui.Box {
+    ui.Box { h: .Hug, gap: ui.tokens.SPACE_XS, style: v.style(ui.Style { pad: ui.Insets.all(ui.tokens.SPACE_XL) }) }
+}
+
+pub fn notice<Msg>(mut v: ui.View<Msg>, key: str, sign: Sign, title: str, detail: str, look: Look) {
+    let frame = notice_box(mut v)
+    v.col(key, frame) { mut v => notice_body(mut v, sign, title, detail, look) }
+}
+
+pub fn notice_with_action<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    sign: Sign,
+    title: str,
+    detail: str,
+    action: str,
+    look: Look,
+    move msg: Msg,
+) {
+    let frame = notice_box(mut v)
+    v.col(key, frame) { mut v =>
+        notice_body(mut v, sign, title, detail, look)
+        v.spacer("space", .Fill, .Fixed { pt: ui.tokens.SPACE_MD })
+        v.row("actions", ui.Box { h: .Hug, justify: .Center }) { mut v =>
+            button(mut v, "action", action, .Primary, look, move msg)
+        }
+    }
+}
+
+pub fn partial_result<Msg>(mut v: ui.View<Msg>, key: str, unreadable: u64, look: Look, move show: Msg) {
+    let style = v.style(ui.Style {
+        bg: .Some(look.warn_soft)
+        radius: ui.tokens.RADIUS_LG
+        pad: ui.Insets.xy(ui.tokens.SPACE_LG, ui.tokens.SPACE_MD)
+    })
+    v.row(key, ui.Box { h: .Hug, gap: ui.tokens.SPACE_LG, align: .Center, style }) { mut v =>
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            write(mut v, "title", "Résultat partiel", STRONG, look.warn)
+            let what = count_of(unreadable, "dossier n’a pas pu être lu", "dossiers n’ont pas pu être lus")
+            write(mut v, "detail", "$what. Leur contenu manque dans les tailles affichées.", BODY, look.text)
+        }
+        button(mut v, "show", "Voir la liste", .Plain, look, move show)
+    }
+}

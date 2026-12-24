@@ -1,0 +1,142 @@
+namespace cleanx.look
+
+pub const ROW_H: f32 = 30.0
+
+priv const INDENT: f32 = 18.0
+priv const MAX_INDENT: f32 = 0.35
+priv const EDGE: f32 = 8.0
+priv const SLOT: f32 = 16.0
+priv const SLOT_GAP: f32 = 8.0
+priv const SIZE_W: f32 = 78.0
+priv const SHARE_W: f32 = 64.0
+
+@derive(Copy, Eq, Show)
+pub enum Disclosure { Leaf, Closed, Open }
+
+@derive(Copy, Eq, Show)
+pub enum RowEvent { Select, Toggle, Check, Previous, Next, Parent }
+
+pub struct TreeRow {
+    pub name: str
+    pub kind: cleanx.core.Kind
+    pub depth: u64
+    pub disclosure: Disclosure
+    pub check: ui.kit.CheckState
+    pub size: u64
+    pub share: f32
+    pub selected: bool = false
+}
+
+@derive(Copy)
+struct RowPlan { arrow: f32, check: f32, icon: f32, name: f32, name_w: f32, share: f32, size: f32 }
+
+fn plan_row(depth: u64, width: f32) -> RowPlan {
+    let arrow = EDGE + std.f32.min(depth.to_f32() * INDENT, width * MAX_INDENT)
+    let check = arrow + SLOT + SLOT_GAP
+    let icon = check + SLOT + SLOT_GAP
+    let name = icon + SLOT + SLOT_GAP
+    let size = width - EDGE - SIZE_W
+    let share = size - SLOT_GAP - SHARE_W
+    RowPlan { arrow, check, icon, name, name_w: std.f32.max(share - ui.tokens.SPACE_LG - name, 0.0), share, size }
+}
+
+pub fn row_id(list: ui.Id, index: u64) -> ui.Id { list.index(index).child("row") }
+
+priv fn hit(plan: RowPlan, disclosure: Disclosure, x: f32) -> RowEvent {
+    let half = SLOT_GAP * 0.5
+    if x >= plan.check - half && x < plan.check + SLOT + half { return .Check }
+    if !(disclosure is .Leaf) && x >= plan.arrow - half && x < plan.arrow + SLOT + half { return .Toggle }
+    .Select
+}
+
+priv fn react_row(event: ui.InputEvent, plan: RowPlan, disclosure: Disclosure) -> Option<RowEvent> {
+    match event.kind {
+        .Down { button: .Left, .. } => .Some(hit(plan, disclosure, event.x))
+        .Key { key, .. } => match key {
+            .Up => .Some(.Previous)
+            .Down => .Some(.Next)
+            .Left => .Some(if disclosure is .Open { .Toggle } else { .Parent })
+            .Right => match disclosure {
+                .Closed => .Some(.Toggle)
+                .Open => .Some(.Next)
+                .Leaf => .None
+            }
+            .Space => .Some(.Check)
+            _ => .None
+        }
+        _ => .None
+    }
+}
+
+priv fn row_flags(row: TreeRow) -> u8 {
+    let open = if row.disclosure is .Open { ui.EXPANDED } else { 0 }
+    let checked = if row.check is .Checked { ui.CHECKED } else { 0 }
+    let selected = if row.selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }
+    open | checked | selected
+}
+
+priv fn row_name(row: TreeRow) -> str {
+    let kind = match row.kind {
+        .Dir => "dossier"
+        .File => "fichier"
+        .Symlink => "lien"
+        .Other => "élément spécial"
+    }
+    let check = match row.check {
+        .Checked => ", coché"
+        .Indeterminate => ", coché en partie"
+        .Unchecked => ""
+    }
+    "${row.name}, $kind, ${cleanx.core.format_bytes(row.size)}$check"
+}
+
+priv fn paint_row<Msg>(mut v: ui.View<Msg>, row: TreeRow, plan: RowPlan, look: Look) {
+    let slot_y = (ROW_H - SLOT) * 0.5
+    let text_y = (ROW_H - 18.0) * 0.5
+    let active = !(row.check is .Unchecked)
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect.new(plan.check, slot_y, SLOT, SLOT)
+        fill: if active { look.accent } else { look.card }
+        radius: 4.0
+        border_w: if active { 0.0 } else { 1.5 }
+        border_color: look.quiet
+    })
+    let font = if row.kind is .Dir { STRONG } else { BODY }
+    paint_fitted(mut v, row.name, ui.Rect.new(plan.name, text_y, plan.name_w, 18.0), font, look.text)
+    let bar_y = (ROW_H - 6.0) * 0.5
+    paint_block(mut v, ui.Rect.new(plan.share, bar_y, SHARE_W, 6.0), look.track, 3.0)
+    let filled = SHARE_W * ui.clamp01(row.share)
+    if filled > 0.0 { paint_block(mut v, ui.Rect.new(plan.share, bar_y, std.f32.max(filled, 2.0), 6.0), look.accent, std.f32.min(3.0, std.f32.max(filled, 2.0) * 0.5)) }
+    let value = ui.Font.aligned(13.0, ui.FACE_REGULAR, .Right)
+    paint_line(mut v, cleanx.core.format_bytes(row.size), ui.Rect.new(plan.size, text_y, SIZE_W, 18.0), value, look.text)
+    v.canvas_static("signs", ui.Size { w: plan.name, h: ROW_H }) { mut c =>
+        if !(row.disclosure is .Leaf) { draw_chevron(mut c, plan.arrow, slot_y, row.disclosure is .Open, look.quiet) }
+        draw_check(mut c, plan.check, slot_y, row.check, look.on_accent)
+        draw_kind(mut c, plan.icon, slot_y, row.kind, look)
+    }
+}
+
+pub fn tree_row<Msg>(mut v: ui.View<Msg>, index: u64, row: TreeRow, width: f32, look: Look, send: RowEvent -> Msg) {
+    let plan = plan_row(row.depth, width)
+    v.stack_ix(index, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: ROW_H } }) { mut v =>
+        let back = v.style(ui.Style {
+            font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+            bg: .Some(if row.selected { look.selected } else { ui.Color.clear() })
+            hover_bg: .Some(if row.selected { look.selected } else { look.hover() })
+            pressed_bg: .Some(if row.selected { look.selected } else { look.pressed() })
+            radius: ui.tokens.RADIUS_MD
+            pad: ui.Insets.zero()
+            focus_for: v.scope_id().child("row")
+        })
+        v.button_box("row", row_name(row), .Fill, .Fill, back, send(.Select))
+        v.describe(row_flags(row), "")
+        v.on_input { move e =>
+            match react_row(e, plan, row.disclosure) {
+                .Some(event) => .Send(send(event))
+                .None => .Pass
+            }
+        }
+        v.stack("face", ui.Box.fill()) { mut v => paint_row(mut v, row, plan, look) }
+        v.decorative()
+    }
+}

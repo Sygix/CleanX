@@ -1,0 +1,9 @@
+Package {
+    name: "cleanx.look"
+    caps: []
+    deps: [
+        Dep { name: "cleanx.core" }
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+    ]
+}

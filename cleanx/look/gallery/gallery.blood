@@ -1,0 +1,215 @@
+namespace cleanx.look.gallery
+
+const WIDTH: f32 = 1120.0
+const HEIGHT: f32 = 860.0
+const ROOM: f32 = 1072.0
+
+@derive(Copy, Eq, Show)
+pub enum Page { Overview, Charts, Tree, States, Trash, Permanent }
+
+const PAGES: [Page; 6] = [.Overview, .Charts, .Tree, .States, .Trash, .Permanent]
+
+fn Page.word(p: Page) -> str {
+    match p {
+        .Overview => "volumes"
+        .Charts => "graphiques"
+        .Tree => "arbre"
+        .States => "etats"
+        .Trash => "corbeille"
+        .Permanent => "suppression"
+    }
+}
+
+priv fn Page.title(p: Page) -> str {
+    match p {
+        .Overview => "Volumes"
+        .Charts => "Graphiques"
+        .Tree => "Arbre"
+        .States => "États"
+        .Trash => "Corbeille"
+        .Permanent => "Suppression"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Msg {
+    Open(Page)
+    Theme
+    Map(cleanx.look.MapEvent)
+    Extension(u64)
+    Bucket(u64)
+    Row { at: u64, event: cleanx.look.RowEvent }
+    Answer(cleanx.look.Answer)
+    Nothing
+}
+
+struct Gallery {
+    page: Page = .Overview
+    theme: ui.tokens.Theme = .Dark
+    items: Vec<cleanx.look.MapItem>
+    marks: cleanx.look.MapMarks = cleanx.look.MapMarks { hovered: .None, selected: .Some(2) }
+    extension: Option<u64> = .Some(1)
+    bucket: Option<u64> = .Some(3)
+    row: u64 = 3
+}
+
+priv fn draw_overview(mut v: ui.View<Msg>, look: cleanx.look.Look) {
+    let cards = volumes()
+    let card_w = (ROOM - 32.0) / 3.0
+    v.row("volumes", ui.Box { h: .Hug, gap: 16.0 }) { mut v =>
+        for i in 0..cards.len() {
+            v.col_ix(i, ui.Box { w: .Fixed { pt: card_w }, h: .Hug }) { mut v =>
+                cleanx.look.volume_card(mut v, "volume", cards[i], card_w, look, .Nothing)
+            }
+        }
+    }
+    let scan = cleanx.look.ScanProgress { place: "/home/camille/Vidéos/Rushes/2025-08-14 Saint-Malo", files: 482_913, folders: 61_204, bytes: 187 * GIO, elapsed_ms: 3_460 }
+    cleanx.look.scan_progress(mut v, "scan", scan, ROOM, look, .Nothing)
+    cleanx.look.scan_progress(mut v, "stopping", cleanx.look.ScanProgress { cancelling: true, ..scan }, ROOM, look, .Nothing)
+    let tiles = stats()
+    v.row("stats", ui.Box { h: .Hug, gap: 16.0 }) { mut v =>
+        for i in 0..tiles.len() {
+            v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => cleanx.look.stat_tile(mut v, "stat", tiles[i], look) }
+        }
+    }
+}
+
+priv fn draw_charts(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
+    let half = (ROOM - 16.0) / 2.0 - 32.0
+    let export = cleanx.look.PanelAction { label: "Tout voir", msg: Msg.Nothing }
+    cleanx.look.panel(mut v, "map", "Plus gros fichiers", .Some(export), look) { mut v =>
+        let entries = legend()
+        cleanx.look.legend(mut v, "legend", entries, look)
+        cleanx.look.treemap(mut v, "treemap", "Carte des plus gros fichiers", g.items, g.marks, ui.Size { w: ROOM - 32.0, h: 330.0 }, look) { e => .Map(e) }
+    }
+    v.row("pair", ui.Box { h: .Hug, gap: 16.0 }) { mut v =>
+        cleanx.look.panel(mut v, "extensions", "Espace par extension", .None, look) { mut v =>
+            let bars = extensions()
+            cleanx.look.bar_ranking(mut v, "bars", bars, g.extension, half, look) { i => .Extension(i) }
+        }
+        cleanx.look.panel(mut v, "sizes", "Nombre de fichiers par taille", .None, look) { mut v =>
+            let sizes = buckets()
+            cleanx.look.histogram(mut v, "histogram", sizes, g.bucket, ui.Size { w: half, h: 240.0 }, look) { i => .Bucket(i) }
+        }
+    }
+}
+
+priv fn draw_rows(mut v: ui.View<Msg>, list: [cleanx.look.TreeRow], width: f32, look: cleanx.look.Look) {
+    v.col("rows", ui.Box { h: .Hug }) { mut v =>
+        for i in 0..list.len() {
+            cleanx.look.tree_row(mut v, i, list[i], width, look) { event => .Row { at: i, event } }
+        }
+    }
+}
+
+priv fn draw_tree(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
+    cleanx.look.partial_result(mut v, "partial", 3, look, .Nothing)
+    let list = rows(g.row)
+    cleanx.look.panel(mut v, "tree", "Contenu de /home/camille", .None, look) { mut v =>
+        draw_rows(mut v, list, ROOM - 32.0, look)
+    }
+    cleanx.look.panel(mut v, "narrow", "Le même, à l’étroit", .None, look) { mut v =>
+        draw_rows(mut v, list[..4], 420.0, look)
+    }
+}
+
+priv fn draw_states(mut v: ui.View<Msg>, look: cleanx.look.Look) {
+    v.row("pair", ui.Box { h: .Hug, gap: 16.0 }) { mut v =>
+        cleanx.look.panel(mut v, "empty", "Historique", .None, look) { mut v =>
+            cleanx.look.notice_with_action(mut v, "state", .Search, "Aucune analyse", "Choisissez un volume ou un dossier pour voir ce qui prend de la place.", "Analyser un dossier", look, .Nothing)
+        }
+        cleanx.look.panel(mut v, "error", "Analyse", .None, look) { mut v =>
+            cleanx.look.notice_with_action(mut v, "state", .Warning, "L’analyse a échoué", "Le dossier /mnt/sauvegardes n’est plus accessible.", "Réessayer", look, .Nothing)
+        }
+    }
+    cleanx.look.panel(mut v, "nothing", "Résultats", .None, look) { mut v =>
+        cleanx.look.notice(mut v, "state", .Folder, "Rien à afficher", "Aucun fichier ne correspond à ce filtre.", look)
+    }
+    cleanx.look.partial_result(mut v, "partial", 1, look, .Nothing)
+}
+
+priv fn draw_header(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
+    v.row("header", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        cleanx.look.button(mut v, "name", "Galerie", .Plain, look, .Nothing)
+        for page in PAGES {
+            cleanx.look.button(mut v, page.word(), page.title(), if page == g.page { .Primary } else { .Plain }, look, .Open(page))
+        }
+        v.space()
+        cleanx.look.button(mut v, "theme", if g.theme is .Dark { "Thème clair" } else { "Thème sombre" }, .Plain, look, .Theme)
+    }
+}
+
+fn draw(g: Gallery, mut v: ui.View<Msg>) {
+    let look = cleanx.look.Look.of(g.theme)
+    let root = v.style(ui.Style { bg: .Some(look.page), pad: ui.Insets.all(24.0) })
+    v.stack("window", ui.Box.fill()) { mut v =>
+        v.col("page", ui.Box { h: .Fill, gap: 16.0, style: root }) { mut v =>
+            draw_header(mut v, g, look)
+            match g.page {
+                .Overview => draw_overview(mut v, look)
+                .Charts => draw_charts(mut v, g, look)
+                .Tree | .Trash | .Permanent => draw_tree(mut v, g, look)
+                .States => draw_states(mut v, look)
+            }
+        }
+        if g.page is .Trash | .Permanent {
+            let ask = confirmation(if g.page is .Trash { .Trash } else { .Permanent })
+            cleanx.look.confirm_dialog(mut v, "confirm", ask, look) { answer => .Answer(answer) }
+        }
+    }
+}
+
+fn update(mut g: Gallery, msg: Msg) {
+    match msg {
+        .Open(page) => g.page = page
+        .Theme => g.theme = if g.theme is .Dark { .Light } else { .Dark }
+        .Map(event) => g.marks.apply(event)
+        .Extension(at) => g.extension = .Some(at)
+        .Bucket(at) => g.bucket = .Some(at)
+        .Row { at, event } => match event {
+            .Previous => g.row = at.saturating_sub(1)
+            .Next => g.row = at + 1
+            _ => g.row = at
+        }
+        .Answer(answer) => if answer is .Confirm { g.page = .Tree }
+        .Nothing => ()
+    }
+}
+
+priv fn from_arguments(args: [str]) -> Gallery {
+    let g = Gallery { items: map_items() }
+    for arg in args {
+        if arg == "clair" { g.theme = .Light }
+        for page in PAGES {
+            if arg == page.word() { g.page = page }
+        }
+    }
+    g
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let g = from_arguments(std.os.args())
+        run(move g)
+    }
+}
+
+priv fn run(move start: Gallery) -> u8 needs { ui.WindowHost } {
+    let g = move start
+    let runner = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer runner.close()
+    let opened = false
+    while runner.next(
+        mut g,
+        { g, mut shell =>
+            let kind = ui.app.WindowSpec.standard(WIDTH, HEIGHT)
+            shell.window_with(ui.app.MAIN, "Galerie CleanX", ui.app.WindowSpec { theme: g.theme, ..kind })
+        },
+        { _window, g, mut v => draw(g, mut v) },
+        { mut g, move msg, mut _cmds => update(mut g, msg) },
+    ) {
+        opened = opened || runner.is_open(ui.app.MAIN)
+        if !opened { return 2 }
+    }
+    if opened { 0 } else { 2 }
+}

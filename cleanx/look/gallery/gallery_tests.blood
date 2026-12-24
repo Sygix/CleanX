@@ -1,0 +1,26 @@
+namespace cleanx.look.gallery.tests
+
+fn on(mut g: cleanx.look.gallery.Gallery, move msg: cleanx.look.gallery.Msg, move cmds: ui.Cmds<cleanx.look.gallery.Msg>) -> ui.Cmds<cleanx.look.gallery.Msg> {
+    cleanx.look.gallery.update(mut g, msg)
+    cmds
+}
+
+test "every page opens from its button and fits in the window" {
+    let width = cleanx.look.gallery.WIDTH
+    let height = cleanx.look.gallery.HEIGHT
+    for page in cleanx.look.gallery.PAGES {
+        let g = cleanx.look.gallery.Gallery { items: cleanx.look.gallery.map_items() }
+        let w = ui.Scene.open<cleanx.look.gallery.Msg>(256, width, height)
+        let shell = ui.FakeShell {}
+        let _ = w.step_with(g, mut shell, ui.OutlineText {}, cleanx.look.gallery.draw)
+        let id = ui.key("window").child("page").child("header").child(page.word())
+        w.input_with(mut g, .Activate { id }, cleanx.look.gallery.draw, on)
+        assert g.page == page
+        let _ = w.step_with(g, mut shell, ui.OutlineText {}, cleanx.look.gallery.draw)
+        assert w.node_count() > 30
+        for i in 0..w.node_count() {
+            let at = w.slab.shown.presented[i]
+            assert at.x + at.w <= width && at.y + at.h <= height
+        }
+    }
+}

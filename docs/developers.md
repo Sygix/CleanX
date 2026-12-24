@@ -18,6 +18,7 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.19. Everyth
 | `cleanx.scan` | bounded parallel scan | `core`, `walk` |
 | `cleanx.cleanup` | deletion rules and execution | `core`, `platform` |
 | `cleanx.history` | saved summaries and settings | `core`, `bsqlite` |
+| `cleanx.look` | theme and visual components, no state | `core`, `ui` |
 | `cleanx.app` | the window | all of the above, `ui` |
 
 ## `cleanx.core`
@@ -99,6 +100,20 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - The caller gives the times, read from `std.sys.Clock.wall()`.
 - `StoreError` is `Damaged`, `Newer { version }`, `Locked`, `Full` or `Inaccessible`. A damaged file or one from a newer version is never written to.
 - To change the schema, append a step to `MIGRATIONS` in `history/schema.blood`; never edit an existing step. The number of steps is the file's `user_version`.
+
+## `cleanx.look`
+
+- `Look.of(theme) -> Look` holds every colour of the light or dark theme. Build it once per frame and pass it to each component. `danger` is only for permanent deletion; a nearly full disk uses `warn`.
+- `Look.fill(series)` and `Look.ink(series)` give a chart colour and the text colour to write on it. `Series` is `First` to `Fifth`, then `Rest`, in a fixed order: give a category the same series everywhere. Tests check text contrast (4.5), fills against the card (3) and the distance between any two series, also as seen with red-green colour blindness.
+- Components are functions `(mut v, key, data, look, message)`. They keep no state: selection and hover come in as arguments and go out as messages. Those that paint text themselves take their `width` in points.
+- `button`, `disabled_button`, `panel`, `stat_tile`, `legend`, `volume_card`, `scan_progress`, `notice`, `notice_with_action`, `partial_result` have one message at most per control.
+- `treemap(.., items, marks, size, look, send)` sends `MapEvent`; `MapMarks.apply(event)` updates hover and selection. It draws the first `MAX_TILES` (300) items: pass the largest ones, and put the remainder in one item. It is one Tab stop: arrows move to the neighbour, Page Up and Page Down follow the size order, Home goes to the largest. The number of views does not depend on the number of items.
+- `bar_ranking` draws the first `MAX_BARS` (50) items, `histogram` every bucket of `Tree.size_histogram`. Each bar is a button that sends its index.
+- `tree_row(.., index, row, width, look, send)` is one row, `ROW_H` high, for `v.list`. It sends `RowEvent`: `Select` (click, Enter), `Toggle` (arrow, Left, Right), `Check` (box, Space), `Previous`, `Next`, `Parent`. After a move the window scrolls to the new row and focuses `row_id(list, index)`.
+- `confirm_dialog(.., Confirmation, look, send)` sends `Answer`. Draw it last, in a `stack` that fills the window, and focus `confirm_cancel_id` when it opens. It lists the first `MAX_LISTED` (6) items and counts the others.
+- Pass file names through `display_name(bytes)`: it replaces control characters and characters that reverse the text direction.
+- On Linux `ui` does not draw icons (`system_symbol`), and `ui.kit` uses red as its accent. So arrows, check marks and signs are drawn in `look/glyphs.blood`, and primary buttons come from `look`.
+- `cleanx.look.gallery` shows everything with invented data. Arguments: a page (`volumes`, `graphiques`, `arbre`, `etats`, `corbeille`, `suppression`) and `clair` for the light theme. Headless rendering presses Tab then Space, so the first button does nothing.
 
 ## Rules
 

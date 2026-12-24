@@ -1,0 +1,72 @@
+namespace cleanx.look
+
+@derive(Copy, Eq, Show)
+pub enum Sign { Folder, Warning, Search }
+
+priv fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+
+priv fn pen(ink: ui.Color, width: f32) -> ui.canvas.StrokeStyle {
+    ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND }
+}
+
+priv fn path(mut c: ui.canvas.Ctx, x: f32, y: f32, points: [(f32, f32)], style: ui.canvas.StrokeStyle) {
+    for i in 1..points.len() {
+        let a = points[i - 1]
+        let b = points[i]
+        c.line(pt(x + a.0, y + a.1), pt(x + b.0, y + b.1), style)
+    }
+}
+
+fn draw_chevron(mut c: ui.canvas.Ctx, x: f32, y: f32, open: bool, ink: ui.Color) {
+    if open {
+        path(mut c, x, y, [(4.0, 6.0), (8.0, 10.0), (12.0, 6.0)], pen(ink, 1.6))
+    } else {
+        path(mut c, x, y, [(6.0, 4.0), (10.0, 8.0), (6.0, 12.0)], pen(ink, 1.6))
+    }
+}
+
+fn draw_check(mut c: ui.canvas.Ctx, x: f32, y: f32, state: ui.kit.CheckState, ink: ui.Color) {
+    match state {
+        .Checked => path(mut c, x, y, [(4.0, 8.4), (6.8, 11.2), (12.0, 5.2)], pen(ink, 1.8))
+        .Indeterminate => path(mut c, x, y, [(4.5, 8.0), (11.5, 8.0)], pen(ink, 1.8))
+        .Unchecked => ()
+    }
+}
+
+fn draw_folder(mut c: ui.canvas.Ctx, x: f32, y: f32, scale: f32, ink: ui.Color) {
+    let s = scale
+    path(mut c, x, y, [
+        (2.0 * s, 4.0 * s), (6.2 * s, 4.0 * s), (7.8 * s, 5.8 * s), (14.0 * s, 5.8 * s)
+        (14.0 * s, 13.0 * s), (2.0 * s, 13.0 * s), (2.0 * s, 4.0 * s)
+    ], pen(ink, 1.3 * s))
+}
+
+fn draw_kind(mut c: ui.canvas.Ctx, x: f32, y: f32, kind: cleanx.core.Kind, look: Look) {
+    match kind {
+        .Dir => draw_folder(mut c, x, y, 1.0, look.accent)
+        .File => {
+            path(mut c, x, y, [(9.0, 2.5), (3.5, 2.5), (3.5, 13.5), (12.5, 13.5), (12.5, 6.0), (9.0, 2.5)], pen(look.quiet, 1.2))
+            path(mut c, x, y, [(9.0, 2.5), (9.0, 6.0), (12.5, 6.0)], pen(look.quiet, 1.2))
+        }
+        .Symlink => {
+            path(mut c, x, y, [(3.5, 12.5), (12.0, 4.0)], pen(look.quiet, 1.4))
+            path(mut c, x, y, [(6.5, 4.0), (12.0, 4.0), (12.0, 9.5)], pen(look.quiet, 1.4))
+        }
+        .Other => c.arc(pt(x + 8.0, y + 8.0), 4.5, 0.0, ui.motion.TAU, pen(look.quiet, 1.4))
+    }
+}
+
+fn draw_sign(mut c: ui.canvas.Ctx, sign: Sign, ink: ui.Color) {
+    match sign {
+        .Folder => draw_folder(mut c, 12.0, 11.0, 1.5, ink)
+        .Warning => {
+            path(mut c, 12.0, 11.0, [(12.0, 2.0), (22.5, 21.0), (1.5, 21.0), (12.0, 2.0)], pen(ink, 2.0))
+            path(mut c, 12.0, 11.0, [(12.0, 9.0), (12.0, 14.5)], pen(ink, 2.0))
+            path(mut c, 12.0, 11.0, [(12.0, 17.8), (12.0, 18.0)], pen(ink, 2.2))
+        }
+        .Search => {
+            c.arc(pt(22.0, 22.0), 7.5, 0.0, ui.motion.TAU, pen(ink, 2.0))
+            path(mut c, 0.0, 0.0, [(27.6, 27.6), (34.0, 34.0)], pen(ink, 2.4))
+        }
+    }
+}

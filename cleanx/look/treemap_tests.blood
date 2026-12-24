@@ -1,0 +1,107 @@
+namespace cleanx.look.treemap_tests
+
+fn items(count: u64) -> Vec<cleanx.look.MapItem> {
+    let out: Vec<cleanx.look.MapItem> = []
+    for i in 0..count { out.push(cleanx.look.MapItem { label: "fichier-numéro-$i.mkv", size: (count - i) * (count - i) * 1000, series: .First }) }
+    out
+}
+
+fn draw_map(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    let few = items(30)
+    cleanx.look.treemap(mut v, "map", "Carte", few, s.marks, ui.Size { w: 600.0, h: 400.0 }, s.look) { e => .Map(e) }
+}
+
+fn draw_crowd(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    let many = items(5000)
+    cleanx.look.treemap(mut v, "map", "Carte", many, s.marks, ui.Size { w: 600.0, h: 400.0 }, s.look) { e => .Map(e) }
+}
+
+fn hit_id() -> ui.Id { ui.key("map").child("map").child("tiles") }
+
+test "clicking a tile picks the item drawn there and moving over it hovers it" {
+    let rects = cleanx.look.tiles(items(30), 600.0, 372.0)
+    for i in [0u64, 7, 29] {
+        let s = cleanx.look.stage_tests.stage()
+        let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(16, 600.0, 400.0)
+        cleanx.look.stage_tests.show(mut w, s, draw_map)
+        let x = rects[i].x + rects[i].w * 0.5
+        let y = rects[i].y + rects[i].h * 0.5
+        w.input_with(mut s, .Move { x, y }, draw_map, cleanx.look.stage_tests.note)
+        w.input_with(mut s, .Down { x, y }, draw_map, cleanx.look.stage_tests.note)
+        assert s.sent.len() == 2
+        assert s.sent[0] == .Map(.Hover(.Some(i)))
+        assert s.sent[1] == .Map(.Pick(i))
+    }
+}
+
+test "the keyboard walks through the tiles and names the selected one" {
+    let s = cleanx.look.stage_tests.stage()
+    s.marks.selected = .Some(4)
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(16, 600.0, 400.0)
+    cleanx.look.stage_tests.show(mut w, s, draw_map)
+    assert cleanx.look.stage_tests.spoken(w, hit_id()).contains("Carte") && cleanx.look.stage_tests.spoken(w, hit_id()).contains("fichier-numéro-4.mkv")
+    w.input_with(mut s, .Focus { id: hit_id() }, draw_map, cleanx.look.stage_tests.note)
+    w.input_with(mut s, .Key { key: .PageDown }, draw_map, cleanx.look.stage_tests.note)
+    w.input_with(mut s, .Key { key: .Home }, draw_map, cleanx.look.stage_tests.note)
+    w.input_with(mut s, .Key { key: .Enter }, draw_map, cleanx.look.stage_tests.note)
+    assert s.sent.len() == 3
+    assert s.sent[0] == .Map(.Pick(5))
+    assert s.sent[1] == .Map(.Pick(0))
+    assert s.sent[2] == .Map(.Pick(4))
+}
+
+test "stepping down by size reaches every item even when sizes are equal" {
+    let all = items(20)
+    for i in 5..12 { all[i].size = all[5].size }
+    let at: u64 = 0
+    let steps: u64 = 0
+    while cleanx.look.by_size(all, at, false) is .Some(next) {
+        assert cleanx.look.by_size(all, next, true) == .Some(at)
+        at = next
+        steps += 1
+        assert steps < 20
+    }
+    assert steps == 19
+}
+
+test "an arrow moves to a tile on that side and right then left can be undone from the edge" {
+    let rects = cleanx.look.tiles(items(30), 600.0, 372.0)
+    for i in 0..rects.len() {
+        if cleanx.look.neighbour(rects, i, .Right) is .Some(n) { assert rects[n].x >= rects[i].x + rects[i].w - 0.5 } else { assert rects[i].x + rects[i].w > 599.0 }
+        if cleanx.look.neighbour(rects, i, .Left) is .Some(n) { assert rects[n].x + rects[n].w <= rects[i].x + 0.5 } else { assert rects[i].x < 1.0 }
+        if cleanx.look.neighbour(rects, i, .Down) is .Some(n) { assert rects[n].y >= rects[i].y + rects[i].h - 0.5 } else { assert rects[i].y + rects[i].h > 371.0 }
+        if cleanx.look.neighbour(rects, i, .Up) is .Some(n) { assert rects[n].y + rects[n].h <= rects[i].y + 0.5 } else { assert rects[i].y < 1.0 }
+    }
+}
+
+test "every label stays inside its own tile" {
+    let s = cleanx.look.stage_tests.stage()
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(16, 600.0, 400.0)
+    let lines = cleanx.look.stage_tests.painted(mut w, s, draw_map)
+    let rects = cleanx.look.tiles(items(30), 600.0, 372.0)
+    let inside: u64 = 0
+    for line in lines {
+        if line.rect.y >= 372.0 { continue }
+        let .Some(tile) = cleanx.look.tile_at(rects, line.rect.x, line.rect.y) else { assert false; return }
+        assert line.rect.x + line.width <= rects[tile].x + rects[tile].w
+        assert line.rect.y + line.rect.h <= rects[tile].y + rects[tile].h
+        inside += 1
+    }
+    assert inside >= 10
+}
+
+test "thousands of items cost no more views than a few" {
+    let s = cleanx.look.stage_tests.stage()
+    let few = ui.Scene.open<cleanx.look.stage_tests.Sent>(16, 600.0, 400.0)
+    cleanx.look.stage_tests.show(mut few, s, draw_map)
+    let many = ui.Scene.open<cleanx.look.stage_tests.Sent>(16, 600.0, 400.0)
+    cleanx.look.stage_tests.show(mut many, s, draw_crowd)
+    assert many.node_count() == few.node_count()
+}
+
+test "a mark left over from a longer list is ignored" {
+    let s = cleanx.look.stage_tests.stage()
+    s.marks = cleanx.look.MapMarks { hovered: .Some(999), selected: .Some(30) }
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(16, 600.0, 400.0)
+    assert cleanx.look.stage_tests.says(cleanx.look.stage_tests.painted(mut w, s, draw_map), "30\u{a0}éléments · 9,0\u{a0}Mio")
+}

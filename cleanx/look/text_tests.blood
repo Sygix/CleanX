@@ -1,0 +1,51 @@
+namespace cleanx.look.text_tests
+
+test "a name keeps its accents and shows control and direction characters as unknown" {
+    assert cleanx.look.display_name(std.bytes.of_str("été 🎬.mkv")) == "été 🎬.mkv"
+    assert cleanx.look.display_name(std.bytes.of_str("fac\u{202e}fdp.exe\n")) == "fac\u{fffd}fdp.exe\u{fffd}"
+    assert cleanx.look.display_name([0x61, 0xff, 0x62]) == "a\u{fffd}b"
+}
+
+test "a share is never shown as zero when something is there" {
+    assert cleanx.look.percent(0, 100) == "0\u{a0}%"
+    assert cleanx.look.percent(1, 1_000_000) == "<\u{a0}0,1\u{a0}%"
+    assert cleanx.look.percent(125, 1000) == "12,5\u{a0}%"
+    assert cleanx.look.percent(7, 7) == "100\u{a0}%"
+    assert cleanx.look.percent(3, 0) == "0\u{a0}%"
+}
+
+test "a count agrees with its noun" {
+    assert cleanx.look.count_of(0, "fichier", "fichiers") == "0\u{a0}fichier"
+    assert cleanx.look.count_of(1, "fichier", "fichiers") == "1\u{a0}fichier"
+    assert cleanx.look.count_of(2, "fichier", "fichiers") == "2\u{a0}fichiers"
+}
+
+priv const FAMILY: str = "👨‍👩‍👧"
+
+fn draw_widths(_s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    v.stack("root", ui.Box.fill()) { mut v =>
+        for i in 0..60 {
+            let at = ui.Rect.new(0.0, i.to_f32() * 18.0, 30.0 + i.to_f32() * 10.0, 18.0)
+            cleanx.look.paint_fitted(mut v, "$FAMILY rapport annuel définitif.pdf", at, cleanx.look.BODY, ui.Color.srgb(255, 255, 255, 1.0))
+        }
+    }
+}
+
+test "a long name loses its middle, keeps both ends whole and always fits" {
+    let s = cleanx.look.stage_tests.stage()
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(16, 800.0, 1100.0)
+    let lines = cleanx.look.stage_tests.painted(mut w, s, draw_widths)
+    assert lines.len() == 60
+    let whole: u64 = 0
+    for line in lines {
+        assert line.width <= line.rect.w
+        assert !line.text.contains("\u{fffd}") && !line.text.ends_with("\u{200d}")
+        if line.text.contains("…") {
+            if line.rect.w > 120.0 { assert line.text.starts_with(FAMILY) && line.text.ends_with("pdf") }
+        } else {
+            whole += 1
+            assert line.text == "$FAMILY rapport annuel définitif.pdf"
+        }
+    }
+    assert whole > 0 && whole < 60
+}

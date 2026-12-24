@@ -1,0 +1,126 @@
+namespace cleanx.look
+
+@derive(Copy, Eq, Show)
+pub enum Answer { Cancel, Confirm }
+
+pub const MAX_LISTED: u64 = 6
+
+priv const DIALOG_W: f32 = 460.0
+priv const DIALOG_PAD: f32 = 20.0
+priv const DIALOG_INNER_W: f32 = DIALOG_W - 2.0 * DIALOG_PAD
+priv const LISTED_H: f32 = 24.0
+
+@derive(Copy, Eq, Show)
+pub enum Erasure { Trash, Permanent }
+
+pub struct DoomedItem { pub label: str, pub size: u64 }
+
+pub struct Confirmation {
+    pub erasure: Erasure
+    pub items: Vec<DoomedItem>
+    pub reclaimable: u64
+    pub refused: u64 = 0
+}
+
+fn question(erasure: Erasure, n: u64) -> str {
+    let what = count_of(n, "élément", "éléments")
+    match erasure {
+        .Trash => "Mettre $what à la corbeille ?"
+        .Permanent => "Supprimer définitivement $what ?"
+    }
+}
+
+fn consequence(erasure: Erasure, reclaimable: u64) -> str {
+    let size = cleanx.core.format_bytes(reclaimable)
+    match erasure {
+        .Trash => "Vous pourrez les restaurer depuis la corbeille. Les $size ne seront libérés qu’une fois la corbeille vidée."
+        .Permanent => "Cette action est irréversible. $size seront libérés sur le disque."
+    }
+}
+
+pub fn confirm_cancel_id(dialog: ui.Id) -> ui.Id {
+    dialog.child("center").child("panel").child("actions").child("cancel")
+}
+
+priv fn listed<Msg>(mut v: ui.View<Msg>, items: [DoomedItem], look: Look) {
+    let shown = std.num.min(items.len(), MAX_LISTED)
+    let hidden = items.len() - shown
+    let style = v.style(ui.Style {
+        bg: .Some(look.card)
+        border_w: 1.0
+        border: .Some(look.line)
+        radius: ui.tokens.RADIUS_LG
+        pad: ui.Insets.xy(ui.tokens.SPACE_MD, 6.0)
+    })
+    v.col("items", ui.Box { h: .Hug, style }) { mut v =>
+        let inner = DIALOG_INNER_W - 2.0 * ui.tokens.SPACE_MD
+        for i in 0..shown {
+            let size = cleanx.core.format_bytes(items[i].size)
+            v.stack_ix(i, ui.Box { h: .Fixed { pt: LISTED_H } }) { mut v =>
+                paint_fitted(mut v, items[i].label, ui.Rect.new(0.0, 3.0, inner - 90.0, 18.0), BODY, look.text)
+                paint_line(mut v, size, ui.Rect.new(inner - 80.0, 3.0, 80.0, 18.0), ui.Font.aligned(13.0, ui.FACE_REGULAR, .Right), look.quiet)
+                v.describe(0, "${items[i].label}, $size")
+            }
+        }
+        if hidden > 0 {
+            v.stack("more", ui.Box { h: .Fixed { pt: LISTED_H } }) { mut v =>
+                let more = "et ${count_of(hidden, "autre élément", "autres éléments")}"
+                paint_line(mut v, more, ui.Rect.new(0.0, 3.0, inner, 18.0), BODY, look.quiet)
+                v.describe(0, more)
+            }
+        }
+    }
+}
+
+priv fn confirm_body<Msg>(mut v: ui.View<Msg>, ask: Confirmation, look: Look, move cancel: Msg, move confirm: Msg) {
+    listed(mut v, ask.items, look)
+    write(mut v, "consequence", consequence(ask.erasure, ask.reclaimable), BODY, look.text)
+    if ask.refused > 0 {
+        let kept = "${count_of(ask.refused, "élément protégé ne sera pas touché", "éléments protégés ne seront pas touchés")}."
+        write(mut v, "refused", kept, BODY, look.quiet)
+    }
+    v.row("actions", ui.Box { h: .Hug, gap: ui.tokens.SPACE_SM, justify: .End }) { mut v =>
+        button(mut v, "cancel", "Annuler", .Plain, look, move cancel)
+        match ask.erasure {
+            .Trash => button(mut v, "confirm", "Mettre à la corbeille", .Primary, look, move confirm)
+            .Permanent => button(mut v, "confirm", "Supprimer définitivement", .Destroy, look, move confirm)
+        }
+    }
+}
+
+pub fn confirm_dialog<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    ask: Confirmation,
+    look: Look,
+    send: Answer -> Msg,
+) {
+    let title = question(ask.erasure, ask.items.len())
+    let scrim = v.style(ui.Style {
+        overlay: true
+        blocks_input: true
+        bg: .Some(ui.Color.srgb(0, 0, 0, if look.theme is .Dark { 0.62 } else { 0.4 }))
+    })
+    v.stack(key, ui.Box { w: .Fill, h: .Fill, style: scrim }) { mut v =>
+        v.rect("backdrop", ui.Box.fill())
+        v.on_click(send(.Cancel))
+        v.decorative()
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let panel = v.style(ui.Style {
+                overlay: true
+                blocks_input: true
+                bg: .Some(look.card)
+                border_w: ui.tokens.BORDER_HAIRLINE
+                border: .Some(look.line)
+                radius: ui.tokens.RADIUS_XL
+                pad: ui.Insets.all(DIALOG_PAD)
+            })
+            v.col("panel", ui.Box { w: .Fixed { pt: DIALOG_W }, h: .Hug, gap: ui.tokens.SPACE_LG, style: panel }) { mut v =>
+                v.describe_dialog()
+                v.key(.Escape, ui.Mods {}, send(.Cancel))
+                write(mut v, "title", title, TITLE, look.text)
+                confirm_body(mut v, ask, look, send(.Cancel), send(.Confirm))
+            }
+        }
+    }
+}

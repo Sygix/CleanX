@@ -1,0 +1,75 @@
+namespace cleanx.look.stage_tests
+
+@derive(Copy, Eq, Show)
+enum Sent {
+    Map(cleanx.look.MapEvent)
+    Bar(u64)
+    Bucket(u64)
+    Row { at: u64, event: cleanx.look.RowEvent }
+    Answer(cleanx.look.Answer)
+    Pressed
+}
+
+struct Stage {
+    look: cleanx.look.Look
+    marks: cleanx.look.MapMarks = cleanx.look.MapMarks {}
+    row: cleanx.look.TreeRow = plain_row()
+    asking: cleanx.look.Erasure = .Permanent
+    cancelling: bool = false
+    width: f32 = 600.0
+    sent: Vec<Sent> = []
+}
+
+const HOSTILE: str = "Un très long nom de fichier qui ne tient nulle part, même pas sur un très grand écran.tar.zst"
+
+fn plain_row() -> cleanx.look.TreeRow {
+    cleanx.look.TreeRow { name: "Vidéos", kind: .Dir, depth: 1, disclosure: .Closed, check: .Unchecked, size: 4096, share: 0.5 }
+}
+
+fn stage() -> Stage { Stage { look: cleanx.look.Look.of(.Dark) } }
+
+fn note(mut s: Stage, move msg: Sent, move cmds: ui.Cmds<Sent>) -> ui.Cmds<Sent> {
+    s.sent.push(msg)
+    cmds
+}
+
+fn show(mut w: ui.Scene<Sent>, s: Stage, draw: |Stage, mut ui.View<Sent>| -> () from { draw }) {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s, mut shell, ui.OutlineText {}, draw)
+}
+
+struct Line { text: str, rect: ui.Rect, width: f32 }
+
+fn painted(mut w: ui.Scene<Sent>, s: Stage, draw: |Stage, mut ui.View<Sent>| -> () from { draw }) -> Vec<Line> {
+    let shell = ui.Window.headless(.Dark)
+    let _ = w.step_outline_with(s, mut shell, ui.OutlineText {}, draw)
+    let frame = ui.engine.FrameBuffers.new()
+    frame.ensure_for(w.slab.v.decl, w.slab.shown)
+    ui.engine.encode_gpu(w.slab.v.decl, w.slab.shown, .Dark, mut frame)
+    let lines: Vec<Line> = []
+    for run in frame.runs {
+        let from = run.byte_off.to_u64()
+        let text = std.text.from_utf8_lossy(w.slab.v.decl.bytes[from..from + run.byte_len.to_u64()])
+        let at = std.simd.f32x4.to_array(run.rect)
+        let scalars: f32 = 0.0
+        for _c in text.chars() { scalars += 1.0 }
+        let width = scalars * 7.0 * run.size_milli.to_f32() / 16.0 / 13.0
+        lines.push(Line { text, rect: ui.Rect.new(at[0], at[1], at[2], at[3]), width })
+    }
+    lines
+}
+
+fn says(lines: [Line], text: str) -> bool {
+    for line in lines { if line.text == text { return true } }
+    false
+}
+
+fn spoken(w: ui.Scene<Sent>, id: ui.Id) -> str {
+    let .Some(node) = w.a11y.node(id) else { return "" }
+    let bytes = w.a11y.curr.bytes
+    let label = node.label_at.to_u64()
+    let value = node.value_at.to_u64()
+    let name = std.text.from_utf8_lossy(bytes[label..label + node.label_len.to_u64()])
+    let detail = std.text.from_utf8_lossy(bytes[value..value + node.value_len.to_u64()])
+    if detail == "" { name } else { "$name: $detail" }
+}
