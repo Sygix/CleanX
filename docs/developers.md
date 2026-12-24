@@ -27,10 +27,10 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - `Builder.new(root_path: [u8], root: Entry) -> Builder`
 - `Builder.add_dir(mut b, dir: NodeId, move entries: Vec<Entry>) -> NodeId` stores the contents of `dir` once and returns the id of the first child. Child `i` is `first + i`.
 - `Builder.mark(mut b, dir: NodeId, gap: Gap)`
-- `Builder.finish(move b) -> Tree` charges each hard-linked file once, to the link whose full path sorts first by bytes, then sums folders bottom up. A folder's size is the sum of its children: its own blocks are not counted. Sums saturate at `u64` max. The result does not depend on the order of `add_dir` calls.
+- `Builder.finish(move b) -> Tree` charges each hard-linked file once, to the link whose full path sorts first by bytes, then sums folders bottom up. A folder's size is its own size plus the sum of its children, as `du` counts; a folder that could not be read keeps its own size. Sums saturate at `u64` max. The result does not depend on the order of `add_dir` calls.
 - `Tree` reads: `len`, `name(id) -> [u8]`, `path(id) -> Vec<u8>`, `kind`, `gap`, `identity`, `nlink`, `parent(id) -> Option<NodeId>`, `children(id)` (an iterator), `contains(id)`, `size(id, SizeMode) -> u64` (0 for a hard link charged elsewhere), `file_count(id)` and `dir_count(id)` (entries below `id`, where everything but a folder is a file), `gap_count()` (mount points included), `unreadable() -> Vec<NodeId>` (sorted by path).
-- `Tree.remove(mut t, id) -> bool` returns `false` for the root and for an entry already removed; other ids stay valid. It detaches a subtree and fixes every ancestor. A hard-linked file that keeps another link in the tree moves its size to the first remaining link. The result reads the same as a tree built without that subtree; `nlink` keeps its scanned value.
-- `Tree.reclaimable(t, ids: [NodeId]) -> u64` counts only files whose every link (`nlink`) is inside the selection.
+- `Tree.remove(mut t, id, how: Removal) -> bool` returns `false` for the root and for an entry already removed; other ids stay valid. It detaches a subtree and fixes every ancestor. A hard-linked file that keeps another link in the tree moves its size to the first remaining link. The result reads the same as a tree built without that subtree. `Removal` is `Moved` (trash: every link still exists, `nlink` stays) or `Deleted` (`nlink` of the remaining links drops by the number of links removed).
+- `Tree.reclaimable(t, ids: [NodeId]) -> u64` counts the own size of selected folders and only the files whose every link (`nlink`) is inside the selection. Nested selections count once.
 - Views are `Tree` methods ending with a `SizeMode`:
   - `visible_rows(open: Set<NodeId>, filter: Filter, sort: Sort, mode) -> Vec<Row>`: the root is the first row, `Row { id, depth }`. A file matches when its size is within `min..=max` and `text` is in its name or in a folder above it below the root, ignoring ASCII case. Its ancestors stay visible. A filter that matches nothing gives no row.
   - `top_files(under, n, mode) -> Vec<NodeId>`, largest first.
@@ -60,7 +60,7 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 
 - `plan(tree, ids, ctx: Guard) -> Plan` is pure. It drops selections nested in another selection and refuses, with a reason: a volume root, a mount point or a folder containing one, a system folder, the home folder or a parent of it, a trash folder, CleanX's own data, the scan root, and anything under a `Gap`.
 - `execute(plan, mode: Mode, progress) -> Report needs { Mounts, Trash, Remover, std.sys.Clock }` reads the mounts again and repeats the checks just before each action. `Mode` is `Trash` or `Permanent`.
-- Each item ends as `Trashed`, `Deleted`, `PartlyDeleted`, `Changed`, `Refused` or `Failed`. `Report.gone()` lists the ids to pass to `Tree.remove`.
+- Each item ends as `Trashed`, `Deleted`, `PartlyDeleted`, `Changed`, `Refused` or `Failed`. `Report.gone()` lists the ids to pass to `Tree.remove`, with their `Removal`.
 
 ## `cleanx.history`
 

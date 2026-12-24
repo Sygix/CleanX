@@ -2,6 +2,8 @@ namespace cleanx.core
 
 @derive(Copy)
 priv struct Folder {
+    disk: u64 = 0
+    apparent: u64 = 0
     first: u32 = 0
     count: u32 = 0
     files: u32 = 0
@@ -73,7 +75,7 @@ priv fn folder(t: Tree, id: NodeId) -> Folder {
 }
 
 @inline
-priv fn own_size(t: Tree, id: NodeId, mode: SizeMode) -> u64 {
+priv fn stored_size(t: Tree, id: NodeId, mode: SizeMode) -> u64 {
     match mode {
         .Disk => t.disk[id.at()],
         .Apparent => t.apparent[id.at()],
@@ -84,7 +86,7 @@ priv fn own_size(t: Tree, id: NodeId, mode: SizeMode) -> u64 {
 pub fn Tree.size(t: Tree, id: NodeId, mode: SizeMode) -> u64 {
     let slot = t.slots[id.at()]
     if slot != NO_SLOT && !is_dir(t, id) && t.groups[slot.to_u64()].charged != id { return 0 }
-    own_size(t, id, mode)
+    stored_size(t, id, mode)
 }
 
 pub fn Tree.file_count(t: Tree, id: NodeId) -> u64 { folder(t, id).files.to_u64() }
@@ -151,18 +153,20 @@ pub fn Tree.children(t: Tree, id: NodeId) -> Children {
     Children { tree: t, next: first, end: first + f.count.to_u64() }
 }
 
-priv fn for_each_file(t: Tree, under: NodeId, f: NodeId -> ()) {
+priv fn for_each_entry(t: Tree, under: NodeId, f: NodeId -> ()) {
     if !t.contains(under) { return }
-    if !is_dir(t, under) {
-        f(under)
-        return
-    }
+    f(under)
     let pending: Vec<NodeId> = [under]
     while pending.try_pop() is .Some(dir) {
         for child in t.children(dir) {
-            if is_dir(t, child) { pending.push(child) } else { f(child) }
+            f(child)
+            if is_dir(t, child) { pending.push(child) }
         }
     }
+}
+
+priv fn for_each_file(t: Tree, under: NodeId, f: NodeId -> ()) {
+    for_each_entry(t, under) { id => if !is_dir(t, id) { f(id) } }
 }
 
 priv fn depth(t: Tree, id: NodeId) -> u64 {

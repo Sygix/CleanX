@@ -34,7 +34,7 @@ priv fn draw_size(mut t: std.Tape) -> u64 {
 priv fn draw_sketches(mut t: std.Tape, most: u64) -> Vec<Sketch> {
     let shared_sizes = [draw_size(mut t), draw_size(mut t), draw_size(mut t)]
     let sketches: Vec<Sketch> = [Sketch {
-        parent: 0, name: b"root", kind: .Dir, disk: 0, apparent: 0,
+        parent: 0, name: b"root", kind: .Dir, disk: draw_size(mut t), apparent: draw_size(mut t),
         id: Identity { dev: 1, ino: 1 }, nlink: 1, gap: .None,
     }]
     let dirs: Vec<u64> = [0]
@@ -52,7 +52,7 @@ priv fn draw_sketches(mut t: std.Tape, most: u64) -> Vec<Sketch> {
                 _ => .None,
             }
             dirs.push(at)
-            sketches.push(Sketch { parent, name, kind: .Dir, disk: 4096, apparent: 60, id: own, nlink: 2, gap })
+            sketches.push(Sketch { parent, name, kind: .Dir, disk: draw_size(mut t), apparent: draw_size(mut t), id: own, nlink: 2, gap })
         } else if choice < 5 {
             let inode = t.pick(3)
             sketches.push(Sketch {
@@ -122,8 +122,9 @@ priv fn is_charged(sketches: [Sketch], at: u64) -> bool {
 
 priv fn expected_size(sketches: [Sketch], dir: u64) -> u64 {
     let total: u64 = 0
-    for i in 1..sketches.len() {
-        if inside(sketches, i, dir) && is_charged(sketches, i) { total = total.saturating_add(sketches[i].disk) }
+    for i in 0..sketches.len() {
+        let counts = sketches[i].kind is .Dir || is_charged(sketches, i)
+        if counts && inside(sketches, i, dir) { total = total.saturating_add(sketches[i].disk) }
     }
     total
 }
@@ -135,7 +136,7 @@ priv fn describe(t: Tree) -> Vec<str> {
         for child in t.children(id) { pending.push(child) }
         let path = std.bytes.Bytes.new()
         for c in t.path(id) { path.push_hex(c.to_u64(), 2, .Lower) }
-        lines.push("${path.to_str() ?? ""} ${t.kind(id)} ${t.gap(id)} ${t.identity(id)} ${t.nlink(id)} ${t.size(id, .Disk)} ${t.size(id, .Apparent)} ${t.file_count(id)} ${t.dir_count(id)}")
+        lines.push("${path.to_str() ?? ""} ${t.kind(id)} ${t.gap(id)} ${t.identity(id)} ${t.nlink(id)} ${t.size(id, .Disk)} ${t.size(id, .Apparent)} ${t.file_count(id)} ${t.dir_count(id)} ${t.reclaimable([id])}")
     }
     lines.sort()
     lines

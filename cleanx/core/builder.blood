@@ -7,22 +7,21 @@ pub struct Builder {
 
 priv fn append(mut b: Builder, parent: NodeId, entry: Entry) {
     let id = node(b.tree.parents.len())
-    let holds_size = !(entry.kind is .Dir)
     b.tree.names.push_bytes(entry.name)
     b.tree.name_ends.push(b.tree.names.len())
     b.tree.parents.push(parent)
     b.tree.kinds.push(entry.kind)
     b.tree.present.push(true)
-    b.tree.disk.push(if holds_size { entry.disk } else { 0 })
-    b.tree.apparent.push(if holds_size { entry.apparent } else { 0 })
+    b.tree.disk.push(entry.disk)
+    b.tree.apparent.push(entry.apparent)
     b.tree.ids.push(entry.id)
     b.tree.nlinks.push(entry.nlink)
-    if holds_size {
+    if entry.kind is .Dir {
+        b.tree.slots.push(b.tree.folders.len().to_u32())
+        b.tree.folders.push(Folder { disk: entry.disk, apparent: entry.apparent })
+    } else {
         b.tree.slots.push(NO_SLOT)
         if entry.nlink > 1 { b.linked.push(id) }
-    } else {
-        b.tree.slots.push(b.tree.folders.len().to_u32())
-        b.tree.folders.push(Folder {})
     }
 }
 
@@ -39,7 +38,8 @@ pub fn Builder.add_dir(mut b: Builder, dir: NodeId, move entries: Vec<Entry>) ->
     let first = b.tree.parents.len()
     assert first + entries.len() < NO_SLOT.to_u64()
     for entry in entries { append(mut b, dir, entry) }
-    b.tree.folders[slot] = Folder { first: first.to_u32(), count: entries.len().to_u32() }
+    b.tree.folders[slot].first = first.to_u32()
+    b.tree.folders[slot].count = entries.len().to_u32()
     node(first)
 }
 

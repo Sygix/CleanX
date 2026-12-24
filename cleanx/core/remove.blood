@@ -1,18 +1,25 @@
 namespace cleanx.core
 
+@derive(Copy, Eq, Show)
+pub enum Removal { Moved, Deleted }
+
 priv fn recount(t: Tree, dir: NodeId, mode: SizeMode) -> u64 {
-    let total: u64 = 0
+    let own = folder(t, dir)
+    let total = match mode {
+        .Disk => own.disk,
+        .Apparent => own.apparent,
+    }
     for child in t.children(dir) { total = total.saturating_add(t.size(child, mode)) }
     total
 }
 
 priv fn without(t: Tree, dir: NodeId, mode: SizeMode, lost: u64) -> u64 {
-    let total = own_size(t, dir, mode)
+    let total = stored_size(t, dir, mode)
     if total == std.u64.MAX { recount(t, dir, mode) } else { total - lost }
 }
 
-priv fn detach(mut t: Tree, id: NodeId) -> Vec<u32> {
-    let orphaned: Vec<u32> = []
+priv fn detach(mut t: Tree, id: NodeId) -> Map<u32, u32> {
+    let unlinked: Map<u32, u32> = Map.new()
     let pending: Vec<NodeId> = [id]
     while pending.try_pop() is .Some(cur) {
         for child in t.children(cur) { pending.push(child) }
@@ -20,11 +27,20 @@ priv fn detach(mut t: Tree, id: NodeId) -> Vec<u32> {
         t.live -= 1
         t.gaps.remove(cur)
         let slot = t.slots[cur.at()]
-        if slot != NO_SLOT && !is_dir(t, cur) && t.groups[slot.to_u64()].charged == cur {
-            orphaned.push(slot)
+        if slot != NO_SLOT && !is_dir(t, cur) {
+            let known = unlinked.ensure(slot, 0)
+            unlinked.with_value_mut(known) { count => count += 1 }
         }
     }
-    orphaned
+    unlinked
+}
+
+priv fn lower_nlinks(mut t: Tree, group: LinkGroup, gone: u32) {
+    let first = group.first.to_u64()
+    for i in first..first + group.count.to_u64() {
+        let at = t.links[i].at()
+        if t.present[at] { t.nlinks[at] = std.num.max(t.nlinks[at].to_u64().saturating_sub(gone.to_u64()), 1).to_u32() }
+    }
 }
 
 priv fn charge(mut t: Tree, heir: NodeId) {
@@ -38,14 +54,14 @@ priv fn charge(mut t: Tree, heir: NodeId) {
     }
 }
 
-pub fn Tree.remove(mut t: Tree, id: NodeId) -> bool {
+pub fn Tree.remove(mut t: Tree, id: NodeId, how: Removal) -> bool {
     if id == ROOT || !t.contains(id) { return false }
     let disk = t.size(id, .Disk)
     let apparent = t.size(id, .Apparent)
     let below = folder(t, id)
     let files = if is_dir(t, id) { below.files } else { 1 }
     let dirs = if is_dir(t, id) { below.dirs + 1 } else { 0 }
-    let orphaned = detach(mut t, id)
+    let unlinked = detach(mut t, id)
     let cur = id
     while cur != ROOT {
         cur = t.parents[cur.at()]
@@ -55,9 +71,13 @@ pub fn Tree.remove(mut t: Tree, id: NodeId) -> bool {
         t.folders[slot].files -= files
         t.folders[slot].dirs -= dirs
     }
-    for slot in orphaned {
-        if first_present_link(t, t.groups[slot.to_u64()]) is .Some(heir) {
-            t.groups[slot.to_u64()].charged = heir
+    for change in unlinked.into_entries() {
+        let at = change.0.to_u64()
+        let group = t.groups[at]
+        if how is .Deleted { lower_nlinks(mut t, group, change.1) }
+        if t.present[group.charged.at()] { continue }
+        if first_present_link(t, group) is .Some(heir) {
+            t.groups[at].charged = heir
             charge(mut t, heir)
         }
     }

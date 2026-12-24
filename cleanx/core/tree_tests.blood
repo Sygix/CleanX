@@ -1,13 +1,15 @@
 namespace cleanx.core
 
-test "a folder holds exactly the sum of its children" {
+test "a folder holds its own size and the sum of its children" {
     verify.property(seed: 11, trials: 200) { mut t =>
-        let built = build(draw_sketches(mut t, 40), mut t)
+        let sketches = draw_sketches(mut t, 40)
+        let built = build(sketches, mut t)
         let tree = built.tree
-        built.ids.all { id =>
-            if !(tree.kind(id) is .Dir) { return true }
-            let disk: u64 = 0
-            let apparent: u64 = 0
+        for i in 0..sketches.len() {
+            let id = built.ids[i]
+            if !(tree.kind(id) is .Dir) { continue }
+            let disk = sketches[i].disk
+            let apparent = sketches[i].apparent
             let files: u64 = 0
             let dirs: u64 = 0
             for child in tree.children(id) {
@@ -17,9 +19,11 @@ test "a folder holds exactly the sum of its children" {
                 files += tree.file_count(child) + if is_folder { 0 } else { 1 }
                 dirs += tree.dir_count(child) + if is_folder { 1 } else { 0 }
             }
-            disk == tree.size(id, .Disk) && apparent == tree.size(id, .Apparent)
+            let same = disk == tree.size(id, .Disk) && apparent == tree.size(id, .Apparent)
                 && files == tree.file_count(id) && dirs == tree.dir_count(id)
+            if !same { return false }
         }
+        true
     }
 }
 
@@ -65,16 +69,24 @@ test "removing subtrees reads the same as building without them" {
         let sketches = draw_sketches(mut t, 40)
         if sketches.len() == 1 { return true }
         let built = build(sketches, mut t)
-        let removed: Vec<u64> = []
+        let gone = Vec.filled(sketches.len(), false)
         for _ in 0..t.uint_span(1, 4) {
             let victim = t.uint_span(1, sketches.len() - 1)
-            built.tree.remove(built.ids[victim])
-            removed.push(victim)
+            let how: Removal = if t.bool() { .Deleted } else { .Moved }
+            built.tree.remove(built.ids[victim], how)
+            for i in 1..sketches.len() {
+                if gone[i] || !inside(sketches, i, victim) { continue }
+                gone[i] = true
+                if how is .Moved || sketches[i].kind is .Dir { continue }
+                for k in 1..sketches.len() {
+                    if sketches[k].id == sketches[i].id { sketches[k].nlink -= 1 }
+                }
+            }
         }
         let kept: Vec<Sketch> = []
         let moved = Vec.filled(sketches.len(), 0u64)
         for i in 0..sketches.len() {
-            if removed.any({ victim => inside(sketches, i, victim) }) { continue }
+            if gone[i] { continue }
             moved[i] = kept.len()
             let copy = sketches[i].clone()
             copy.parent = moved[copy.parent]
@@ -91,8 +103,9 @@ test "only files whose every link is selected are reclaimable" {
         let picked = [t.pick(sketches.len()) for _ in 0..t.uint_span(0, 5)]
         let within = [picked.any({ p => inside(sketches, i, p) }) for i in 0..sketches.len()]
         let want: u64 = 0
-        for i in 1..sketches.len() {
-            if sketches[i].kind is .Dir || !within[i] || !is_charged(sketches, i) { continue }
+        for i in 0..sketches.len() {
+            if within[i] && sketches[i].kind is .Dir { want = want.saturating_add(sketches[i].disk) }
+            if !within[i] || !is_charged(sketches, i) { continue }
             let links: u64 = 0
             for k in 1..sketches.len() {
                 if within[k] && sketches[k].id == sketches[i].id { links += 1 }
@@ -109,12 +122,12 @@ test "the root and removed entries cannot be removed" {
     let first = b.add_dir(ROOT, [file("a", 5, 2), file("b", 7, 3)])
     let tree = b.finish()
     assert tree.path(first) == b"/a"
-    assert !tree.remove(ROOT)
-    assert tree.remove(first)
-    assert !tree.remove(first)
+    assert !tree.remove(ROOT, .Moved)
+    assert tree.remove(first, .Moved)
+    assert !tree.remove(first, .Moved)
     assert !tree.contains(first)
-    assert !tree.remove(NodeId { ix: 99 })
-    assert tree.size(ROOT, .Disk) == 7
+    assert !tree.remove(NodeId { ix: 99 }, .Moved)
+    assert tree.size(ROOT, .Disk) == 4096 + 7
     assert tree.reclaimable([first]) == 0
 }
 
@@ -128,13 +141,32 @@ test "a chain of 200000 folders is built read and removed" {
     twin.nlink = 2
     let last = b.add_dir(cur, [move shared, move twin])
     let tree = b.finish()
-    assert tree.size(ROOT, .Disk) == 9
+    assert tree.size(ROOT, .Disk) == 200_001 * 4096 + 9
     assert tree.dir_count(ROOT) == 200_000
     assert tree.path(last).len() == 400_002
     assert tree.top_files(ROOT, 1, .Disk) == [last]
-    assert tree.reclaimable([NodeId { ix: 1 }]) == 9
-    assert tree.remove(last)
-    assert tree.size(ROOT, .Disk) == 9
-    assert tree.remove(NodeId { ix: 1 })
-    assert tree.len() == 1 && tree.size(ROOT, .Disk) == 0
+    assert tree.reclaimable([NodeId { ix: 1 }]) == 200_000 * 4096 + 9
+    assert tree.remove(last, .Deleted)
+    assert tree.size(ROOT, .Disk) == 200_001 * 4096 + 9
+    assert tree.remove(NodeId { ix: 1 }, .Deleted)
+    assert tree.len() == 1 && tree.size(ROOT, .Disk) == 4096
+}
+
+test "deleting a link makes the last one reclaimable and moving it does not" {
+    let ways: [Removal; 2] = [.Moved, .Deleted]
+    for how in ways {
+        let b = Builder.new(b"/", dir(""))
+        let shared = file("a", 9, 5)
+        shared.nlink = 2
+        let twin = file("b", 9, 5)
+        twin.nlink = 2
+        let first = b.add_dir(ROOT, [move shared, move twin])
+        let tree = b.finish()
+        let last = NodeId { ix: first.ix + 1 }
+        assert tree.reclaimable([last]) == 0
+        assert tree.remove(first, how)
+        assert tree.size(last, .Disk) == 9
+        assert tree.nlink(last) == if how is .Moved { 2 } else { 1 }
+        assert tree.reclaimable([last]) == if how is .Moved { 0 } else { 9 }
+    }
 }

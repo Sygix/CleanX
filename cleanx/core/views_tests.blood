@@ -98,11 +98,11 @@ test "statistics count every file of the folder once" {
         let tree = built.tree
         let under = built.ids[t.pick(sketches.len())]
         if !(tree.kind(under) is .Dir) { return true }
-        let size = tree.size(under, .Disk)
         let files = tree.file_count(under)
         let shares = tree.by_extension(under, 1000, .Disk)
         let buckets = tree.size_histogram(under, .Disk)
         let every = tree.top_files(under, 1000, .Disk)
+        let size = every.fold(0u64) { sum, id => sum.saturating_add(tree.size(id, .Disk)) }
         let few = tree.top_files(under, 3, .Disk)
         for i in 1..every.len() {
             let a = tree.size(every[i - 1], .Disk)
