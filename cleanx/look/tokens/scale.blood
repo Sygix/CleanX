@@ -6,6 +6,7 @@ pub const SPACE_M: f32 = 12.0
 pub const SPACE_L: f32 = 16.0
 pub const SPACE_XL: f32 = 24.0
 pub const SPACE_XXL: f32 = 32.0
+pub const PAGE_PAD: f32 = SPACE_M
 
 const HAIRLINE: f32 = 1.0
 const RADIUS_MARK: f32 = 3.0

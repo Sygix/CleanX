@@ -32,20 +32,20 @@ priv fn draw_no_analysis(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) 
 
 priv fn draw_beginning(s: State, path: [u8], progress: cleanx.look.ScanProgress, shape: Shape, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     v.col("place", ui.Box { h: .Hug, gap: SMALL_GAP }) { mut v =>
-        v.row("tools", ui.Box { h: .Fixed(TOOLS_H), align: .Center }) { mut v =>
-            cleanx.look.fitted_words(mut v, "name", place_name(s.personal, path), cleanx.look.Words { variant: .Strong }, shape.room, look)
-        }
+        v.rect("tools", ui.Box { h: .Fixed(TOOLS_H) })
+        v.decorative()
         v.row("body", ui.Box { h: .Fixed(shape.body_h), gap: COLUMN_GAP, align: .Start }) { mut v =>
-            v.rect("files", part(shape.list_w, shape.body_h))
-            v.decorative()
-            v.col("side", part(shape.side_w, shape.body_h)) { mut v => cleanx.look.scan_progress(mut v, "scan", progress, shape.side_w, look, .Cancel) }
+            v.row("files", ui.Box { w: .Fixed(shape.list_w), h: .Fixed(TOOLS_H), align: .Center }) { mut v =>
+                cleanx.look.fitted_words(mut v, "name", place_name(s.personal, path), cleanx.look.Words { variant: .Strong }, shape.rows_w, look)
+            }
+            v.col("side", part(shape.side_w, shape.body_h)) { mut v => cleanx.look.scan_progress(mut v, "scan", progress, shape.side_w, look, .Some(.Cancel)) }
         }
     }
 }
 
 priv fn draw_place(s: State, a: Analysis, shape: Shape, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     v.col("place", ui.Box { h: .Hug, gap: SMALL_GAP }) { mut v =>
-        draw_tools(s, a, shape.room, look, mut v)
+        draw_tools(s, a, look, mut v)
         v.row("body", ui.Box { h: .Fixed(shape.body_h), gap: COLUMN_GAP, align: .Start }) { mut v =>
             v.col("files", ui.Box { w: .Fixed(shape.list_w), h: .Fixed(shape.body_h) }) { mut v => draw_list(s, a, shape, look, mut v) }
             v.col("side", part(shape.side_w, shape.body_h)) { mut v => draw_side(s, a, shape, look, mut v) }
@@ -53,11 +53,9 @@ priv fn draw_place(s: State, a: Analysis, shape: Shape, look: cleanx.look.Look, 
     }
 }
 
-priv fn draw_tools(s: State, a: Analysis, room: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+priv fn draw_tools(s: State, a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     v.row("tools", ui.Box { h: .Fixed(TOOLS_H), gap: SMALL_GAP, align: .Center }) { mut v =>
-        let trail = a.trail(a.place.folder)
-        let names = [if id == cleanx.core.ROOT { place_name(s.personal, a.tree.path(id)) } else { shown(a.tree.name(id)) } for id in trail]
-        cleanx.look.breadcrumb(mut v, "trail", names, room - SEARCH_W - TOOLS_H - 3.0 * SMALL_GAP, look) { at => .OpenFolder { id: trail[at] } }
+        draw_listings(a, look, mut v)
         v.space()
         let search = cleanx.look.Field { label: "Rechercher ici", value: a.text.clone(), variant: .Search }
         cleanx.look.field(mut v, "search", search, SEARCH_W, look) { text => .Search { text: text.clone() } }
@@ -71,12 +69,12 @@ priv fn draw_tools(s: State, a: Analysis, room: f32, look: cleanx.look.Look, mut
 }
 
 priv fn draw_side(s: State, a: Analysis, shape: Shape, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    let height = shape.body_h
+    let height = shape.body_h - cleanx.look.SCAN_PROGRESS_H - GAP
     if s.job is .Scanning(scan) {
-        cleanx.look.scan_progress(mut v, "scan", scan_facts(s, scan), shape.side_w, look, .Cancel)
-        height -= cleanx.look.SCAN_PROGRESS_H + GAP
-    } else if s.shows_access() {
-        height -= draw_access_line(access_line(s, a), shape.side_w, look, mut v) + GAP
+        cleanx.look.scan_progress(mut v, "scan", scan_facts(s, scan), shape.side_w, look, .Some(.Cancel))
+    } else {
+        cleanx.look.scan_progress(mut v, "scan", scan_total(s, a), shape.side_w, look, .None)
+        if s.shows_access() { height -= draw_access_line(access_line(s, a), shape.side_w, look, mut v) + GAP }
     }
     draw_map(a, ui.Size { w: shape.side_w, h: height }, look, mut v)
 }

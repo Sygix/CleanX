@@ -1,13 +1,20 @@
 namespace cleanx.app
 
 priv const SLIDE_W: f32 = 24.0
+priv const AMOUNT_W: f32 = 170.0
 
-priv fn draw_listings(a: Analysis, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    v.row("listings", ui.Box { w: .Fixed(width), h: .Fixed(TOOLS_H), gap: SMALL_GAP, align: .Center }) { mut v =>
-        let listings = [Listing.Contents, Listing.Files { category: .None }]
-        let tabs = cleanx.look.Segmented { options: ["Contenu", "Plus gros fichiers"], selected: if a.place.listing is .Contents { 0 } else { 1 } }
-        cleanx.look.segmented(mut v, "listing", tabs, look) { at => .ShowListing { listing: listings[at] } }
-        if kept_category(a) is .Some(kept) { cleanx.look.chip(mut v, "category", kept.label(), look, .KeepCategory { category: kept }) }
+priv fn draw_listings(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let listings = [Listing.Contents, Listing.Files { category: .None }]
+    let tabs = cleanx.look.Segmented { options: ["Contenu", "Plus gros fichiers"], selected: if a.place.listing is .Contents { 0 } else { 1 } }
+    cleanx.look.segmented(mut v, "listing", tabs, look) { at => .ShowListing { listing: listings[at] } }
+    if kept_category(a) is .Some(kept) { cleanx.look.chip(mut v, "category", kept.label(), look, .KeepCategory { category: kept }) }
+}
+
+priv fn draw_trail(s: State, a: Analysis, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    v.row("path", ui.Box { w: .Fixed(width), h: .Fixed(TOOLS_H), gap: SMALL_GAP, align: .Center }) { mut v =>
+        let trail = a.trail(a.place.folder)
+        let names = [if id == cleanx.core.ROOT { place_name(s.personal, a.tree.path(id)) } else { shown(a.tree.name(id)) } for id in trail]
+        cleanx.look.breadcrumb(mut v, "trail", names, width - AMOUNT_W - SMALL_GAP, look) { at => .OpenFolder { id: trail[at] } }
         v.space()
         draw_amount(a, look, mut v)
         v.rect("end", ui.Box { w: .Fixed(1.0), h: .Fixed(1.0) })
@@ -24,7 +31,7 @@ priv fn draw_amount(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) {
         return
     }
     let folder = a.place.folder
-    if folder == cleanx.core.ROOT && a.tree.is_growing() { return }
+    if folder == cleanx.core.ROOT && kept_category(a) is .None { return }
     let size = a.tree.size(folder, a.mode)
     if kept_category(a) is .Some(kept) {
         size = if a.charts.shares.find_index({ share => share.category == kept }) is .Some(at) { a.charts.shares[at].size } else { 0 }
@@ -67,7 +74,6 @@ priv fn row_at(a: Analysis, id: cleanx.core.NodeId, personal: Option<Vec<u8>>) -
         key: id.at()
         name: cleanx.look.display_name(a.tree.name(id))
         kind: a.tree.kind(id)
-        leads: a.is_folder(id)
         mark: row_mark(a, id)
         size: if known { .Some(size) } else { .None }
         bar: if a.longest == 0 { 0.0 } else { (size.to_f64() / a.longest.to_f64()).to_f32() }
@@ -90,7 +96,7 @@ priv fn draw_no_rows(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_list(s: State, a: Analysis, shape: Shape, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    draw_listings(a, shape.rows_w, look, mut v)
+    draw_trail(s, a, shape.rows_w, look, mut v)
     cleanx.look.tree_head(mut v, "head", a.place.sort, shape.rows_w, look) { key => .SortBy { key } }
     if a.rows.is_empty() {
         draw_no_rows(a, look, mut v)

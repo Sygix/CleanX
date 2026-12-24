@@ -1,14 +1,13 @@
 namespace cleanx.app
 
-pub const HEADER_H: f32 = 40.0
+pub const HEADER_H: f32 = 36.0
 pub const BANNER_H: f32 = 42.0
 pub const TOOLS_H: f32 = 34.0
 pub const LINE_H: f32 = 28.0
 pub const FOOTER_H: f32 = 56.0
 pub const GAP: f32 = cleanx.look.SPACE_L
 pub const SMALL_GAP: f32 = cleanx.look.SPACE_S
-priv const PAGE_PAD: f32 = cleanx.look.SPACE_XL
-pub const COLUMN_GAP: f32 = cleanx.look.SPACE_XXL
+pub const COLUMN_GAP: f32 = cleanx.look.SPACE_XL
 priv const MIN_BODY_H: f32 = 240.0
 priv const LIST_PART: f32 = 0.56
 priv const WIDE_FROM_W: f32 = 1400.0
@@ -24,7 +23,7 @@ pub struct Shape {
     pub rows_h: f32
 }
 
-pub fn room_of(s: State) -> f32 { s.width - 2.0 * PAGE_PAD }
+pub fn room_of(s: State) -> f32 { s.width - 2.0 * cleanx.look.PAGE_PAD }
 
 priv fn has_marks(s: State) -> bool {
     if s.growing is .Some(_) || s.job is .Scanning(_) { return false }
@@ -33,7 +32,7 @@ priv fn has_marks(s: State) -> bool {
 
 pub fn shape_of(s: State) -> Shape {
     let room = room_of(s)
-    let taken = 2.0 * PAGE_PAD + HEADER_H + GAP + TOOLS_H + SMALL_GAP
+    let taken = 2.0 * cleanx.look.PAGE_PAD + HEADER_H + GAP + TOOLS_H + SMALL_GAP
     taken += (s.notices.len() + if s.responsive { 0 } else { 1 }).to_f32() * (BANNER_H + GAP)
     if has_marks(s) { taken += FOOTER_H + GAP }
     let body_h = std.f32.max(s.height - taken, MIN_BODY_H)

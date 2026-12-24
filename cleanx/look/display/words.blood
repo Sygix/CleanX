@@ -40,5 +40,5 @@ pub fn paragraph_height<Msg>(mut v: ui.View<Msg>, text: str, w: Words, width: f3
 }
 
 pub fn page_style<Msg>(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
-    v.style(ui.Style { bg: .Some(look.page), pad: ui.Insets.all(SPACE_XL) })
+    v.style(ui.Style { bg: .Some(look.page), pad: ui.Insets.all(PAGE_PAD) })
 }

@@ -1,17 +1,17 @@
 namespace cleanx.look
 
-pub struct ScanProgress { pub title: str, pub detail: str, pub hint: str, pub level: f32 }
+pub struct ScanProgress { pub title: str, pub detail: str, pub hint: str, pub level: f32, pub flow: Flow = .Running }
 
 pub const SCAN_PROGRESS_H: f32 = 96.0
 
-pub fn scan_progress<Msg>(mut v: ui.View<Msg>, key: str, scan: ScanProgress, width: f32, look: Look, move cancel: Msg) {
+pub fn scan_progress<Msg>(mut v: ui.View<Msg>, key: str, scan: ScanProgress, width: f32, look: Look, move cancel: Option<Msg>) {
     v.row(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: SCAN_PROGRESS_H }, gap: SPACE_L, align: .Center }) { mut v =>
-        vessel(mut v, "vessel", Vessel { level: scan.level }, look)
+        vessel(mut v, "vessel", Vessel { level: scan.level, flow: scan.flow }, look)
         v.col("facts", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
             v.row("head", ui.Box { w: .Fill, h: .Hug, gap: SPACE_S, align: .Center }) { mut v =>
                 figure(mut v, "title", scan.title, FIGURE, look.text)
                 v.space()
-                button(mut v, "cancel", "Arrêter", Button { size: .Small }, look, move cancel)
+                if move cancel is .Some(stop) { button(mut v, "cancel", "Arrêter", Button { size: .Small }, look, move stop) }
             }
             fitted_words(mut v, "detail", scan.detail, Words {}, width - SCAN_PROGRESS_H - SPACE_L, look)
             paragraph(mut v, "hint", scan.hint, Words { variant: .Small, quiet: true }, look)

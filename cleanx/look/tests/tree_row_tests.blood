@@ -8,9 +8,9 @@ fn draw_row(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_t
 
 fn row() -> ui.Id { cleanx.look.row_id(ui.key("list"), 5) }
 
-fn after(leads: bool, input: ui.Input) -> Option<cleanx.look.RowEvent> {
+fn after(folder: bool, input: ui.Input) -> Option<cleanx.look.RowEvent> {
     let s = cleanx.look.stage_tests.stage()
-    s.row.leads = leads
+    s.row.kind = if folder { .Dir } else { .File }
     let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 600.0, 100.0)
     cleanx.look.stage_tests.show(mut w, s, draw_row)
     w.input_with(mut s, .Focus { id: row() }, draw_row, cleanx.look.stage_tests.note)
@@ -19,12 +19,11 @@ fn after(leads: bool, input: ui.Input) -> Option<cleanx.look.RowEvent> {
     if s.sent[0] is .Row { at: 5, event } { .Some(event) } else { .None }
 }
 
-test "the checkbox ticks, and the rest of the row, arrow included, selects" {
+test "the checkbox ticks, and the rest of the row selects" {
     let plan = cleanx.look.plan_row(600.0)
-    assert after(true, .Down { x: plan.arrow + 8.0, y: 15.0 }) == .Some(.Select)
+    assert after(true, .Down { x: 580.0, y: 15.0 }) == .Some(.Select)
     assert after(true, .Down { x: plan.check + 8.0, y: 15.0 }) == .Some(.Check)
     assert after(true, .Down { x: plan.name + 20.0, y: 15.0 }) == .Some(.Select)
-    assert after(false, .Down { x: plan.arrow + 8.0, y: 15.0 }) == .Some(.Select)
     assert after(false, .Wheel { x: plan.name, y: 15.0, dy: 40.0 }) == .Some(.Scroll { dy: 40.0 })
 }
 

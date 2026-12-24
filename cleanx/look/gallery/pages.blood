@@ -108,7 +108,7 @@ priv const FLOWS: [cleanx.look.Flow; 4] = [.Running, .Draining, .Still, .Stoppin
 
 fn draw_storage(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     cleanx.look.section(mut v, "places", "PlaceLine", look) { mut v => draw_places(mut v, g, look) }
-    cleanx.look.scan_progress(mut v, "scan", scan(g.played), ROOM, look, .Nothing)
+    cleanx.look.scan_progress(mut v, "scan", scan(g.played), ROOM, look, .Some(.Nothing))
     let work = cleanx.look.WorkProgress { title: "2 sur 5", detail: "disque 2.qcow2", level: if g.played { 0.3 } else { 0.8 } }
     cleanx.look.work_progress(mut v, "work", work, look, .Nothing)
     v.row("vessels", line(GAP)) { mut v =>

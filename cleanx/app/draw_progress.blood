@@ -29,6 +29,19 @@ priv fn scan_facts(s: State, scan: Walk) -> cleanx.look.ScanProgress {
     cleanx.look.ScanProgress { title: found_words(scan.counts.bytes), detail: scan_reach(scan), hint, level: scan_level(scan) }
 }
 
+priv fn scan_total(s: State, a: Analysis) -> cleanx.look.ScanProgress {
+    let root = cleanx.core.ROOT
+    let size = a.tree.size(root, a.mode)
+    let files = amount(a.tree.file_count(root), "fichier", "fichiers")
+    let title = cleanx.core.format_bytes(size)
+    if s.home.volumes is .Ready(volumes) && volume_holding(volumes, a.tree.path(root)) is .Some(at) {
+        let whole = volumes[at].space.total
+        let part = "${cleanx.look.percent(size, whole)} d’un disque de ${cleanx.core.format_bytes(whole)}"
+        return cleanx.look.ScanProgress { title, detail: part, hint: files, level: part_of(size, whole), flow: .Still }
+    }
+    cleanx.look.ScanProgress { title, detail: files, hint: "", level: FULLEST, flow: .Still }
+}
+
 priv fn unlock_progress(s: State, unlock: Unlock, path: [u8]) -> cleanx.look.ScanProgress {
     let reading = "Lecture de « ${short_text(place_name(s.personal, path))} »"
     if !unlock.granted { return cleanx.look.ScanProgress { title: "Autorisation", detail: reading, hint: unlock_facts(unlock), level: 0.0 } }

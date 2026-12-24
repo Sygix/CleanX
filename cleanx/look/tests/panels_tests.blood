@@ -11,8 +11,8 @@ fn draw_column(s: cleanx.look.stage_tests.Stage, long: str, mut v: ui.View<clean
     cleanx.look.place_line(mut v, "place", cleanx.look.PlaceLine { title: long.clone(), fact: .Words(long.clone()), value: long.clone() }, "Analyser", .Ready, s.width, s.look, .Pressed)
     cleanx.look.pick_row(mut v, "picked", cleanx.look.PickRow { title: long.clone(), detail: long.clone(), trailing: "99,9 Mo" }, s.width, s.look, .Pressed)
     cleanx.look.pick_row(mut v, "locked", cleanx.look.PickRow { title: long.clone(), detail: long.clone(), pick: .Locked }, s.width, s.look, .Pressed)
-    cleanx.look.folder_row(mut v, "folder", cleanx.look.FolderRow { name: long.clone(), leads: true }, s.width, s.look) { _ => .Pressed }
-    cleanx.look.scan_progress(mut v, "scan", cleanx.look.ScanProgress { title: "999 Go trouvés", detail: long.clone(), hint: "Vous pouvez déjà explorer.", level: 0.4 }, s.width, s.look, .Pressed)
+    cleanx.look.folder_row(mut v, "folder", cleanx.look.FolderRow { name: long.clone() }, s.width, s.look) { _ => .Pressed }
+    cleanx.look.scan_progress(mut v, "scan", cleanx.look.ScanProgress { title: "999 Go trouvés", detail: long.clone(), hint: "Vous pouvez déjà explorer.", level: 0.4 }, s.width, s.look, .Some(.Pressed))
     cleanx.look.work_progress(mut v, "work", cleanx.look.WorkProgress { title: "2 sur 5", detail: "Vers la corbeille", level: 0.5, state: s.work }, s.look, .Pressed)
     cleanx.look.treemap(mut v, "map", "Carte", [cleanx.look.MapItem { key: 1, label: long.clone(), size: 5, series: .Rest }], [cleanx.look.TileState { ticked: true }], cleanx.look.MapMarks { hovered: .Some(0), selected: .Some(0) }, cleanx.look.Zoom {}, ui.Size { w: s.width, h: 200.0 }, s.look) { e => .Map(e) }
     let again = cleanx.look.Action { label: "Réessayer", msg: cleanx.look.stage_tests.Sent.Pressed }

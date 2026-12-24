@@ -2,7 +2,7 @@ namespace cleanx.app
 
 priv fn top_of(rig: Rig, id: ui.Id) -> f32 { if scene_of(rig).rect_of(id) is .Some(at) { at.y } else { -1.0 } }
 
-test "the rows stay where they are when a scan ends and the map takes the place of the vessel, while the first row is high enough" {
+test "the rows, the vessel and the map stay where they are when a scan ends, and the first row is high enough" {
     let rig = scanning_rig(3)
     let before = top_of(rig, row(0))
     assert before > 0.0 && before < 190.0
@@ -10,7 +10,21 @@ test "the rows stay where they are when a scan ends and the map takes the place 
     finish_scan(mut rig)
     assert top_of(rig, row(0)) == before
     let .Some(after) = scene_of(rig).rect_of(map_id()) else { assert false; return }
-    assert after.x == map.x && after.w == map.w && after.y < map.y
+    assert after.x == map.x && after.w == map.w && after.y == map.y
+}
+
+test "a finished scan says how much of its disk it takes, and only its size when the disk is unknown" {
+    let rig = provide { Quiet } { opened(small_disk()) }
+    let .Some(a) = rig.state.analysis else { assert false; return }
+    let size = a.tree.size(cleanx.core.ROOT, a.mode)
+    rig.state.home.volumes = .Waiting
+    let alone = scan_total(rig.state, a)
+    assert alone.title == cleanx.core.format_bytes(size) && !alone.detail.contains("disque") && alone.flow == .Still
+    let space = cleanx.platform.Space { total: size * 4, used: size * 2, available: size * 2 }
+    let disk = cleanx.platform.Volume { mount_point: b"/".to_vec(), fs: "btrfs", kind: .Local, group: "disk", space }
+    rig.state.home.volumes = .Ready([disk])
+    let whole = scan_total(rig.state, a)
+    assert whole.title == alone.title && whole.level == part_of(1, 4) && whole.detail.contains(cleanx.core.format_bytes(size * 4))
 }
 
 test "at the smallest size eight rows are shown whole with the bottom bar open" {

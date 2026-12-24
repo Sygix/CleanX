@@ -78,7 +78,7 @@ test "clicking a folder opens it, clicking a file selects it, and the box only t
     let rig = provide { Quiet } { opened(small_disk()) }
     let w = scene_of(rig)
     let .Some(file) = w.rect_of(row(1)) else { assert false; return }
-    let box_x = file.x + 34.0
+    let box_x = file.x + 14.0
     click(mut w, mut rig, file.x + file.w * 0.5, file.y + file.h * 0.5)
     assert selected_path(rig) == "/data/notes.txt" && folder_path(rig) == "/data" && marked_ids(rig.state).is_empty()
     let .Some(folder) = w.rect_of(row(0)) else { assert false; return }

@@ -61,16 +61,16 @@ fn subfolder_items() -> Vec<cleanx.look.MapItem> {
 fn rows(marked: u64) -> Vec<cleanx.look.TreeRow> {
     let long = "vacances-bretagne-2025-montage-final-version-corrigee-avec-sous-titres-francais-et-commentaires.mkv"
     let rows: Vec<cleanx.look.TreeRow> = [
-        cleanx.look.TreeRow { key: 0, name: "Vidéos", kind: .Dir, leads: true, mark: .Box(.Indeterminate), size: .Some(143 * GO), bar: 1.0, series: .First }
-        cleanx.look.TreeRow { key: 1, name: "Téléchargements", kind: .Dir, leads: true, mark: .Box(.Checked), size: .Some(64 * GO), bar: 0.45, series: .Second }
+        cleanx.look.TreeRow { key: 0, name: "Vidéos", kind: .Dir, mark: .Box(.Indeterminate), size: .Some(143 * GO), bar: 1.0, series: .First }
+        cleanx.look.TreeRow { key: 1, name: "Téléchargements", kind: .Dir, mark: .Box(.Checked), size: .Some(64 * GO), bar: 0.45, series: .Second }
         cleanx.look.TreeRow { key: 2, name: long, kind: .File, size: .Some(38 * GO), bar: 0.27, series: .First }
-        cleanx.look.TreeRow { key: 3, name: "Documents", kind: .Dir, leads: true, size: .Some(18 * GO), bar: 0.13, series: .Fifth }
-        cleanx.look.TreeRow { key: 4, name: "Photos", kind: .Dir, leads: true, mark: .Reading, size: .Some(5 * GO), bar: 0.04, series: .Third }
-        cleanx.look.TreeRow { key: 5, name: "node_modules", kind: .Dir, leads: true, size: .Some(2 * GO), bar: 0.02, note: "Se recrée tout seul" }
-        cleanx.look.TreeRow { key: 6, name: ".local", kind: .Dir, leads: true, mark: .Locked, size: .Some(812 * MO), bar: 0.01, note: "Protégé" }
+        cleanx.look.TreeRow { key: 3, name: "Documents", kind: .Dir, size: .Some(18 * GO), bar: 0.13, series: .Fifth }
+        cleanx.look.TreeRow { key: 4, name: "Photos", kind: .Dir, mark: .Reading, size: .Some(5 * GO), bar: 0.04, series: .Third }
+        cleanx.look.TreeRow { key: 5, name: "node_modules", kind: .Dir, size: .Some(2 * GO), bar: 0.02, note: "Se recrée tout seul" }
+        cleanx.look.TreeRow { key: 6, name: ".local", kind: .Dir, mark: .Locked, size: .Some(812 * MO), bar: 0.01, note: "Protégé" }
         cleanx.look.TreeRow { key: 7, name: "derniere-video", kind: .Symlink, mark: .Plain, size: .Some(0), bar: 0.0 }
         cleanx.look.TreeRow { key: 8, name: "sauvegarde.sock", kind: .Other, size: .Some(0), bar: 0.0 }
-        cleanx.look.TreeRow { key: 9, name: "lost+found", kind: .Dir, leads: true, mark: .Locked, size: .None, bar: 0.0, note: "Verrouillé" }
+        cleanx.look.TreeRow { key: 9, name: "lost+found", kind: .Dir, mark: .Locked, size: .None, bar: 0.0, note: "Verrouillé" }
     ]
     if marked < rows.len() { rows[marked].selected = true }
     rows

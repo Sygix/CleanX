@@ -25,7 +25,7 @@ struct Stage {
 const HOSTILE: str = "Un très long nom de fichier qui ne tient nulle part, même pas sur un très grand écran.tar.zst"
 
 fn plain_row() -> cleanx.look.TreeRow {
-    cleanx.look.TreeRow { key: 5, name: "Vidéos", kind: .Dir, leads: true, size: .Some(4096), bar: 0.5 }
+    cleanx.look.TreeRow { key: 5, name: "Vidéos", kind: .Dir, size: .Some(4096), bar: 0.5 }
 }
 
 fn stage() -> Stage { Stage { look: cleanx.look.Look.new() } }

@@ -39,7 +39,6 @@ pub struct TreeRow {
     pub key: u64
     pub name: str
     pub kind: cleanx.core.Kind
-    pub leads: bool = false
     pub mark: RowMark = .Box(.Unchecked)
     pub size: Option<u64>
     pub bar: f32
@@ -50,17 +49,16 @@ pub struct TreeRow {
 }
 
 @derive(Copy, Eq, Show)
-struct RowPlan { arrow: f32, check: f32, icon: f32, name: f32, name_w: f32, bar: f32, bar_w: f32, size: f32 }
+struct RowPlan { check: f32, icon: f32, name: f32, name_w: f32, bar: f32, bar_w: f32, size: f32 }
 
 fn plan_row(width: f32) -> RowPlan {
-    let arrow = EDGE
-    let check = arrow + SLOT + SLOT_GAP
+    let check = EDGE
     let icon = check + SLOT + SLOT_GAP
     let name = icon + SLOT + SLOT_GAP
     let size = width - EDGE - SIZE_W
     let bar_w = if width < BAR_FROM_W { 0.0 } else { std.f32.min(std.f32.floor(width * BAR_PART), LONGEST_BAR) }
     let bar = if bar_w == 0.0 { size } else { size - SLOT_GAP - bar_w }
-    RowPlan { arrow, check, icon, name, name_w: std.f32.max(bar - SPACE_L - name, 0.0), bar, bar_w, size }
+    RowPlan { check, icon, name, name_w: std.f32.max(bar - SPACE_L - name, 0.0), bar, bar_w, size }
 }
 
 pub fn row_id(list: ui.Id, index: u64) -> ui.Id { list.index(index).child("row") }
@@ -88,7 +86,7 @@ priv fn react_row(event: ui.InputEvent, plan: RowPlan, row: TreeRow) -> Option<R
             .Enter => .Some(.Open)
             .Tab => .Some(.Leave { back: event.mods == ui.Mods { shift: true } })
             .Left => .Some(.Parent)
-            .Right => if row.leads { .Some(.Open) } else { .None }
+            .Right => if row.kind is .Dir { .Some(.Open) } else { .None }
             .Space => if row.mark is .Box(_) { .Some(.Check) } else { .None }
             _ => .None
         }
@@ -149,7 +147,6 @@ priv fn paint_tree_row<Msg>(mut v: ui.View<Msg>, row: TreeRow, plan: RowPlan, ba
     paint_row_words(mut v, row, plan, y, look)
     if plan.bar_w > 0.0 { paint_reach(mut v, ui.Rect.new(plan.bar, y + (ROW_H - BAR_H) * 0.5, plan.bar_w, BAR_H), bar, look.fill(row.series)) }
     v.canvas_static("signs", ui.Size { w: plan.name, h: ROW_H }) { mut c =>
-        if row.leads { draw_sign(mut c, .Closed, Pen.at(plan.arrow, slot_y, SLOT, look.quiet)) }
         match row.mark {
             .Box(check) => if pen is .Some(at) && check_sign(check) is .Some(which) { draw_sign(mut c, which, at) }
             .Locked => draw_sign(mut c, .Lock, Pen.at(plan.check, slot_y, SLOT, look.quiet))

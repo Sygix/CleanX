@@ -6,7 +6,7 @@ pub enum FolderEvent { Open, Previous, Next, Into, Out, Leave { back: bool }, Sc
 @derive(Copy, Eq, Show)
 pub enum FolderState { Plain, Current, Locked, CurrentLocked }
 
-pub struct FolderRow { pub name: str, pub state: FolderState = .Plain, pub leads: bool = false }
+pub struct FolderRow { pub name: str, pub state: FolderState = .Plain }
 
 pub const FOLDER_ROW_H: f32 = 32.0
 
@@ -43,12 +43,10 @@ pub fn folder_row<Msg>(mut v: ui.View<Msg>, key: str, row: FolderRow, width: f32
 priv fn paint_folder_row<Msg>(mut v: ui.View<Msg>, row: FolderRow, locked: bool, width: f32, look: Look) {
     let side = Size.Medium.sign()
     let left = SPACE_S + side + SPACE_S
-    let arrow = width - SPACE_S - side
     let top = (FOLDER_ROW_H - side) * 0.5
-    let end = if row.leads { arrow - SPACE_XS } else { width - SPACE_S }
+    let end = width - SPACE_S
     paint_fitted(mut v, row.name, ui.Rect.new(left, (FOLDER_ROW_H - LINE_H) * 0.5, end - left, LINE_H), BODY, if locked { look.quiet } else { look.text })
     v.canvas_static("signs", ui.Size { w: width, h: FOLDER_ROW_H }) { mut c =>
         draw_sign(mut c, if locked { .Lock } else { .Folder }, Pen.at(SPACE_S, top, side, if locked { look.quiet } else { look.ember }))
-        if row.leads { draw_sign(mut c, .Closed, Pen.at(arrow, top, side, look.quiet)) }
     }
 }

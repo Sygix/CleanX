@@ -125,6 +125,6 @@ priv fn draw_inside(browser: Browser, width: f32, height: f32, look: cleanx.look
 priv fn draw_folder(
     name: str, side: Side, at: u64, state: cleanx.look.FolderState, key: str, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>,
 ) {
-    let row = cleanx.look.FolderRow { name: name.clone(), state, leads: side == .Inside }
+    let row = cleanx.look.FolderRow { name: name.clone(), state }
     cleanx.look.folder_row(mut v, key, row, width - SCROLL_ROOM, look) { event => .Folder { side, at, event } }
 }

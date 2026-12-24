@@ -151,7 +151,7 @@ priv fn draw_picks(mut v: ui.View<Msg>, g: Gallery, half: f32, look: cleanx.look
 priv fn draw_folder_rows(mut v: ui.View<Msg>, half: f32, look: cleanx.look.Look) {
     v.col("rows", ui.Box { h: .Hug }) { mut v =>
         cleanx.look.folder_row(mut v, "one", cleanx.look.FolderRow { name: "Bureau" }, half, look) { _ => .Nothing }
-        cleanx.look.folder_row(mut v, "two", cleanx.look.FolderRow { name: "Documents", state: .Current, leads: true }, half, look) { _ => .Nothing }
+        cleanx.look.folder_row(mut v, "two", cleanx.look.FolderRow { name: "Documents", state: .Current }, half, look) { _ => .Nothing }
         cleanx.look.folder_row(mut v, "three", cleanx.look.FolderRow { name: "Privé", state: .Locked }, half, look) { _ => .Nothing }
     }
 }
