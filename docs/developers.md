@@ -54,7 +54,7 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 
 ## `cleanx.scan`
 
-- `run(path: [u8], opts: ScanOptions, progress: Progress) -> Outcome needs { Source, std.tasks.Tasks }` always returns, whatever happens. `ScanOptions.workers` is 8 by default and at most 8; fewer start when the process may open few files.
+- `run(path: [u8], opts: ScanOptions, progress: Progress) -> Outcome needs { Source, std.tasks.Tasks }` returns an `Outcome` in every case but a trap, which ends the whole process. `ScanOptions.workers` is 8 by default and at most 8; fewer start when the process may open few files.
 - `path` may be any folder, a mount point included, and may go through links. The scan follows them once: `Tree.path(ROOT)` is the real path of the folder it opened, as `Trash` and `Remover` require.
 - `Outcome` is `Complete(Tree)`, `Partial(Tree)`, `Cancelled` or `Failed(ScanFailure)`. `ScanFailure` is `NotFound`, `NotAFolder`, `Denied`, `VirtualFileSystem` (the root is in `/proc`, `/sys` or alike, where sizes mean nothing) or `Unreadable { errno }`.
 - A folder that cannot be read, or not to its end, is marked `Unreadable` and keeps what was read; it makes the scan `Partial`. That includes a folder that disappeared or became a link after it was listed. A file that disappeared is left out.
