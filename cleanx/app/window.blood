@@ -38,6 +38,7 @@ priv fn declare(s: State, desk: Desk, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.on_close(.Close)
     sh.on_quit(.Close)
     if s.awaits_work() { sh.every("tick", std.time.millis(TICK_MS), .Tick) }
+    if s.window != 0 { sh.at("opened", 1, .Opened) }
     if desk.has_news() { sh.at("news", s.arrivals + 1, .Arrived) }
 }
 
@@ -47,7 +48,7 @@ priv fn give_all(desk: Desk, mut controls: Controls, move orders: Vec<Order>) {
 
 priv fn show(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders, headless: bool, move first: Vec<Order>) -> bool
     needs {
-        ui.WindowHost, cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
+        ui.WindowHost, HostWindow, cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
         cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
@@ -66,6 +67,8 @@ priv fn show(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders, 
                 state.stalled = desk.is_stalled()
             }
             if msg == .Arrived { take_news(mut state, desk, mut cmds, mut orders) }
+            if msg == .Opened || msg is .Resized { .. } { state.frame = frame_of(state.window) }
+            if msg is .Frame { act } { act_on(state.window, act) }
             update(mut state, move msg, mut cmds, mut orders)
             give_all(desk, mut controls, move orders)
         },
@@ -73,7 +76,10 @@ priv fn show(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders, 
         if !opened {
             if !r.is_open(ui.app.MAIN) { return false }
             opened = true
-            if !headless { desk.show_in(r.window_handle(ui.app.MAIN)) }
+            if !headless {
+                s.window = r.window_handle(ui.app.MAIN)
+                desk.show_in(s.window)
+            }
         }
         s.responsive = !desk.serve_absent(own)
         if headless { desk.wait_until_heard() }
@@ -116,7 +122,7 @@ pub fn wind_up(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders
 
 pub fn run(mut s: State, own: OwnFolders, headless: bool, move first: Vec<Order>) -> u8
     needs {
-        ui.WindowHost, Bell, cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
+        ui.WindowHost, HostWindow, cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
         cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {

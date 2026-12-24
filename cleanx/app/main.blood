@@ -2,12 +2,12 @@ namespace cleanx.app
 
 bundle System = {
     std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemProcess, std.sys.Clock.Live, std.os.Libc,
-    cleanx.platform.PlatformSys, ui.WindowHost, Bell, std.tasks.PoolTasks
+    cleanx.platform.PlatformSys, ui.WindowHost, HostWindow, std.tasks.PoolTasks
 }
 
 priv fn start(options: Options) -> u8
     needs {
-        std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc, cleanx.platform.PlatformSys, ui.WindowHost, Bell,
+        std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc, cleanx.platform.PlatformSys, ui.WindowHost, HostWindow,
         std.tasks.Tasks
     }
 {

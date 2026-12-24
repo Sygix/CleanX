@@ -6,7 +6,7 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.19. Everyth
 
 1. `mise install`
 2. Linux: `clang lld wayland-devel libxcb-devel libxkbcommon-devel libxkbcommon-x11-devel freetype-devel harfbuzz-devel fontconfig-devel` from the distribution, and `wgpu-native` 29 (`brew install wgpu-native`, or set `WGPU_NATIVE` to its folder).
-3. `tools/setup.sh` fetches Blood's own packages into `pkg/` at a pinned commit. Never edit or commit `pkg/`.
+3. `tools/setup.sh` fetches Blood's own packages into `pkg/` at a pinned commit. It then applies `patches/`, our changes to the `ui` package. Never edit or commit `pkg/`: change a patch, and `tools/setup.sh` fetches everything again.
 4. `. tools/env.sh`, then use `blood`. `tools/check.sh [package...]` checks, lints and tests.
    `tools/build.sh` makes a release build in `dist/`, with the graphics library and the licences beside it.
 5. `tools/ci.sh` does all of this from nothing in a disposable Fedora 45 container, as GitHub Actions does. It installs packages and creates a user: never run it on your own system. On an Ubuntu host the container needs `--security-opt apparmor=unconfined`: AppArmor refuses paths longer than 8192 bytes, and the tests build longer ones.
@@ -117,7 +117,7 @@ There is one theme, dark. `Look.new()` holds its colours: build it once per fram
 
 | Family | Components |
 |---|---|
-| `controls` | `button` (`Primary`, `Secondary`, `Ghost`, `Danger`; `Ready`, `Busy`, `Disabled`), `checkbox`, `field` (`Text`, `Search`; `Ready`, `Invalid(why)`, `Disabled`), `select`, `segmented`, `row`, `tree_row`, `entry` (a line with a detail, a figure and an optional button), `breadcrumb`, `chip` (an active filter that a click removes) |
+| `controls` | `button` (`Primary`, `Secondary`, `Ghost`, `Danger`; `Ready`, `Busy`, `Disabled`), `icon_button`, `checkbox`, `field` (`Text`, `Search`; `Ready`, `Invalid(why)`, `Disabled`), `select`, `segmented`, `row`, `tree_row`, `entry` (a line with a detail, a figure and an optional button), `breadcrumb`, `chip` (an active filter that a click removes) |
 | `display` | `words`, `fitted_words`, `paragraph` (`Words { variant, quiet }`), `scroll_mark`, `panel` (`Raised`, `Outlined`), `legend`, `badge`, `banner` (`Info`, `Warning`, `Error`, `Success`), `meter` (`Accent`, `Warning`), `spinner`, `vessel`, `empty_state`, `dialog` |
 | `charts` | `treemap`, `bar_ranking`, `histogram` |
 | `storage` | `volume_card`, `scan_progress`, `work_progress`, `confirm_dialog` |
@@ -166,6 +166,8 @@ Changes since the first version:
 Each job has a ticket. News with another ticket than the current job's is dropped, which is how late and cancelled results are ignored. Folder, guard and study requests have a number for the same reason.
 
 **Threads.** `run` (`window.blood`) starts the helpers listed in `HELPERS`: three for `Work` (scan, second look, cleanup, guard), one each for `Study`, `Volumes`, `Folders` and `Journal`. Cancelling a scan frees the window at once and records the scan as cancelled; the helper may stay stuck on a dead disk while the other two serve the next jobs. When all three are stuck, `Desk.is_stalled` is true and the window says so. If a fork runs inline, `Desk.tend` returns at once and the window serves that lane itself, and says that it may freeze. Counts and cancelling go through `Shared<Dials>`, one for each job. `Controls` belongs to the window's thread.
+
+**Title bar.** `frame.blood` asks the host whether the system draws the window's frame. GNOME on Wayland never does: `Frame.own` is then true, the header moves the window, a double click maximises it, and the three buttons appear. The host itself resizes from the edges. Everywhere else CleanX keeps the system's title bar.
 
 **Study.** The scan's helper builds the `Analysis`. Work on it that takes more than a few milliseconds on a large tree goes to the `Study` lane: preparing the plan, taking erased items out, changing the size mode. `lend` moves the analysis there and `News.Studied` brings it back, so nothing else can use it meanwhile. `Study` never touches a disk.
 

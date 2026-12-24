@@ -13,6 +13,8 @@ pub enum FilterPart { Text, Size, Extension, All }
 pub enum Msg {
     Go { screen: Screen }
     Resized { w: f32, h: f32 }
+    Opened
+    Frame { act: FrameAct }
     Tick
     Arrived
     Close
@@ -162,6 +164,8 @@ pub struct State {
     pub notices: Vec<Notice> = []
     pub arrivals: u64 = 0
     pub responsive: bool = true
+    pub window: u64 = 0
+    pub frame: Frame = Frame {}
     priv last_ticket: u64 = 0
 }
 

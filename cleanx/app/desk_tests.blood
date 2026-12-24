@@ -2,7 +2,7 @@ namespace cleanx.app
 
 test "a helper that runs on the window's own thread leaves its work to the window" {
     provide {
-        Quiet, Bell, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing
+        Quiet, HostWindow, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing
     } {
         let desk = Desk.open()
         let controls = Controls.new()
@@ -19,7 +19,7 @@ test "a helper that runs on the window's own thread leaves its work to the windo
 
 test "a helper on its own thread answers, and stopping an older job does not touch the current one" {
     provide {
-        Quiet, Bell, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing
+        Quiet, HostWindow, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing
     } {
         let desk = Desk.open()
         let controls = Controls.new()
@@ -65,7 +65,7 @@ test "a scan stuck on a dead disk leaves room for the next one, and three of the
     let stuck: u64 = 0
     let stalled_early = true
     let stalled_late = false
-    provide { Quiet, Bell, cleanx.scan.Source.Memory(small_disk()), DeadDisk(gate), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
+    provide { Quiet, HostWindow, cleanx.scan.Source.Memory(small_disk()), DeadDisk(gate), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
         let desk = Desk.open()
         let controls = Controls.new()
         scope {
@@ -98,7 +98,7 @@ test "a scan stuck on a dead disk leaves room for the next one, and three of the
 
 test "leaving waits for the last history entries, but not for ever" {
     provide {
-        Quiet, Bell, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing
+        Quiet, HostWindow, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing
     } {
         let desk = Desk.open()
         let controls = Controls.new()
@@ -114,7 +114,7 @@ test "leaving waits for the last history entries, but not for ever" {
 
 test "leaving finishes the history even when the window has to do the work itself" {
     provide {
-        Quiet, Bell, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing
+        Quiet, HostWindow, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing
     } {
         let desk = Desk.open()
         let controls = Controls.new()
@@ -131,7 +131,7 @@ test "leaving finishes the history even when the window has to do the work itsel
 
 test "leaving does not wait for a cleanup that is still in the queue" {
     provide {
-        Quiet, Bell, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing
+        Quiet, HostWindow, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing
     } {
         let desk = Desk.open()
         let controls = Controls.new()

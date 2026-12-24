@@ -1,0 +1,27 @@
+namespace cleanx.app
+
+priv shareable extern service HostWindow {
+    fn ring(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
+    fn frame(host: u64) -> u64 = "blood_ui_frame"
+    fn act(host: u64, act: u64) -> u64 = "blood_ui_frame_act"
+}
+
+@derive(Copy, Eq, Show)
+pub enum FrameAct { Move, Minimize, ToggleMaximized }
+
+@derive(Copy, Eq, Show)
+pub struct Frame { pub own: bool = false, pub maximized: bool = false }
+
+priv const OWN: u64 = 1
+priv const MAXIMIZED: u64 = 2
+
+fn frame_of(window: u64) -> Frame needs { HostWindow } {
+    if window == 0 { return Frame {} }
+    let bits = HostWindow.frame(window)
+    Frame { own: bits & OWN != 0, maximized: bits & MAXIMIZED != 0 }
+}
+
+fn act_on(window: u64, act: FrameAct) needs { HostWindow } {
+    if window == 0 { return }
+    let _ = HostWindow.act(window, match act { .Move => 1, .Minimize => 2, .ToggleMaximized => 3 })
+}

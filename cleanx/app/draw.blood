@@ -15,15 +15,41 @@ priv fn elsewhere(s: State) -> Option<str> {
 }
 
 priv fn draw_header(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    v.row("header", ui.Box { h: .Fixed(HEADER_H), gap: GAP, align: .Center }) { mut v =>
-        cleanx.look.app_icon(mut v, "icon", 32.0, look)
-        cleanx.look.words(mut v, "name", "CleanX", cleanx.look.Words { variant: .Figure }, look)
-        v.space()
-        if elsewhere(s) is .Some(label) {
-            cleanx.look.badge(mut v, "job", cleanx.look.Badge { label, tone: .Accent, size: .Medium }, look)
+    v.stack("header", ui.Box { h: .Fixed(HEADER_H) }) { mut v =>
+        if s.frame.own { draw_grip(mut v) }
+        v.row("bar", ui.Box { h: .Fill, gap: GAP, align: .Center }) { mut v => draw_bar(s, look, mut v) }
+    }
+}
+
+priv fn draw_bar(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    cleanx.look.app_icon(mut v, "icon", 32.0, look)
+    cleanx.look.words(mut v, "name", "CleanX", cleanx.look.Words { variant: .Figure }, look)
+    v.space()
+    if elsewhere(s) is .Some(label) {
+        cleanx.look.badge(mut v, "job", cleanx.look.Badge { label, tone: .Accent, size: .Medium }, look)
+    }
+    let nav = cleanx.look.Segmented { options: ["Accueil", "Analyse", "Nettoyage", "Réglages"], selected: SCREENS.find_index({ x => x == s.screen }) ?? 0 }
+    cleanx.look.segmented(mut v, "nav", nav, NAV_W, look) { at => .Go { screen: SCREENS[at] } }
+    if s.frame.own { draw_frame_buttons(s.frame, look, mut v) }
+}
+
+priv fn draw_grip(mut v: ui.View<Msg>) {
+    v.rect("grip", ui.Box.fill())
+    v.on_input { move e =>
+        match e.kind {
+            .Down { button: .Left, clicks } => .Send(.Frame { act: if clicks == 2 { .ToggleMaximized } else { .Move } })
+            _ => .Pass
         }
-        let nav = cleanx.look.Segmented { options: ["Accueil", "Analyse", "Nettoyage", "Réglages"], selected: SCREENS.find_index({ x => x == s.screen }) ?? 0 }
-        cleanx.look.segmented(mut v, "nav", nav, NAV_W, look) { at => .Go { screen: SCREENS[at] } }
+    }
+    v.decorative()
+}
+
+priv fn draw_frame_buttons(frame: Frame, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    v.row("frame", ui.Box { w: .Hug, h: .Hug, gap: cleanx.look.SPACE_XS }) { mut v =>
+        cleanx.look.icon_button(mut v, "minimize", "Réduire", .Minimize, look, Msg.Frame { act: .Minimize })
+        let (label, sign): (str, cleanx.look.Sign) = if frame.maximized { ("Restaurer", .Restore) } else { ("Agrandir", .Maximize) }
+        cleanx.look.icon_button(mut v, "maximize", label, sign, look, Msg.Frame { act: .ToggleMaximized })
+        cleanx.look.icon_button(mut v, "close", "Fermer", .Cross, look, .Close)
     }
 }
 

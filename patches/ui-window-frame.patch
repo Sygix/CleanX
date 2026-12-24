@@ -1,0 +1,319 @@
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -1313,9 +1313,20 @@
+     if (kind > UI_CURSOR_RESIZE_NS) return 0u;
+     BORROW_SHELL(s, host);
+     if (!s || s->dead) return 0u;
++    if (s->kind == UI_SURFACE_WAYLAND) return set_wayland_cursor(s, kind);
+     return s->kind == UI_SURFACE_HEADLESS ? 1u : 0u;
+ }
+ 
++uint64_t blood_ui_frame(uint64_t host) {
++    BORROW_SHELL(s, host);
++    return s && !s->dead ? wayland_frame(s) : 0u;
++}
++
++uint64_t blood_ui_frame_act(uint64_t host, uint64_t act) {
++    BORROW_SHELL(s, host);
++    return s && !s->dead ? wayland_frame_act(s, act) : 0u;
++}
++
+ uint64_t blood_ui_set_overlay_hits(uint64_t host, const ClipRect *rects, uint64_t rects_len, uint64_t blocking_len) {
+     if (blocking_len > rects_len) return 0uLL;
+     if (rects_len > (uint64_t)UI_OVERLAY_HIT_CAP || (rects_len > 0uLL && !rects)) return 0uLL;
+@@ -1785,6 +1796,8 @@
+ uint64_t blood_ui_set_min_size(uint64_t host, float min_w_pt, float min_h_pt) {
+     (void)host; (void)min_w_pt; (void)min_h_pt; errno = ENOSYS; return 0u;
+ }
++uint64_t blood_ui_frame(uint64_t host) { (void)host; return 0u; }
++uint64_t blood_ui_frame_act(uint64_t host, uint64_t act) { (void)host; (void)act; return 0u; }
+ uint64_t blood_ui_set_cursor(uint64_t host, uint32_t kind) {
+     (void)host; (void)kind; errno = ENOSYS; return 0u;
+ }
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -85,6 +85,13 @@
+ #define MOD_REPEAT  16u
+ _Static_assert(MOD_REPEAT == UI_MOD_REPEAT, "MOD_REPEAT must match UI_MOD_REPEAT");
+ 
++// blood_ui_frame reports UI_FRAME_OWN when the app has to draw its own title bar.
++#define UI_FRAME_OWN              1u
++#define UI_FRAME_MAXIMIZED        2u
++#define UI_FRAME_MOVE             1u
++#define UI_FRAME_MINIMIZE         2u
++#define UI_FRAME_TOGGLE_MAXIMIZED 3u
++
+ typedef struct LinuxShell {
+     UiSurfaceKind kind;
+     UiGpu        *gpu;
+@@ -160,6 +167,12 @@
+     int32_t               pending_w, pending_h;
+     bool                  pending_full;
+     double                ptr_x, ptr_y;
++    bool                  pending_max, maximized;
++    bool                  server_frame;
++    bool                  ptr_inside, ptr_down;
++    uint32_t              ptr_enter_ser, ptr_press_ser;
++    struct wl_proxy      *cursor_mgr, *cursor_dev;
++    uint32_t              cursor_kind, cursor_shape;
+     bool                  axis_fine;
+ 
+     // Keyboard: xkbcommon state, and key repeat on Wayland (X11 repeats on its own).
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -444,20 +444,141 @@
+     .key = kbd_key, .modifiers = kbd_mods, .repeat_info = kbd_repeat,
+ };
+ 
++static const struct wl_message cursor_device_requests[] = {
++    { "destroy", "", NULL },
++    { "set_shape", "uu", (const struct wl_interface *[]){ NULL, NULL } },
++};
++static const struct wl_interface cursor_shape_device_interface = {
++    "wp_cursor_shape_device_v1", 1, 2, cursor_device_requests, 0, NULL,
++};
++static const struct wl_interface *cursor_pointer_types[] = { &cursor_shape_device_interface, &wl_pointer_interface };
++static const struct wl_interface *cursor_tablet_types[] = { &cursor_shape_device_interface, NULL };
++static const struct wl_message cursor_manager_requests[] = {
++    { "destroy", "", NULL },
++    { "get_pointer", "no", cursor_pointer_types },
++    { "get_tablet_tool_v2", "no", cursor_tablet_types },
++};
++static const struct wl_interface cursor_shape_manager_interface = {
++    "wp_cursor_shape_manager_v1", 1, 3, cursor_manager_requests, 0, NULL,
++};
++
++static void release_cursor(struct wl_proxy **proxy) {
++    if (!*proxy) return;
++    wl_proxy_marshal_flags(*proxy, 0, NULL, 1, WL_MARSHAL_FLAG_DESTROY);
++    *proxy = NULL;
++}
++
++// The app draws the frame when the compositor does not (GNOME never does).
++static bool draws_own_frame(const LinuxShell *s) {
++    return s->kind == UI_SURFACE_WAYLAND && s->xdg_top && !s->is_panel && !s->is_overlay && !s->server_frame;
++}
++
++#define FRAME_EDGE_PT   6.0
++#define FRAME_CORNER_PT 16.0
++
++static uint32_t frame_edge_at(const LinuxShell *s, double x, double y) {
++    if (!draws_own_frame(s) || s->maximized || s->fullscreen) return XDG_TOPLEVEL_RESIZE_EDGE_NONE;
++    double w = (double)s->w_pt, h = (double)s->h_pt;
++    if (x >= FRAME_EDGE_PT && x < w - FRAME_EDGE_PT && y >= FRAME_EDGE_PT && y < h - FRAME_EDGE_PT) return XDG_TOPLEVEL_RESIZE_EDGE_NONE;
++    uint32_t edge = XDG_TOPLEVEL_RESIZE_EDGE_NONE;
++    if (y < FRAME_CORNER_PT) edge |= XDG_TOPLEVEL_RESIZE_EDGE_TOP;
++    else if (y >= h - FRAME_CORNER_PT) edge |= XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM;
++    if (x < FRAME_CORNER_PT) edge |= XDG_TOPLEVEL_RESIZE_EDGE_LEFT;
++    else if (x >= w - FRAME_CORNER_PT) edge |= XDG_TOPLEVEL_RESIZE_EDGE_RIGHT;
++    return edge;
++}
++
++static uint32_t cursor_shape_of(const LinuxShell *s) {
++    switch (frame_edge_at(s, s->ptr_x, s->ptr_y)) {
++        case XDG_TOPLEVEL_RESIZE_EDGE_TOP: return 19u;
++        case XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM: return 22u;
++        case XDG_TOPLEVEL_RESIZE_EDGE_LEFT: return 25u;
++        case XDG_TOPLEVEL_RESIZE_EDGE_RIGHT: return 18u;
++        case XDG_TOPLEVEL_RESIZE_EDGE_TOP_LEFT: return 21u;
++        case XDG_TOPLEVEL_RESIZE_EDGE_TOP_RIGHT: return 20u;
++        case XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_LEFT: return 24u;
++        case XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT: return 23u;
++        default: break;
++    }
++    switch (s->cursor_kind) {
++        case UI_CURSOR_POINTER: return 4u;
++        case UI_CURSOR_TEXT: return 9u;
++        case UI_CURSOR_RESIZE_EW: return 26u;
++        case UI_CURSOR_RESIZE_NS: return 27u;
++        default: return 1u;
++    }
++}
++
++static void sync_cursor(LinuxShell *s) {
++    if (!s->cursor_dev || !s->ptr_inside) return;
++    uint32_t shape = cursor_shape_of(s);
++    if (shape == s->cursor_shape) return;
++    s->cursor_shape = shape;
++    wl_proxy_marshal_flags(s->cursor_dev, 1, NULL, wl_proxy_get_version(s->cursor_dev), 0, s->ptr_enter_ser, shape);
++}
++
++static void attach_cursor(LinuxShell *s) {
++    if (!s->cursor_mgr || !s->wl_ptr || s->cursor_dev) return;
++    s->cursor_dev = wl_proxy_marshal_flags(
++        s->cursor_mgr, 1, &cursor_shape_device_interface, wl_proxy_get_version(s->cursor_mgr), 0, NULL, s->wl_ptr);
++}
++
++UI_LINUX_INTERNAL uint64_t set_wayland_cursor(LinuxShell *s, uint32_t kind) {
++    if (!s->cursor_dev) return 0u;
++    s->cursor_kind = kind;
++    sync_cursor(s);
++    (void)wl_display_flush(s->wl_dpy);
++    return 1u;
++}
++
++UI_LINUX_INTERNAL uint64_t wayland_frame(const LinuxShell *s) {
++    if (!draws_own_frame(s)) return 0u;
++    return UI_FRAME_OWN | (s->maximized || s->fullscreen ? UI_FRAME_MAXIMIZED : 0u);
++}
++
++UI_LINUX_INTERNAL uint64_t wayland_frame_act(LinuxShell *s, uint64_t act) {
++    if (!draws_own_frame(s)) return 0u;
++    switch (act) {
++        case UI_FRAME_MOVE:
++            if (!s->ptr_down || !s->wl_seat) return 0u;
++            // The compositor takes the pointer over and never sends the release.
++            s->ptr_down = false;
++            push_point(s, EV_UP, s->ptr_x, s->ptr_y);
++            xdg_toplevel_move(s->xdg_top, s->wl_seat, s->ptr_press_ser);
++            break;
++        case UI_FRAME_MINIMIZE: xdg_toplevel_set_minimized(s->xdg_top); break;
++        case UI_FRAME_TOGGLE_MAXIMIZED:
++            if (s->maximized) xdg_toplevel_unset_maximized(s->xdg_top);
++            else xdg_toplevel_set_maximized(s->xdg_top);
++            break;
++        default: return 0u;
++    }
++    (void)wl_display_flush(s->wl_dpy);
++    return 1u;
++}
++
+ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t ser, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y) {
+-    (void)p; (void)ser; (void)sf;
++    (void)p; (void)sf;
+     LinuxShell *s = d;
+     double us = (double)ui_scale_of(s);
+     s->ptr_x = wl_fixed_to_double(x) / us;
+     s->ptr_y = wl_fixed_to_double(y) / us;
++    s->ptr_enter_ser = ser;
++    s->ptr_inside = true;
++    s->cursor_shape = 0u;
++    sync_cursor(s);
++}
++static void ptr_leave(void *d, struct wl_pointer *p, uint32_t ser, struct wl_surface *sf) {
++    (void)p; (void)ser; (void)sf;
++    ((LinuxShell *)d)->ptr_inside = false;
+ }
+-static void ptr_leave(void *d, struct wl_pointer *p, uint32_t ser, struct wl_surface *sf) { (void)d; (void)p; (void)ser; (void)sf; }
+ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
+     (void)p; (void)t;
+     LinuxShell *s = d;
+     double us = (double)ui_scale_of(s);
+     s->ptr_x = wl_fixed_to_double(x) / us;
+     s->ptr_y = wl_fixed_to_double(y) / us;
++    if (!s->ptr_down) sync_cursor(s);
+     push_point(s, EV_MOVE, s->ptr_x, s->ptr_y);
+ }
+ // A press and a release carry the point they happened at, so the host can tell a click from a drag.
+@@ -465,7 +586,20 @@
+     (void)p; (void)t;
+     LinuxShell *s = d;
+     if (state == WL_POINTER_BUTTON_STATE_PRESSED) wl_clip_set_serial(s, ser);
+-    if (button == 0x110u) push_point(s, state == WL_POINTER_BUTTON_STATE_PRESSED ? EV_DOWN : EV_UP, s->ptr_x, s->ptr_y);
++    if (button != 0x110u) return;
++    if (state != WL_POINTER_BUTTON_STATE_PRESSED) {
++        s->ptr_down = false;
++        push_point(s, EV_UP, s->ptr_x, s->ptr_y);
++        return;
++    }
++    uint32_t edge = frame_edge_at(s, s->ptr_x, s->ptr_y);
++    if (edge != XDG_TOPLEVEL_RESIZE_EDGE_NONE) {
++        xdg_toplevel_resize(s->xdg_top, s->wl_seat, ser, edge);
++        return;
++    }
++    s->ptr_down = true;
++    s->ptr_press_ser = ser;
++    push_point(s, EV_DOWN, s->ptr_x, s->ptr_y);
+ }
+ // Wayland scrolls down by positive points; the Mac's deltas run the other way, a wheel notch at 24.
+ static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t v) {
+@@ -496,6 +630,9 @@
+ }
+ 
+ static void release_wl_pointer(LinuxShell *s) {
++    release_cursor(&s->cursor_dev);
++    s->ptr_inside = false;
++    s->ptr_down = false;
+     if (!s->wl_ptr) return;
+     if (s->wl_seat_ver >= 3u) wl_pointer_release(s->wl_ptr);
+     else wl_pointer_destroy(s->wl_ptr);
+@@ -515,6 +652,7 @@
+     if (!s->ignores_mouse && (caps & WL_SEAT_CAPABILITY_POINTER)) {
+         if (!s->wl_ptr) {
+             s->wl_ptr = wl_seat_get_pointer(seat);
++            attach_cursor(s);
+             if (s->wl_ptr) wl_pointer_add_listener(s->wl_ptr, &ptr_l, s);
+         }
+     } else if (s->wl_ptr) {
+@@ -583,9 +721,11 @@
+     s->pending_w = w;
+     s->pending_h = h;
+     s->pending_full = false;
++    s->pending_max = false;
+     const uint32_t *st;
+     wl_array_for_each(st, states) {
+         if (*st == XDG_TOPLEVEL_STATE_FULLSCREEN) s->pending_full = true;
++        if (*st == XDG_TOPLEVEL_STATE_MAXIMIZED) s->pending_max = true;
+     }
+ }
+ static void top_close(void *d, struct xdg_toplevel *t) {
+@@ -598,6 +738,7 @@
+     LinuxShell *s = d;
+     xdg_surface_ack_configure(xs, ser);
+     s->fullscreen = s->pending_full;
++    s->maximized = s->pending_max;
+     s->configured = true;
+     if (s->pending_w > 0 && s->pending_h > 0) {
+         float ui_sc = ui_scale_of(s);
+@@ -699,7 +840,10 @@
+ };
+ #endif
+ 
+-static void deco_configure(void *d, struct zxdg_toplevel_decoration_v1 *deco, uint32_t mode) { (void)d; (void)deco; (void)mode; }
++static void deco_configure(void *d, struct zxdg_toplevel_decoration_v1 *deco, uint32_t mode) {
++    (void)deco;
++    ((LinuxShell *)d)->server_frame = mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
++}
+ static const struct zxdg_toplevel_decoration_v1_listener deco_l = { .configure = deco_configure };
+ 
+ static void reg_global(void *d, struct wl_registry *reg, uint32_t name, const char *iface, uint32_t ver) {
+@@ -717,6 +861,9 @@
+     } else if (strcmp(iface, zwp_text_input_manager_v3_interface.name) == 0 && !s->ti_mgr) {
+         s->ti_mgr = wl_registry_bind(reg, name, &zwp_text_input_manager_v3_interface, 1);
+ #endif
++    } else if (strcmp(iface, cursor_shape_manager_interface.name) == 0 && !s->cursor_mgr) {
++        s->cursor_mgr = wl_registry_bind(reg, name, &cursor_shape_manager_interface, 1);
++        attach_cursor(s);
+     } else if (strcmp(iface, wl_data_device_manager_interface.name) == 0) {
+         WlClipState *cs = wl_clip_find(s);
+         if (cs && !cs->mgr) {
+@@ -790,6 +937,7 @@
+     s->out_n = 0;
+     s->active_out = 0;
+     s->has_active_out = false;
++    release_cursor(&s->cursor_mgr);
+     if (s->deco_mgr) { zxdg_decoration_manager_v1_destroy(s->deco_mgr); s->deco_mgr = NULL; }
+     if (s->xdg_base) { xdg_wm_base_destroy(s->xdg_base); s->xdg_base = NULL; }
+     if (s->wl_comp) { wl_compositor_destroy(s->wl_comp); s->wl_comp = NULL; }
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -3897,6 +3897,8 @@
+     }
+ }
+ 
++uint64_t blood_ui_frame(uint64_t host) { (void)host; return 0u; }
++uint64_t blood_ui_frame_act(uint64_t host, uint64_t act) { (void)host; (void)act; return 0u; }
+ uint64_t blood_ui_set_min_size(uint64_t host, float min_w_pt, float min_h_pt) {
+     BORROW_SHELL(s, host);
+     if (!s || !isfinite(min_w_pt) || !isfinite(min_h_pt)) return 0u;
+--- a/pkg/ui/win/shell_win.c
++++ b/pkg/ui/win/shell_win.c
+@@ -2368,6 +2368,8 @@
+ }
+ 
+ // 7. blood_ui_set_min_size
++uint64_t blood_ui_frame(uint64_t host) { (void)host; return 0u; }
++uint64_t blood_ui_frame_act(uint64_t host, uint64_t act) { (void)host; (void)act; return 0u; }
+ uint64_t blood_ui_set_min_size(uint64_t host, float min_w_pt, float min_h_pt) {
+     BORROW_SHELL(s, host);
+     if (!s || !isfinite(min_w_pt) || !isfinite(min_h_pt)) return 0uLL;

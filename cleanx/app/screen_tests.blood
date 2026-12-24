@@ -152,6 +152,31 @@ test "the figure of a whole volume is expected only when no other volume shares 
     assert expected_bytes(rig.state, b"/data") is .None && expected_bytes(rig.state, b"/other/below") is .None
 }
 
+priv fn folder_row(rig: Rig, at: u64) -> ui.Id {
+    cleanx.look.dialog_body_id(ui.key(ROOT_KEY).child("browser")).child("names ${rig.state.last_ticket}").child("name $at")
+}
+
+test "a folder opened from a scrolled list shows its own folders from the first one" {
+    let rig = Rig { state: State.new("") }
+    send(mut rig, .Browse)
+    let many = [std.bytes.of_str("folder $at") for at in 0..40]
+    let request = rig.state.last_ticket
+    tell(mut rig, .Folder { request, found: .Ok(cleanx.scan.Subfolders { path: b"/", names: many }) })
+    let w = scene_of(rig)
+    let .Some(first) = w.rect_of(folder_row(rig, 0)) else { assert false; return }
+    act(mut w, mut rig, .Wheel { x: first.x + 20.0, y: first.y + 20.0, dy: 600.0 })
+    let .Some(moved) = w.rect_of(folder_row(rig, 0)) else { assert false; return }
+    assert moved.y < first.y - 100.0
+    send(mut rig, .BrowseInto { at: 20 })
+    let opened = rig.state.last_ticket
+    tell(mut rig, .Folder { request: opened, found: .Ok(cleanx.scan.Subfolders { path: b"/home", names: [b"camille", b"noa"] }) })
+    w.invalidate()
+    show_frame(mut w, rig)
+    show_frame(mut w, rig)
+    let .Some(shown_at) = w.rect_of(folder_row(rig, 0)) else { assert false; return }
+    assert shown_at.y == first.y
+}
+
 test "Escape closes the folder browser and gives the focus back to its button" {
     let rig = Rig { state: State.new("") }
     let w = scene_of(rig)
@@ -191,4 +216,18 @@ test "the permanent deletion dialog erases nothing on Escape and gives the focus
     assert w.focused() == confirm_cancel_id()
     type_key(mut w, mut rig, .Escape)
     assert !is_confirming(rig.state) && rig.orders.is_empty() && w.focused() == clean_id()
+}
+
+test "the title bar appears only when the system draws none" {
+    let rig = Rig { state: State.new("") }
+    let close = page_id().child("header").child("bar").child("frame").child("close")
+    let w = scene_of(rig)
+    assert w.rect_of(close) is .None
+    rig.state.frame = Frame { own: true }
+    for width in [900.0f32, 1600.0] {
+        rig.state.width = width
+        w = scene_of(rig)
+        let .Some(at) = w.rect_of(close) else { assert false; return }
+        assert at.x + at.w <= width && at.w > 0.0
+    }
 }

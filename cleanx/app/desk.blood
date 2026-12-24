@@ -23,10 +23,6 @@ pub struct Desk {
 
 pub linear struct Controls { priv ticket: u64, priv dials: Shared<Dials> }
 
-priv shareable extern service Bell {
-    fn ring(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
-}
-
 priv const NEWS_EVENT: u64 = 0x4002
 
 pub fn Desk.open() -> Desk {
@@ -154,7 +150,7 @@ priv fn bit(lane: Lane) -> u64 {
 pub fn Desk.tend(desk: Desk, own: OwnFolders, lane: Lane)
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover,
-        Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks, Bell
+        Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks, HostWindow
     }
 {
     if std.perf.thread_id() == desk.owner {
@@ -165,7 +161,7 @@ pub fn Desk.tend(desk: Desk, own: OwnFolders, lane: Lane)
         let errand = queue(desk, lane).recv() catch { std.sync.ChannelClosed { .. } => break }
         serve(desk, own, move errand)
         let window = desk.window.load(.Acquire)
-        if window != 0 { let _ = Bell.ring(window, NEWS_EVENT, 0, 0, 0) }
+        if window != 0 { let _ = HostWindow.ring(window, NEWS_EVENT, 0, 0, 0) }
     }
 }
 

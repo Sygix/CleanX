@@ -140,7 +140,7 @@ priv fn draw_folders(s: State, browser: Browser, look: cleanx.look.Look, mut v: 
         v.space()
         cleanx.look.button(mut v, "up", "Dossier parent", cleanx.look.Button { state: button_state(above(browser.at) is .Some(_)) }, look, .BrowseUp)
     }
-    v.scroll("names", ui.Box { h: .Fixed(BROWSER_H) }) { mut v =>
+    v.scroll("names ${browser.request}", ui.Box { h: .Fixed(BROWSER_H) }) { mut v =>
         match browser.names {
             .Waiting => cleanx.look.paragraph(mut v, "wait", "Lecture du dossier… Un disque réseau peut la retarder.", cleanx.look.Words { quiet: true }, look)
             .Failed(why) => cleanx.look.paragraph(mut v, "failed", "Lecture impossible : ${scan_failure_text(why)}.", cleanx.look.Words {}, look)

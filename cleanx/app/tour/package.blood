@@ -13,6 +13,6 @@ Package {
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }
     ]
-    ffi: Ffi { symbols: ["blood_ui_post_event"] }
+    ffi: Ffi { symbols: ["blood_ui_post_event", "blood_ui_frame", "blood_ui_frame_act"] }
     test_caps: [.Clock, .Env, .Fs, .Process, .Scheduler]
 }

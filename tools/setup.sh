@@ -6,7 +6,9 @@ tag=v0.0.19
 commit=2d107f137191b2c89b36998034017627a48fbf34
 packages="abi bsqlite ui verify walk"
 
-if [ "$(cat pkg/.commit 2>/dev/null || true)" != "$commit" ]; then
+stamp="$commit $(cat patches/*.patch | cksum)"
+
+if [ "$(cat pkg/.commit 2>/dev/null || true)" != "$stamp" ]; then
     src=$(mktemp -d)
     trap 'rm -rf "$src"' EXIT
     git -c advice.detachedHead=false clone -q --depth 1 --branch "$tag" --filter=blob:none --sparse \
@@ -18,7 +20,8 @@ if [ "$(cat pkg/.commit 2>/dev/null || true)" != "$commit" ]; then
     mkdir pkg
     for p in $packages; do cp -R "$src/pkg/$p" pkg/; done
     cp "$src/LICENSE" pkg/LICENSE
-    echo "$commit" > pkg/.commit
+    for f in patches/*.patch; do patch -s -p1 < "$f"; done
+    echo "$stamp" > pkg/.commit
 fi
 
 [ "$(uname -s)" = Linux ] || exit 0

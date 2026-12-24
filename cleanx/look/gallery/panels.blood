@@ -9,7 +9,7 @@ priv fn draw_icon_sizes(mut v: ui.View<Msg>, look: cleanx.look.Look) {
 priv fn draw_sign_sizes(mut v: ui.View<Msg>, look: cleanx.look.Look) {
     v.col("sizes", ui.Box { w: .Fill, h: .Fixed { pt: 192.0 }, gap: GAP, justify: .Center }) { mut v =>
         for side in [16.0f32, 24.0] {
-            v.row("at ${side.to_u64()}", line(4.5)) { mut v =>
+            v.row("at ${side.to_u64()}", line(1.5)) { mut v =>
                 for i in 0..cleanx.look.SIGNS.len() { cleanx.look.sign(mut v, "sign $i", cleanx.look.SIGNS[i], side, look.text) }
             }
         }
