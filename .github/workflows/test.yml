@@ -21,7 +21,12 @@ jobs:
       image: registry.fedoraproject.org/fedora:45
       options: --security-opt apparmor=unconfined
     steps:
-      - run: dnf -q -y install git >/dev/null
+      - run: |
+          for wait in 10 30 60 0; do
+            dnf -q -y install git >/dev/null && exit 0
+            sleep "$wait"
+          done
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
