@@ -50,6 +50,13 @@ priv fn scan_state(stop: Stop) -> cleanx.look.ScanState { if stop == .Keep { .Ru
 
 priv const STALLED: str = "Des disques ne répondent plus et bloquent CleanX. Si cela dure, fermez-le puis rouvrez-le."
 
+priv fn job_hint(s: State) -> str {
+    if s.stalled { return STALLED }
+    let .Scanning(scan) = s.job else { return "" }
+    if scan.counts.errors == 0 { return "Rien n’est modifié pendant l’analyse." }
+    "${amount(scan.counts.errors, "dossier illisible", "dossiers illisibles")} pour l’instant."
+}
+
 priv fn draw_job(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     let width = std.f32.min(room_of(s), PROGRESS_W)
     v.col("job", ui.Box { h: .Fill, gap: GAP, align: .Center, justify: .Center }) { mut v =>
@@ -61,14 +68,6 @@ priv fn draw_job(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
                     elapsed_ms: scan.elapsed_ms, expected: scan.expected, size: .Large
                 }
                 cleanx.look.scan_progress(mut v, "scan", progress, width, look, .Cancel)
-                let hint = if s.stalled {
-                    STALLED
-                } else if scan.counts.errors > 0 {
-                    "${amount(scan.counts.errors, "dossier illisible", "dossiers illisibles")} pour l’instant."
-                } else {
-                    "Rien n’est modifié pendant l’analyse."
-                }
-                cleanx.look.words(mut v, "hint", hint, cleanx.look.Words { quiet: true }, look)
             }
             .Surveying(second) => {
                 let progress = cleanx.look.ScanProgress {
@@ -83,6 +82,8 @@ priv fn draw_job(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
                 cleanx.look.work_progress(mut v, "clean", cleanx.look.WorkProgress { title, detail, done, total, state: scan_state(stop) }, width, look, .Cancel)
             }
         }
+        let hint = job_hint(s)
+        if hint != "" { cleanx.look.words(mut v, "hint", hint, cleanx.look.Words { quiet: true }, look) }
     }
 }
 

@@ -287,7 +287,7 @@ test "leaving does not wait for a cleanup that no helper can start" {
     rig.state.job = .Cleaning { ticket: 1, mode: .Trash, total: 1, done: 0, stop: .Keep }
     rig.state.stalled = true
     send(mut rig, .Tick)
-    assert !rig.quit
+    assert !rig.quit && job_hint(rig.state) == STALLED
     send(mut rig, .Close)
     assert !rig.quit
     send(mut rig, .Tick)
