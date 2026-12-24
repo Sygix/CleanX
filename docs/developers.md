@@ -36,6 +36,8 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - `Tree` reads: `len`, `name(id) -> [u8]`, `path(id) -> Vec<u8>`, `kind`, `gap`, `identity`, `parent(id) -> Option<NodeId>`, `children(id)` (an iterator), `contains(id)`, `size(id, SizeMode) -> u64` (0 for a hard link charged elsewhere), `file_count(id)` and `dir_count(id)` (entries below `id`, where everything but a folder is a file), `gap_count()` (mount points included), `unreadable() -> Vec<NodeId>` (sorted by path).
 - `Tree.remove(mut t, id, how: Removal) -> bool` returns `false` for the root and for an entry already removed; other ids stay valid. It detaches a subtree and fixes every ancestor. A hard-linked file that keeps another link in the tree moves its size to the first remaining link. The result reads the same as a tree built without that subtree. `Removal` is `Moved` (trash: every link still exists, `nlink` stays) or `Deleted` (`nlink` of the remaining links drops by the number of links removed).
 - `Tree.contents(id) -> Contents { bytes, files, folders, seal }` compares two scans of the same place. `bytes` counts every hard link and `seal` depends on each identity and size, not on their order. `Entry.contents()` gives the same for one file.
+- `Tree.graft(mut t, parts: Vec<Graft { at, found }>)` puts trees read later in place of the contents of the folders `at`, which must be in the tree and not inside each other. Ids of the other entries stay valid, those of the former contents of `at` do not, and the result reads the same as a scan that read everything at once. `Tree.entry(id)` gives an entry with its own size, as it was given to the builder.
+- `Tree.restrict(id)` marks a folder that was read with the administrator's permission, and `is_restricted(id)` tells it. The mark does not say anything about sizes: it keeps the folder out of cleanups.
 - `Tree.reclaimable(t, ids: [NodeId]) -> u64` counts the own size of selected folders and only the files whose every link is inside the selection. Nested selections count once.
 - Views are `Tree` methods ending with a `SizeMode`:
   - `sorted(ids, sort: Sort, mode) -> Vec<NodeId>`: `Sort { key, descending }`, with the name to settle equal sizes.
@@ -84,6 +86,7 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 | `Home` | the home folder and every folder above it; its contents are allowed |
 | `TrashFolder`, `CleanxData` | the folder, everything above and everything below. `.Trash`, `.Trash-*`, `.Trashes` and `$Recycle.Bin` at the top of a mount are recognised without being in the guard |
 | `Unreadable` | an entry the scan could not read, everything above and everything below: the user has not seen what is in it |
+| `AdministratorOnly` | a folder read with the administrator's permission (`Tree.is_restricted`), everything above and everything below: the user could not erase it, and erasing a folder above would stop halfway |
 | `Subvolume` | a folder whose device differs from its parent's, and every folder above. A Btrfs subvolume always has its own device; inode 256 alone is also an ordinary folder on ext4 or XFS |
 | `SystemFolder` | see below |
 

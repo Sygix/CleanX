@@ -97,6 +97,7 @@ priv fn protected_text(what: cleanx.cleanup.Protected) -> str {
         .TrashFolder => "la corbeille"
         .CleanxData => "les données de CleanX"
         .Unreadable => "un dossier que l’analyse n’a pas pu lire"
+        .AdministratorOnly => "un dossier que seul un administrateur peut lire"
         .Subvolume => "un volume séparé"
     }
 }

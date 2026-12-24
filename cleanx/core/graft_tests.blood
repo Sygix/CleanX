@@ -1,0 +1,112 @@
+namespace cleanx.core
+
+priv fn part_of(sketches: [Sketch], top: u64, mut t: std.Tape) -> Tree {
+    let members = [i for i in 0..sketches.len() if inside(sketches, i, top) && (i != 0 || top == 0)]
+    let part: Vec<Sketch> = []
+    let place: Map<u64, u64> = Map.new()
+    for i in members {
+        let parent = place.lookup(sketches[i].parent) ?? 0
+        place.insert(i, part.len())
+        let s = sketches[i]
+        part.push(Sketch {
+            parent, name: s.name.clone(), kind: s.kind, disk: s.disk, apparent: s.apparent, id: s.id, nlink: s.nlink, gap: s.gap
+        })
+    }
+    build(part, mut t).tree
+}
+
+priv fn draw_closed(sketches: [Sketch], mut t: std.Tape) -> Vec<u64> {
+    let closed: Vec<u64> = []
+    for i in 0..sketches.len() {
+        if !(sketches[i].kind is .Dir) || t.pick(3) > 0 { continue }
+        if !closed.any({ c => inside(sketches, i, c) }) { closed.push(i) }
+    }
+    closed
+}
+
+priv struct Limited { tree: Tree, ids: Vec<NodeId> }
+
+priv fn build_limited(sketches: [Sketch], closed: Vec<u64>, mut t: std.Tape) -> Limited {
+    let b = Builder.new(b"/data", entry_of(sketches[0]))
+    let ids = Vec.filled(sketches.len(), ROOT)
+    for dir in 0..sketches.len() {
+        let hidden = closed.any({ c => c != dir && inside(sketches, dir, c) })
+        if !(sketches[dir].kind is .Dir) || hidden { continue }
+        if closed.contains(dir) {
+            if t.bool() { let _ = b.add_dir(ids[dir], [file("former", 7, 9000), Entry { name: b"old", ..Tree.entry(b.tree, ROOT) }]) }
+            b.mark(ids[dir], .Unreadable { errno: 13 })
+            continue
+        }
+        let members = [i for i in 1..sketches.len() if sketches[i].parent == dir]
+        let first = b.add_dir(ids[dir], [entry_of(sketches[i]) for i in members])
+        for k in 0..members.len() { ids[members[k]] = NodeId { ix: first.ix + k.to_u32() } }
+        b.mark(ids[dir], sketches[dir].gap)
+    }
+    Limited { tree: b.finish(), ids }
+}
+
+test "adding folders read later gives the tree of a scan that read everything" {
+    verify.property(seed: 31, trials: 300) { mut t =>
+        let sketches = draw_sketches(mut t, 40)
+        let closed = draw_closed(sketches, mut t)
+        let limited = build_limited(sketches, closed, mut t)
+        let kept = [limited.tree.path(id) for id in limited.ids]
+        let parts: Vec<Graft> = []
+        for dir in closed { parts.push(Graft { at: limited.ids[dir], found: part_of(sketches, dir, mut t) }) }
+        limited.tree.graft(parts)
+        let same_ids = [limited.tree.path(id) for id in limited.ids] == kept
+        same_ids && describe(limited.tree) == describe(build(sketches, mut t).tree)
+    }
+}
+
+test "folders read later can be added after a removal and removed afterwards" {
+    verify.property(seed: 32, trials: 300) { mut t =>
+        let sketches = draw_sketches(mut t, 30)
+        let closed = draw_closed(sketches, mut t)
+        let limited = build_limited(sketches, closed, mut t)
+        let whole = build(sketches, mut t)
+        let gone = t.pick(sketches.len())
+        let hidden = closed.any({ c => inside(sketches, gone, c) || inside(sketches, c, gone) })
+        if gone == 0 || hidden { return true }
+        let how: Removal = if t.bool() { .Moved } else { .Deleted }
+        let _ = whole.tree.remove(whole.ids[gone], how)
+        let before = t.bool()
+        if before { let _ = limited.tree.remove(limited.ids[gone], .Moved) }
+        limited.tree.graft([Graft { at: limited.ids[dir], found: part_of(sketches, dir, mut t) } for dir in closed])
+        if !before { let _ = limited.tree.remove(limited.ids[gone], how) }
+        if before && how is .Deleted { return true }
+        describe(limited.tree) == describe(whole.tree)
+    }
+}
+
+test "an entry read back from a tree has its own size, even for a folder or a shared file" {
+    verify.property(seed: 33, trials: 100) { mut t =>
+        let sketches = draw_sketches(mut t, 30)
+        let built = build(sketches, mut t)
+        for i in 1..sketches.len() {
+            let entry = built.tree.entry(built.ids[i])
+            let s = sketches[i]
+            let same = entry.name == s.name && entry.kind == s.kind && entry.disk == s.disk && entry.apparent == s.apparent
+            if !same || entry.id != s.id || entry.nlink != s.nlink { return false }
+        }
+        true
+    }
+}
+
+test "a restricted folder stays marked when its tree is added and is forgotten when it goes" {
+    let main = Builder.new(b"/data", dir("data"))
+    let first = main.add_dir(ROOT, [dir("open"), dir("closed")]).ix
+    main.mark(NodeId { ix: first + 1 }, .Unreadable { errno: 13 })
+    let tree = main.finish()
+    let inner = Builder.new(b"/data/closed", dir("closed"))
+    let _ = inner.add_dir(ROOT, [file("f", 10, 5)])
+    let found = inner.finish()
+    found.restrict(ROOT)
+    let closed = NodeId { ix: first + 1 }
+    tree.graft([Graft { at: closed, found }])
+    assert tree.is_restricted(closed) && !tree.is_restricted(ROOT) && !tree.is_restricted(NodeId { ix: first })
+    assert tree.gap(closed) == .None && tree.unreadable().is_empty()
+    assert tree.size(ROOT, .Disk) == 3 * 4096 + 10
+    assert tree.remove(closed, .Deleted)
+    assert !tree.is_restricted(closed)
+}

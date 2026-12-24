@@ -26,6 +26,7 @@ priv fn detach(mut t: Tree, id: NodeId) -> Map<u32, u32> {
         t.present[cur.at()] = false
         t.live -= 1
         t.gaps.remove(cur)
+        let _ = t.restricted.remove(cur)
         let slot = t.slots[cur.at()]
         if slot != NO_SLOT && !is_dir(t, cur) {
             let known = unlinked.ensure(slot, 0)

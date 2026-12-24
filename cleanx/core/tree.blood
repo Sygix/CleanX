@@ -35,6 +35,7 @@ pub struct Tree {
     priv links: Vec<NodeId> = []
     priv groups: Vec<LinkGroup> = []
     priv gaps: Map<NodeId, Gap> = Map.new()
+    priv restricted: Set<NodeId> = Set.new()
     priv live: u64 = 0
     priv awaited: Option<Vec<bool>> = .None
 }

@@ -1,7 +1,7 @@
 namespace cleanx.cleanup
 
 @derive(Copy, Eq, Show)
-pub enum Protected { Mount, SystemFolder, Home, TrashFolder, CleanxData, Unreadable, Subvolume }
+pub enum Protected { Mount, SystemFolder, Home, TrashFolder, CleanxData, Unreadable, AdministratorOnly, Subvolume }
 
 @derive(Copy, Eq, Show)
 pub enum Relation { Same, Holds, Inside }

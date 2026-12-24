@@ -16,6 +16,7 @@ priv fn refuse_node(tree: cleanx.core.Tree, id: cleanx.core.NodeId, what: Protec
 }
 
 priv fn check_gap(tree: cleanx.core.Tree, id: cleanx.core.NodeId, relation: Relation) fails { Refusal } {
+    if tree.is_restricted(id) { refuse_node(tree, id, .AdministratorOnly, relation)? }
     match tree.gap(id) {
         .None => ()
         .MountPoint => refuse_node(tree, id, .Mount, relation)?

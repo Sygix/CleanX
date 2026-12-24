@@ -310,3 +310,20 @@ test "a tree whose path is not clear gives nothing to erase" {
         assert made.refused()[0].why == .UnclearPath
     }
 }
+
+test "a folder read with permission is refused, as is everything around and inside it" {
+    let sketches: Vec<Sketch> = [
+        Sketch { parent: 0, name: b"", ino: 1 }
+        Sketch { parent: 0, name: b"holder", ino: 2 }
+        Sketch { parent: 1, name: b"closed", ino: 3 }
+        Sketch { parent: 2, name: b"f", dir: false, ino: 4 }
+        Sketch { parent: 0, name: b"free", ino: 5 }
+    ]
+    let built = build(b"/data", sketches)
+    built.tree.restrict(built.ids[2])
+    let made = plan(built.tree, [built.ids[3]], linux(Safe {}))
+    assert made.refused()[0].why == .Protected { what: .AdministratorOnly, relation: .Inside, at: b"/data/holder/closed" }
+    let wide = plan(built.tree, [built.ids[1], built.ids[2], built.ids[4]], linux(Safe {}))
+    assert [item.id for item in wide.items()] == [built.ids[4]]
+    assert wide.refused().len() == 2
+}

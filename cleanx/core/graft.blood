@@ -1,0 +1,112 @@
+namespace cleanx.core
+
+pub struct Graft { pub at: NodeId, pub found: Tree }
+
+pub fn Tree.entry(t: Tree, id: NodeId) -> Entry {
+    let own = folder(t, id)
+    Entry {
+        name: t.name(id).to_vec(),
+        kind: t.kind(id),
+        disk: if is_dir(t, id) { own.disk } else { stored_size(t, id, .Disk) },
+        apparent: if is_dir(t, id) { own.apparent } else { stored_size(t, id, .Apparent) },
+        id: t.identity(id),
+        nlink: t.nlinks[id.at()],
+    }
+}
+
+pub fn Tree.restrict(mut t: Tree, id: NodeId) { let _ = t.restricted.insert(id) }
+
+pub fn Tree.is_restricted(t: Tree, id: NodeId) -> bool { t.restricted.contains(id) }
+
+pub fn Tree.graft(mut t: Tree, parts: Vec<Graft>) {
+    forget_sums(mut t)
+    for part in parts {
+        assert t.contains(part.at) && is_dir(t, part.at) && is_dir(part.found, ROOT)
+        assert t.parents.len() + part.found.parents.len() < NO_SLOT.to_u64()
+        let former = [child for child in t.children(part.at)]
+        for child in former { let _ = detach(mut t, child) }
+        plant(mut t, part.at, part.found)
+    }
+    settle(mut t)
+}
+
+priv fn forget_sums(mut t: Tree) {
+    t.links.clear()
+    t.groups.clear()
+    for at in 0..t.parents.len() {
+        if t.kinds[at] is .Dir {
+            let slot = t.slots[at].to_u64()
+            t.disk[at] = t.folders[slot].disk
+            t.apparent[at] = t.folders[slot].apparent
+            t.folders[slot].files = 0
+            t.folders[slot].dirs = 0
+        } else {
+            t.slots[at] = NO_SLOT
+        }
+    }
+}
+
+priv fn planted(base: u64, at: NodeId, id: NodeId) -> NodeId { if id == ROOT { at } else { node(base + id.at()) } }
+
+priv fn plant(mut t: Tree, at: NodeId, found: Tree) {
+    let base = t.parents.len() - 1
+    let own = folder(found, ROOT)
+    let slot = t.slots[at.at()].to_u64()
+    t.folders[slot] = Folder {
+        disk: own.disk, apparent: own.apparent, first: if own.count == 0 { 0 } else { base.to_u32() + own.first }, count: own.count
+    }
+    t.disk[at.at()] = own.disk
+    t.apparent[at.at()] = own.apparent
+    t.ids[at.at()] = found.identity(ROOT)
+    t.nlinks[at.at()] = found.nlinks[0]
+    for from in 1..found.parents.len() {
+        let id = node(from)
+        t.names.push_bytes(found.name(id))
+        t.name_ends.push(t.names.len())
+        t.parents.push(planted(base, at, found.parents[from]))
+        t.kinds.push(found.kinds[from])
+        t.present.push(found.present[from])
+        t.ids.push(found.ids[from])
+        t.nlinks.push(found.nlinks[from])
+        if is_dir(found, id) {
+            let inside = folder(found, id)
+            t.disk.push(inside.disk)
+            t.apparent.push(inside.apparent)
+            t.slots.push(t.folders.len().to_u32())
+            let first = if inside.count == 0 { 0 } else { base.to_u32() + inside.first }
+            t.folders.push(Folder { disk: inside.disk, apparent: inside.apparent, first, count: inside.count })
+        } else {
+            t.disk.push(found.disk[from])
+            t.apparent.push(found.apparent[from])
+            t.slots.push(NO_SLOT)
+        }
+    }
+    t.live += found.live - 1
+    let _ = t.gaps.remove(at)
+    found.gaps.for_each { id, gap => t.gaps.insert(planted(base, at, id), gap) }
+    for id in found.restricted.items_view() { t.restrict(planted(base, at, id)) }
+}
+
+priv fn settle(mut t: Tree) {
+    let linked = [node(at) for at in 0..t.parents.len() if t.present[at] && !(t.kinds[at] is .Dir) && t.nlinks[at] > 1]
+    charge_links(mut t, linked)
+    let at = t.parents.len()
+    while at > 1 {
+        at -= 1
+        if !t.present[at] { continue }
+        let id = node(at)
+        let disk = t.size(id, .Disk)
+        let apparent = t.size(id, .Apparent)
+        let below = folder(t, id)
+        let up = t.parents[at].at()
+        t.disk[up] = t.disk[up].saturating_add(disk)
+        t.apparent[up] = t.apparent[up].saturating_add(apparent)
+        let slot = t.slots[up].to_u64()
+        if is_dir(t, id) {
+            t.folders[slot].files += below.files
+            t.folders[slot].dirs += below.dirs + 1
+        } else {
+            t.folders[slot].files += 1
+        }
+    }
+}
