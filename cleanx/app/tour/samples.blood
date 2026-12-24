@@ -1,0 +1,130 @@
+namespace cleanx.app.tour
+
+priv const MIB: u64 = 1_048_576
+priv const GIB: u64 = 1_073_741_824
+
+struct Disk { tree: cleanx.scan.MemoryTree, known: Vec<cleanx.platform.FakeEntry> = [], ids: Vec<(str, u64)> = [], next: u64 = 1, seed: u64 = 11 }
+
+priv fn entry(name: str, dir: bool, size: u64, ino: u64) -> cleanx.core.Entry {
+    cleanx.core.Entry {
+        name: std.bytes.of_str(name), kind: if dir { .Dir } else { .File }, disk: size, apparent: size
+        id: cleanx.core.Identity { dev: 1, ino }
+    }
+}
+
+priv fn Disk.random(mut d: Disk, below: u64) -> u64 {
+    d.seed = (d.seed * 48_271) % 2_147_483_647
+    d.seed % below
+}
+
+priv fn Disk.put(mut d: Disk, parent: u64, path: str, name: str, dir: bool, size: u64) -> u64 {
+    d.next += 1
+    let whole = "$path/$name"
+    let now = cleanx.platform.Expected { dev: 1, ino: d.next, dir }
+    d.known.push(cleanx.platform.FakeEntry { path: std.bytes.of_str(whole), now, outcome: .Done { bytes: size } })
+    for holder in mut d.known {
+        if holder.now.dir && whole.starts_with("${std.text.from_utf8_lossy(holder.path)}/") && holder.outcome is .Done(bytes) {
+            holder.outcome = .Done { bytes: bytes + size }
+        }
+    }
+    let id = d.tree.add(parent, entry(name, dir, size, d.next))
+    if dir { d.ids.push((whole, id)) }
+    id
+}
+
+priv struct Shelf { path: str, stem: str, extension: str, count: u64, largest: u64 }
+
+priv const SHELVES: [Shelf; 27] = [
+    Shelf { path: "Vidéos/Vacances 2025", stem: "Plage au lever du soleil", extension: "mp4", count: 14, largest: 3_900 }
+    Shelf { path: "Vidéos/Vacances 2025", stem: "Randonnée", extension: "mov", count: 6, largest: 1_900 }
+    Shelf { path: "Vidéos/Montages", stem: "Anniversaire version", extension: "mkv", count: 7, largest: 6_200 }
+    Shelf { path: "Vidéos/Cours filmés", stem: "Séance", extension: "webm", count: 18, largest: 640 }
+    Shelf { path: "Images/2024 Islande", stem: "IMG", extension: "cr3", count: 120, largest: 42 }
+    Shelf { path: "Images/2024 Islande", stem: "IMG", extension: "jpg", count: 120, largest: 9 }
+    Shelf { path: "Images/Mariage de Lucie", stem: "DSC", extension: "nef", count: 90, largest: 55 }
+    Shelf { path: "Images/Captures", stem: "Capture", extension: "png", count: 60, largest: 4 }
+    Shelf { path: "Téléchargements", stem: "distribution-linux", extension: "iso", count: 4, largest: 4_800 }
+    Shelf { path: "Téléchargements", stem: "sauvegarde-site", extension: "zip", count: 9, largest: 1_400 }
+    Shelf { path: "Téléchargements", stem: "notice", extension: "pdf", count: 40, largest: 25 }
+    Shelf { path: "Téléchargements", stem: "installateur", extension: "exe", count: 12, largest: 380 }
+    Shelf { path: "Projets/moteur-3d/target/debug", stem: "libmoteur", extension: "rlib", count: 70, largest: 180 }
+    Shelf { path: "Projets/moteur-3d/target/release", stem: "libmoteur", extension: "o", count: 60, largest: 90 }
+    Shelf { path: "Projets/moteur-3d/src", stem: "module", extension: "rs", count: 80, largest: 1 }
+    Shelf { path: "Projets/site-vitrine/node_modules/paquets", stem: "index", extension: "js", count: 220, largest: 3 }
+    Shelf { path: "Projets/site-vitrine/public", stem: "photo", extension: "webp", count: 45, largest: 8 }
+    Shelf { path: "Projets/analyse-données", stem: "mesures", extension: "csv", count: 16, largest: 310 }
+    Shelf { path: "Machines virtuelles", stem: "disque", extension: "qcow2", count: 3, largest: 24_000 }
+    Shelf { path: "Documents/Factures", stem: "Facture", extension: "pdf", count: 80, largest: 2 }
+    Shelf { path: "Documents/Études", stem: "Mémoire", extension: "docx", count: 12, largest: 30 }
+    Shelf { path: "Documents/Comptes", stem: "Budget", extension: "ods", count: 9, largest: 3 }
+    Shelf { path: "Musique/Concerts", stem: "Piste", extension: "flac", count: 85, largest: 60 }
+    Shelf { path: ".cache/navigateur", stem: "bloc", extension: "", count: 160, largest: 12 }
+    Shelf { path: ".cache/paquets", stem: "paquet", extension: "zst", count: 50, largest: 140 }
+    Shelf { path: ".local/share/jeux", stem: "données", extension: "pak", count: 22, largest: 2_600 }
+    Shelf { path: "Bureau", stem: "note", extension: "txt", count: 5, largest: 1 }
+]
+
+priv fn Disk.folder(mut d: Disk, base: str, path: str) -> u64 {
+    let parent: u64 = 0
+    let at = base.clone()
+    for part in std.text.split(path, "/") {
+        let next = "$at/$part"
+        let found = d.ids.find_index({ known => known.0 == next })
+        parent = if found is .Some(i) { d.ids[i].1 } else { d.put(parent, at, part, true, 4096) }
+        at = next
+    }
+    parent
+}
+
+fn invented_disk(base: str) -> Disk {
+    let d = Disk { tree: cleanx.scan.MemoryTree.new(entry("", true, 0, 1)) }
+    for shelf in SHELVES {
+        let folder = d.folder(base, shelf.path)
+        for i in 1..=shelf.count {
+            let part = d.random(1000) + 20
+            let size = std.num.max(shelf.largest * MIB * part / 1020 / (1 + i / 6), 4096)
+            let name = if shelf.extension == "" { "${shelf.stem}-$i" } else { "${shelf.stem} $i.${shelf.extension}" }
+            let _ = d.put(folder, "$base/${shelf.path}", name, false, size)
+        }
+    }
+    d
+}
+
+fn close_folders(mut d: Disk, base: str) {
+    for path in ["Documents/Comptes chiffrés", ".cache/système", "Projets/moteur-3d/verrouillé"] {
+        let id = d.folder(base, path)
+        d.tree.block(id, .Unreadable { errno: std.os.EACCES })
+    }
+}
+
+priv fn volume(at: str, fs: str, total: u64, used: u64, kind: cleanx.platform.VolumeKind, group: str) -> cleanx.platform.Volume {
+    cleanx.platform.Volume {
+        mount_point: std.bytes.of_str(at), fs: fs.clone(), kind, group: group.clone()
+        space: cleanx.platform.Space { total: total * GIB, used: used * GIB, available: (total - used) * GIB }
+    }
+}
+
+fn volumes() -> Vec<cleanx.platform.Volume> {
+    [
+        volume("/", "btrfs", 512, 431, .Local, "a"), volume("/home", "btrfs", 512, 431, .Local, "a")
+        volume("/mnt/Archives photo", "xfs", 4000, 1530, .Local, "b"), volume("/media/Clé USB", "exfat", 64, 62, .Removable, "c")
+    ]
+}
+
+fn past(now: std.time.Timestamp) -> Vec<cleanx.app.PastEvent> {
+    let scan = cleanx.history.ScanRecord {
+        path: b"/home/camille".to_vec(), started_at: now, duration_ms: 4200, outcome: .Complete, bytes: 187 * GIB, files: 81_220, folders: 9_410, errors: 0
+    }
+    let clean = cleanx.history.CleanupRecord {
+        at: now, mode: .Trash, counts: cleanx.history.CleanupCounts { trashed: 12 }, bytes_freed: 0, bytes_trashed: 9 * GIB
+    }
+    [
+        cleanx.app.PastEvent { date: "14/11/2026 18:22", event: .Cleanup(clean.clone()) }
+        cleanx.app.PastEvent { date: "14/11/2026 18:19", event: .Scan(scan.clone()) }
+        cleanx.app.PastEvent { date: "02/11/2026 09:41", event: .Scan(cleanx.history.ScanRecord { path: b"/".to_vec(), outcome: .Partial, bytes: 68 * GIB, ..scan.clone() }) }
+        cleanx.app.PastEvent { date: "27/10/2026 21:03", event: .Cleanup(cleanx.history.CleanupRecord {
+            mode: .Permanent, bytes_freed: 31 * GIB, counts: cleanx.history.CleanupCounts { deleted: 3, failed: 1 }, ..clean
+        }) }
+        cleanx.app.PastEvent { date: "27/10/2026 20:55", event: .Scan(cleanx.history.ScanRecord { path: b"/media/Cl\xc3\xa9 USB".to_vec(), outcome: .Cancelled, ..scan }) }
+    ]
+}

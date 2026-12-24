@@ -1,19 +1,72 @@
 namespace cleanx.app
 
-pub const PAGE_PAD: f32 = 16.0
-pub const TABS_H: f32 = 40.0
-pub const NOTICE_H: f32 = 36.0
+pub const HEADER_H: f32 = 40.0
+pub const BANNER_H: f32 = 62.0
 pub const SUMMARY_H: f32 = 40.0
-pub const BANNER_H: f32 = 96.0
-pub const TOOLS_H: f32 = 36.0
-pub const FOOTER_H: f32 = 44.0
-pub const PANEL_W: f32 = 380.0
-pub const GAP: f32 = 10.0
-priv const MIN_TREE_H: f32 = 140.0
+pub const TOOLS_H: f32 = 32.0
+pub const LINE_H: f32 = 26.0
+pub const LEGEND_H: f32 = 18.0
+pub const FOOTER_H: f32 = 58.0
+pub const GAP: f32 = cleanx.look.SPACE_M
+priv const PAGE_PAD: f32 = cleanx.look.SPACE_L
+priv const HAIR: f32 = 2.0
+priv const MIN_BODY_H: f32 = 240.0
+priv const SPLIT_FROM_H: f32 = 520.0
+priv const WIDE_FROM_W: f32 = 760.0
+priv const TREE_PART: f32 = 0.47
+priv const MAP_PART: f32 = 0.58
 
-pub fn tree_height(s: State) -> f32 {
-    let taken = PAGE_PAD * 2.0 + TABS_H + SUMMARY_H + TOOLS_H * 2.0 + FOOTER_H + GAP * 5.0
-    taken = taken + s.notices.len().to_f32() * (NOTICE_H + GAP)
-    if s.analysis is .Some(a) && !a.unreadable.is_empty() { taken = taken + BANNER_H + GAP }
-    std.num.max(s.height - taken, MIN_TREE_H)
+pub const CARD: cleanx.look.Panel = cleanx.look.Panel { size: .Small }
+
+@derive(Copy, Eq, Show)
+pub enum ShapeKind { Compact, Split, Wide }
+
+@derive(Copy, Eq, Show)
+pub struct Shape {
+    pub kind: ShapeKind
+    pub room: f32
+    pub body_h: f32
+    pub tree_w: f32
+    pub side_w: f32
+    pub map_h: f32
+    pub details_h: f32
+    pub rows_w: f32
+    pub rows_h: f32
+}
+
+pub fn inside(card: f32) -> f32 { card - 2.0 * CARD.pad() - HAIR }
+
+pub fn room_of(s: State) -> f32 { s.width - 2.0 * PAGE_PAD }
+
+pub fn shape_of(s: State) -> Shape {
+    let room = room_of(s)
+    let taken = 2.0 * PAGE_PAD + HEADER_H + SUMMARY_H + TOOLS_H + FOOTER_H + 4.0 * GAP
+    taken += (s.notices.len() + if s.responsive { 0 } else { 1 }).to_f32() * (BANNER_H + GAP)
+    if s.analysis is .Some(a) && !a.unreadable.is_empty() { taken += BANNER_H + GAP }
+    let body_h = std.f32.max(s.height - taken, MIN_BODY_H)
+    let tree_w = std.f32.floor((room - GAP) * TREE_PART)
+    let side_w = room - GAP - tree_w
+    let kind: ShapeKind = if body_h < SPLIT_FROM_H { .Compact } else if side_w < WIDE_FROM_W { .Split } else { .Wide }
+    let map_h = if kind == .Compact { body_h } else { std.f32.floor((body_h - GAP) * MAP_PART) }
+    Shape {
+        kind, room, body_h, tree_w, side_w, map_h
+        details_h: if kind == .Compact { body_h } else { body_h - GAP - map_h }
+        rows_w: inside(tree_w) - cleanx.look.SCROLL_MARK_W - cleanx.look.SPACE_XS
+        rows_h: inside(body_h) - LINE_H - GAP
+    }
+}
+
+priv fn free_h(s: State) -> f32 {
+    let notices = (s.notices.len() + if s.responsive { 0 } else { 1 }).to_f32() * (BANNER_H + GAP)
+    s.height - 2.0 * PAGE_PAD - 2.0 * HEADER_H - 2.0 * GAP - notices
+}
+
+priv fn items_h(s: State, refused: u64) -> f32 {
+    let above = SUMMARY_H + LEGEND_H + 2.0 * GAP
+    let kept = if refused == 0 { 0.0 } else { refused_h(refused) + GAP }
+    free_h(s) - above - kept
+}
+
+priv fn refused_h(refused: u64) -> f32 {
+    std.num.min(refused, MAX_REFUSED_ROWS).to_f32() * cleanx.look.ENTRY_H + 2.0 * CARD.pad() + GAP + TITLE_H
 }

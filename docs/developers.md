@@ -21,6 +21,7 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.19. Everyth
 | `cleanx.history` | saved summaries and settings | `core`, `bsqlite` |
 | `cleanx.look` | design system and visual components, no state | `core`, `ui` |
 | `cleanx.app` | the window | all of the above, `ui` |
+| `cleanx.app.tour` | every screen and state with invented data, for captures | `app` |
 
 ## `cleanx.core`
 
@@ -115,19 +116,19 @@ There is one theme, dark. `Look.new()` holds its colours: build it once per fram
 
 | Family | Components |
 |---|---|
-| `controls` | `button` (`Primary`, `Secondary`, `Ghost`, `Danger`; `Ready`, `Busy`, `Disabled`), `checkbox`, `field` (`Text`, `Search`; `Ready`, `Invalid(why)`, `Disabled`), `select`, `segmented`, `tooltip`, `row`, `tree_row` |
-| `display` | `panel` (`Raised`, `Sunken`, `Outlined`), `stat_tile`, `legend`, `badge`, `banner` (`Info`, `Warning`, `Error`, `Success`), `meter` (`Accent`, `Warning`, `Quiet`, `Heat`), `spinner`, `vessel`, `empty_state`, `dialog` |
+| `controls` | `button` (`Primary`, `Secondary`, `Ghost`, `Danger`; `Ready`, `Busy`, `Disabled`), `checkbox`, `field` (`Text`, `Search`; `Ready`, `Invalid(why)`, `Disabled`), `select`, `segmented`, `tooltip`, `row`, `tree_row`, `entry` (a line with a detail, a figure and an optional button), `breadcrumb`, `chip` (an active filter that a click removes) |
+| `display` | `words`, `fitted_words`, `paragraph` (`Words { variant, quiet }`), `scroll_mark`, `panel` (`Raised`, `Sunken`, `Outlined`), `stat_tile`, `legend`, `badge`, `banner` (`Info`, `Warning`, `Error`, `Success`), `meter` (`Accent`, `Warning`, `Quiet`, `Heat`), `spinner`, `vessel`, `empty_state`, `dialog` |
 | `charts` | `treemap`, `bar_ranking`, `histogram` |
-| `storage` | `volume_card`, `scan_progress`, `confirm_dialog` |
+| `storage` | `volume_card`, `scan_progress`, `work_progress`, `confirm_dialog` |
 | `signs`, `tokens` | `sign`, `app_icon`, `figure` (a number whose digits roll, or stay `Steady` when it changes all the time, as in a scan) |
 
 - `Look.fill(series)` and `Look.ink(series)` give a category colour and the text colour to write on it. `Series` is `First` to `Fifth`, then `Rest`, in a fixed order: give a category the same series everywhere. `Look.heat(0..1)` goes from ember to crimson and is only for ordered values. Tests check text contrast (4.5), fills against the card (3) and the distance between any two series, also as seen with red-green colour blindness.
 - Crimson is the accent, so it does not mean danger by itself. Permanent deletion is the only use of `Danger`: a filled button with a light cap and a crossed bin. Moving to the trash uses a `Secondary` button.
-- `confirm_dialog(.., Confirmation, look, send)` sends `Answer`. Draw it last, in a `stack` that fills the window, and focus `confirm_cancel_id` when it opens. `Erasure.Permanent { acknowledged }` keeps the button disabled until the user ticks the box: store `Answer.Acknowledge(yes)` and start from `false` each time. It lists the first `MAX_LISTED` (6) items and counts the others.
+- `confirm_dialog(.., Confirmation, look, send)` sends `Answer`. Draw it last, in a `stack` that fills the window, and focus `confirm_cancel_id` when it opens. `Erasure.Permanent { acknowledged }` keeps the button disabled until the user ticks the box: store `Answer.Acknowledge(yes)` and start from `false` each time. It lists the first `MAX_LISTED` (6) items and counts the others: `count` is the real number when `items` is already shortened. `caution` is a banner for something the user must know first.
 - `scan_progress` fills its vessel up to `bytes / expected`, for example the used space of the volume, and half way when `expected` is `.None`. `ScanState.Cancelling` calms, lowers and dims it.
-- `treemap(.., items, marks, size, look, send)` sends `MapEvent`; `MapMarks.apply(event)` updates hover and selection. It draws the first `MAX_TILES` (300) items: pass the largest ones, and put the remainder in one item. It is one Tab stop: arrows move to the neighbour, Page Up and Page Down follow the size order, Home goes to the largest. Keep the same key when the folder changes, so that the tiles move to their new place; a click already counts for the new place.
+- `treemap(.., items, marks, size, look, send)` sends `MapEvent`: `Hover`, `Pick` (click, arrows) and `Open` (double click, Enter); `MapMarks.apply(event)` updates hover and selection. It draws the first `MAX_TILES` (300) items: pass the largest ones, and put the remainder in one item. It is one Tab stop: arrows move to the neighbour, Page Up and Page Down follow the size order, Home goes to the largest. Keep the same key when the folder changes, so that the tiles move to their new place; a click already counts for the new place.
 - `bar_ranking` draws the first `MAX_BARS` (50) items, `histogram` every bucket of `Tree.size_histogram`. Each bar is a button that sends its index.
-- `tree_row(.., index, row, width, look, send)` is one row, `ROW_H` high, for `v.list`. It sends `RowEvent`: `Select` (click, Enter), `Toggle` (arrow, Left, Right), `Check` (box, Space), `Previous`, `Next`, `Parent`. After a move the window scrolls to the new row and focuses `row_id(list, index)`. Rows do not animate.
+- `tree_row(.., index, row, width, look, send)` is one row, `ROW_H` high, for `v.list`. It sends `RowEvent`: `Select` (click), `Open` (double click, Enter), `Toggle` (arrow, Left, Right), `Check` (box, Space), the moves of the usual keys, `Leave` (Tab) and `Scroll`. After a move the window scrolls to the new row and focuses `row_id(list, index)`. The share bar is shorter below 480 points and absent below 400, so that names stay readable. Rows do not animate.
 - The id of a control for `Cmds.focus` is `control_id(parent, key)`, or `field_id(parent, key)` for a field.
 - Pass file names through `display_name(bytes)`: it replaces control characters and characters that reverse the text direction.
 
@@ -153,7 +154,7 @@ Changes since the first version:
 
 ## `cleanx.app`
 
-**State.** `State` (`model.blood`) is the only owner of what the window shows. The one `Tree` is in `State.analysis`, is moved there from the scan and is never cloned: change it only through `State.with_analysis`. `Analysis` keeps the rows, the list and the chart values ready, and recomputes them in its own methods when the filter, the sort, the open folders, the viewed folder or the tree changes. Drawing code only reads. `Job` is `Idle`, `Scanning`, `Surveying` or `Cleaning`, so two jobs cannot exist together. `Cleanup` says what the Nettoyage screen shows.
+**State.** `State` (`model.blood`) is the only owner of what the window shows. The one `Tree` is in `State.analysis` and is never cloned. `Analysis` keeps the rows, the list and the chart values ready, and recomputes them in its own methods when the filter, the sort, the open folders, the viewed folder or the tree changes. Drawing code only reads. `Job` is `Idle`, `Scanning`, `Surveying` or `Cleaning`, so two jobs cannot exist together. `Cleanup` says what the Nettoyage screen shows.
 
 **Messages.**
 
@@ -161,19 +162,29 @@ Changes since the first version:
 2. `Desk.give` puts the order in the queue of its lane. `carry_out` (`serve.blood`) does the work and returns a `News`.
 3. The window wakes up, and `hear` applies the news to the state.
 
-Each job has a ticket. News with another ticket than the current job's is dropped, which is how late and cancelled results are ignored. Folder and guard requests have a number for the same reason.
+Each job has a ticket. News with another ticket than the current job's is dropped, which is how late and cancelled results are ignored. Folder, guard and study requests have a number for the same reason.
 
-**Threads.** `run` (`window.blood`) starts one helper for each `Lane`: `Work` (scan, second look, cleanup, guard), `Volumes`, `Folders` and `Journal`, so a dead network disk blocks only its own lane. If a fork runs inline, `Desk.tend` returns at once and the window serves that lane itself, and says that it may freeze. Counts and cancelling go through `Shared<Dials>`, one for each job. `Controls` belongs to the window's thread.
+**Threads.** `run` (`window.blood`) starts helpers for each `Lane`: three for `Work` (scan, second look, cleanup, guard), one each for `Study`, `Volumes`, `Folders` and `Journal`. Cancelling a scan frees the window at once and records the scan as cancelled; the helper may stay stuck on a dead disk while the other two serve the next jobs. When all three are stuck, `Desk.is_stalled` is true and the window says so. If a fork runs inline, `Desk.tend` returns at once and the window serves that lane itself, and says that it may freeze. Counts and cancelling go through `Shared<Dials>`, one for each job. `Controls` belongs to the window's thread.
 
-**Closing.** Idle: quits. During a scan: cancels it, then quits; a second close does not wait. During a cleanup: waits for the current item to end. History writes are always finished. A volume or folder read that is still blocked does not hold the program.
+**Study.** The scan's helper builds the `Analysis`. Work on it that takes more than a few milliseconds on a large tree goes to the `Study` lane: preparing the plan, taking erased items out, changing the size mode. `lend` moves the analysis there and `News.Studied` brings it back, so nothing else can use it meanwhile. `Study` never touches a disk.
 
-**Erasing.** `read_guard` (`own_folders.blood`) is the only place that makes a `Guard`, again each time the selection is prepared. Without a guard, nothing can be erased and the screen says why. A permanent deletion first scans the selected folders again (`Order.Survey`) and shows the result in the confirmation. Changing the selection or the mode withdraws that result.
+**Closing.** Idle: quits. During a scan: cancels it, records it, then quits. During a cleanup: waits for the current item to end. The last history writes get three seconds. No blocked read holds the program.
 
-**History and settings.** `Journal` (`journal.blood`) wraps `cleanx.history`. Its failures become notices and never stop a scan or a cleanup.
+**Erasing.** `read_guard` (`own_folders.blood`) is the only place that makes a `Guard`, again each time the selection is prepared. Without a guard, nothing can be erased and the screen says why. A permanent deletion first looks at the selected items again (`Order.Survey`) and compares `Contents`: size, counts and a seal of identities that does not depend on the order. Only `Cleanup.Asking`, which holds both the reviewed plan and the ticked confirmation, can start it; changing the selection or the mode leaves that state. What is added after the dialog opens is not seen.
 
-**Options.** `cleanx [--data <folder>] [<folder to scan>]`. Without a screen, `--data` is required, so that a trial run never writes to the user's history. The trash is not redirected.
+**Rescan.** Always the whole folder. A subtree cannot be replaced exactly: a hard link is counted at the first place met, which may be outside the subtree.
+
+**Keyboard.** The tree is one Tab stop: the focus is on `row_id(tree_id(), cursor)`, moves scroll first and focus after. Escape closes a dialog, and a dialog opens with the focus on its cancel button.
+
+**Reduced motion.** `motion.blood` asks `gsettings` for `enable-animations` on Linux, on a helper, with one second to answer. No answer means normal motion.
+
+**History and settings.** `Journal` (`journal.blood`) wraps `cleanx.history`. Its failures become notices and never stop a scan or a cleanup. Settings can change only after the stored ones were read, so a failed read never overwrites them.
+
+**Options.** `cleanx [--data <folder>] [<folder to scan>]`. `--data` also moves the trash to `<folder>/Trash`. Without a screen, `--data` is required, so that a trial run never writes to the user's history or trash.
 
 **Tests.** `rig_tests.blood` has the `Rig`: `send` a message, `settle` the orders with Memory layers. Screen tests draw the real `draw` in a `ui.Scene`; the ids they use are in `ids.blood`.
+
+**Captures.** `cleanx.app.tour` takes a stop and a size, such as `analyse-filtre 1600x1000`, and draws the real screens on an invented disk in memory. `STOPS` lists the stops.
 
 ## Rules
 

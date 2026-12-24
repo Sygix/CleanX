@@ -1,0 +1,56 @@
+namespace cleanx.app
+
+@derive(Copy, Eq, Show)
+pub enum Category { Videos, Archives, Images, Software, Documents, Other }
+
+pub const CATEGORIES: [Category; 6] = [.Videos, .Archives, .Images, .Software, .Documents, .Other]
+
+pub fn Category.series(c: Category) -> cleanx.look.Series {
+    match c {
+        .Videos => .First
+        .Archives => .Second
+        .Images => .Third
+        .Software => .Fourth
+        .Documents => .Fifth
+        .Other => .Rest
+    }
+}
+
+pub fn Category.label(c: Category) -> str {
+    match c {
+        .Videos => "Vidéos"
+        .Archives => "Archives"
+        .Images => "Images"
+        .Software => "Logiciels"
+        .Documents => "Documents"
+        .Other => "Autres"
+    }
+}
+
+priv const KNOWN: [(Category, str); 5] = [
+    (.Videos, " mkv mp4 mov avi webm m4v mpg mpeg wmv flv ts m2ts mts vob ogv 3gp ")
+    (.Archives, " zip gz xz zst bz2 tar tgz txz 7z rar lz4 br iso img dmg cab zpaq ")
+    (.Images, " jpg jpeg png gif webp avif heic heif tif tiff bmp svg psd xcf kra raw cr2 cr3 nef arw dng orf rw2 raf ")
+    (.Software, " so dll exe msi bin deb rpm apk aab jar war appimage flatpak snap o a rlib rmeta wasm pyc class node pak dylib ")
+    (.Documents, " pdf doc docx odt ods odp xls xlsx ppt pptx txt md csv epub mobi rtf tex html json xml yaml yml ")
+]
+
+pub fn category_of(extension: [u8]) -> Category {
+    if extension.is_empty() { return .Other }
+    let wanted = " ${std.text.ascii_lower_str(shown(extension))} "
+    for known in KNOWN {
+        if known.1.contains(wanted) { return known.0 }
+    }
+    .Other
+}
+
+pub fn main_category(shares: [cleanx.core.ExtensionShare]) -> Category {
+    let sizes = [0u64; 6]
+    for share in shares {
+        let at = category_of(share.extension).series().slot()
+        sizes[at] = sizes[at].saturating_add(share.size)
+    }
+    let best: u64 = CATEGORIES.len() - 1
+    for at in 0..CATEGORIES.len() { if sizes[at] > sizes[best] { best = at } }
+    CATEGORIES[best]
+}

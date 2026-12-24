@@ -1,6 +1,6 @@
 namespace cleanx.app
 
-pub fn shown(bytes: [u8]) -> str { std.text.from_utf8_lossy(bytes) }
+pub fn shown(bytes: [u8]) -> str { cleanx.look.display_name(bytes) }
 
 pub fn amount(count: u64, one: str, many: str) -> str {
     "${cleanx.core.format_count(count)}\u{a0}${if count < 2 { one } else { many }}"
@@ -8,50 +8,71 @@ pub fn amount(count: u64, one: str, many: str) -> str {
 
 pub fn scan_failure_text(why: cleanx.scan.ScanFailure) -> str {
     match why {
-        .NotFound => "ce dossier n'existe pas"
-        .NotAFolder => "ce n'est pas un dossier"
+        .NotFound => "ce dossier n’existe pas"
+        .NotAFolder => "ce n’est pas un dossier"
         .Denied => "accès refusé"
-        .VirtualFileSystem => "ce dossier appartient au système et n'occupe pas de place sur le disque"
+        .VirtualFileSystem => "ce dossier appartient au système et n’occupe pas de place sur le disque"
         .Unreadable { errno } => "lecture impossible (erreur $errno)"
     }
 }
 
 pub fn platform_error_text(why: cleanx.platform.PlatformError) -> str {
     match why {
-        .Unsupported => "ce système n'est pas pris en charge"
+        .Unsupported => "ce système n’est pas pris en charge"
         .Malformed => "la réponse du système est illisible"
-        .Os { errno } => "le système a répondu par l'erreur $errno"
+        .Os { errno } => "le système a répondu par l’erreur $errno"
     }
 }
 
 pub fn store_error_text(why: cleanx.history.StoreError) -> str {
     match why {
         .Damaged => "le fichier est endommagé"
-        .Newer { .. } => "le fichier vient d'une version plus récente de CleanX"
-        .Locked => "une autre fenêtre l'utilise"
+        .Newer { .. } => "le fichier vient d’une version plus récente de CleanX"
+        .Locked => "une autre fenêtre l’utilise"
         .Full => "le disque est plein"
         .Inaccessible => "le dossier de données est inaccessible"
     }
 }
 
-pub fn history_problem(task: HistoryTask, why: cleanx.history.StoreError) -> str {
-    let what = match task {
-        .Read => "L'historique n'a pas pu être lu"
-        .ReadSettings => "Les réglages n'ont pas pu être lus"
-        .SaveSettings => "Les réglages n'ont pas pu être enregistrés"
-        .Record => "L'opération n'a pas pu être ajoutée à l'historique"
-        .Clear => "L'historique n'a pas pu être effacé"
+priv fn history_title(task: HistoryTask) -> str {
+    match task {
+        .Read => "L’historique n’a pas pu être lu"
+        .ReadSettings => "Les réglages n’ont pas pu être lus"
+        .SaveSettings => "Les réglages n’ont pas pu être enregistrés"
+        .Record => "L’opération n’a pas pu être ajoutée à l’historique"
+        .Clear => "L’historique n’a pas pu être effacé"
     }
-    "$what : ${store_error_text(why)}."
 }
 
-pub fn notice_text(notice: Notice) -> str {
+pub fn history_problem(task: HistoryTask, why: cleanx.history.StoreError) -> str {
+    "${history_title(task)} : ${store_error_text(why)}."
+}
+
+pub fn sentence(text: str) -> str {
+    if text.is_empty() { return "" }
+    let end = std.text.next_grapheme(text, 0)
+    "${std.text.upper(text[..end])}${text[end..]}."
+}
+
+pub fn notice_banner(notice: Notice) -> cleanx.look.Banner {
     match notice {
-        .ScanFailed { path, why } => "Analyse de ${shown(path)} impossible : ${scan_failure_text(why)}."
-        .ScanCancelled { path } => "Analyse de ${shown(path)} annulée."
-        .History { task, why } => history_problem(task, why)
-        .HistoryCleared => "L'historique est effacé."
+        .ScanFailed { path, why } => cleanx.look.Banner {
+            variant: .Error, title: "L’analyse de ${short_path(path)} a échoué", detail: sentence(scan_failure_text(why))
+        }
+        .ScanCancelled { path } => cleanx.look.Banner { variant: .Info, title: "Analyse annulée", detail: short_path(path) }
+        .History { task, why } => cleanx.look.Banner { variant: .Warning, title: history_title(task), detail: sentence(store_error_text(why)) }
+        .HistoryCleared => cleanx.look.Banner { variant: .Success, title: "L’historique est effacé" }
     }
+}
+
+priv const LONGEST_PATH: u64 = 60
+
+priv fn short_path(path: [u8]) -> str {
+    let text = cleanx.look.display_name(path)
+    if text.len() <= LONGEST_PATH { return text }
+    let start = text.len() - LONGEST_PATH
+    while start < text.len() && (text.byte(start) & 0xc0) == 0x80 { start += 1 }
+    "…${text[start..]}"
 }
 
 pub fn guard_failure_text(why: GuardFailure) -> str {
@@ -60,7 +81,7 @@ pub fn guard_failure_text(why: GuardFailure) -> str {
         .NoDataFolder => "le dossier de données de CleanX est inconnu"
         .Refused { error } => match error {
             .Unclear { path } => "le chemin protégé ${shown(path)} est ambigu"
-            .Unreadable { path, error: reason } => "${shown(path)} n'a pas pu être vérifié : ${platform_error_text(reason)}"
+            .Unreadable { path, error: reason } => "${shown(path)} n’a pas pu être vérifié : ${platform_error_text(reason)}"
             .MountsUnreadable { error: reason } => "la liste des disques est indisponible : ${platform_error_text(reason)}"
         }
     }
@@ -73,19 +94,19 @@ priv fn protected_text(what: cleanx.cleanup.Protected) -> str {
         .Home => "le dossier personnel"
         .TrashFolder => "la corbeille"
         .CleanxData => "les données de CleanX"
-        .Unreadable => "un dossier que l'analyse n'a pas pu lire"
+        .Unreadable => "un dossier que l’analyse n’a pas pu lire"
         .Subvolume => "un sous-volume"
     }
 }
 
 pub fn refusal_text(why: cleanx.cleanup.Refusal) -> str {
     match why {
-        .ScanRoot => "c'est le dossier analysé lui-même"
-        .NotInTree => "il n'est plus dans l'analyse"
+        .ScanRoot => "c’est le dossier analysé lui-même"
+        .NotInTree => "il n’est plus dans l’analyse"
         .UnclearPath => "son chemin est ambigu"
         .Protected { what, relation, at } => {
             let link = match relation {
-                .Same => "c'est"
+                .Same => "c’est"
                 .Holds => "il contient"
                 .Inside => "il est dans"
             }
@@ -93,7 +114,7 @@ pub fn refusal_text(why: cleanx.cleanup.Refusal) -> str {
         }
         .MountsUnreadable { error } => "la liste des disques est indisponible : ${platform_error_text(error)}"
         .MountFound => "un disque y est monté"
-        .PlaceUnreadable { at, error } => "${shown(at)}, qui est protégé, n'a pas pu être vérifié : ${platform_error_text(error)}"
+        .PlaceUnreadable { at, error } => "${shown(at)}, qui est protégé, n’a pas pu être vérifié : ${platform_error_text(error)}"
         .PlaceChanged { at } => "${shown(at)}, qui est protégé, a changé pendant la préparation"
     }
 }
@@ -109,40 +130,51 @@ pub fn outcome_text(entry: cleanx.cleanup.ItemReport) -> str {
         .Deleted => "supprimé, ${cleanx.core.format_bytes(entry.freed)} libérés"
         .PartlyDeleted { removed, failed, failures } =>
             "supprimé en partie : ${amount(removed, "élément supprimé", "éléments supprimés")}, ${failed_entries(failed, failures)}"
-        .Changed => "laissé en place : il a changé depuis l'analyse"
+        .Changed => "laissé en place : il a changé depuis l’analyse"
         .Refused { why } => "refusé : ${refusal_text(why)}"
         .Failed { why } => match why {
-            .Unsupported => "laissé en place : ce disque n'a pas de corbeille utilisable"
+            .Unsupported => "laissé en place : ce disque n’a pas de corbeille utilisable"
             .Displaced { at } => "déplacé sans être effacé, il se trouve ici : ${shown(at)}"
-            .NothingRemoved { failed, failures } => "rien n'a été supprimé : ${failed_entries(failed, failures)}"
+            .NothingRemoved { failed, failures } => "rien n’a été supprimé : ${failed_entries(failed, failures)}"
             .Os { errno } => "laissé en place : erreur $errno"
         }
         .NotAttempted => "non traité : le nettoyage a été arrêté"
     }
 }
 
-pub fn tally_text(tally: Tally) -> str {
-    "${cleanx.core.format_bytes(tally.bytes)}, ${amount(tally.files, "fichier", "fichiers")}, ${amount(tally.folders, "dossier", "dossiers")}"
+pub fn scan_word(outcome: cleanx.history.ScanOutcome) -> str {
+    match outcome {
+        .Complete => "analyse complète"
+        .Partial => "analyse incomplète"
+        .Cancelled => "analyse annulée"
+        .Failed => "analyse impossible"
+    }
 }
 
-pub fn event_text(event: cleanx.history.Event) -> str {
-    match event {
-        .Scan(record) => match record.outcome {
-            .Complete => "Analyse de ${shown(record.path)} : ${cleanx.core.format_bytes(record.bytes)}"
-            .Partial => "Analyse partielle de ${shown(record.path)} : ${cleanx.core.format_bytes(record.bytes)}"
-            .Cancelled => "Analyse annulée de ${shown(record.path)}"
-            .Failed => "Analyse impossible de ${shown(record.path)}"
-        }
-        .Cleanup(record) => {
-            let c = record.counts
-            let left = c.partly_deleted + c.changed + c.refused + c.failed
-            let done = "Nettoyage : ${amount(c.trashed + c.deleted, "élément", "éléments")}"
-            let sizes = if record.mode == .Trash {
-                "${cleanx.core.format_bytes(record.bytes_trashed)} mis à la corbeille"
-            } else {
-                "${cleanx.core.format_bytes(record.bytes_freed)} libérés"
-            }
-            if left == 0 { "$done, $sizes" } else { "$done, $sizes, ${amount(left, "élément laissé", "éléments laissés")}" }
-        }
+pub fn cleanup_words(record: cleanx.history.CleanupRecord) -> str {
+    let c = record.counts
+    let left = c.partly_deleted + c.changed + c.refused + c.failed
+    let done = if record.mode == .Trash {
+        amount(c.trashed, "élément mis à la corbeille", "éléments mis à la corbeille")
+    } else {
+        amount(c.deleted, "élément supprimé", "éléments supprimés")
     }
+    if left == 0 { done } else { "$done, ${amount(left, "resté en place", "restés en place")}" }
+}
+
+pub fn report_banner(report: cleanx.cleanup.Report) -> cleanx.look.Banner {
+    let done: u64 = 0
+    for entry in report.entries { if entry.outcome is .Trashed { .. } | .Deleted { done += 1 } }
+    let left = report.entries.len() - done
+    let rest = if left == 0 { "" } else { " ${amount(left, "élément n’a pas été entièrement traité", "éléments n’ont pas été entièrement traités")}." }
+    let variant: cleanx.look.BannerVariant = if left == 0 { .Success } else { .Warning }
+    if report.mode == .Trash {
+        if done == 0 { return cleanx.look.Banner { variant: .Error, title: "Rien n’a été déplacé vers la corbeille", detail: std.text.trim(rest).clone() } }
+        let title = "${amount(done, "élément déplacé", "éléments déplacés")} vers la corbeille"
+        let detail = "${cleanx.core.format_bytes(report.trashed())} : l’espace sera libéré quand vous viderez la corbeille.$rest"
+        return cleanx.look.Banner { variant, title, detail }
+    }
+    if done == 0 && report.freed() == 0 { return cleanx.look.Banner { variant: .Error, title: "Rien n’a été supprimé", detail: std.text.trim(rest).clone() } }
+    let detail = "${amount(done, "élément supprimé", "éléments supprimés")} définitivement.$rest"
+    cleanx.look.Banner { variant, title: "${cleanx.core.format_bytes(report.freed())} libérés", detail }
 }

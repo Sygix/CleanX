@@ -1,22 +1,37 @@
 namespace cleanx.app
 
-pub struct Surveyed { pub path: Vec<u8>, pub is_folder: bool, pub before: Tally }
+pub struct Surveyed { pub path: Vec<u8>, pub is_folder: bool, pub before: cleanx.core.Contents }
+
+pub enum Study {
+    Plan { mode: cleanx.cleanup.Mode, guard: cleanx.cleanup.Guard }
+    Forget { gone: Vec<cleanx.cleanup.Gone> }
+    Measure { mode: cleanx.core.SizeMode }
+}
 
 pub enum Order {
     ReadVolumes
     ReadFolder { request: u64, path: Vec<u8> }
     ReadGuard { request: u64, root: Vec<u8> }
-    Scan { ticket: u64, path: Vec<u8> }
+    Study { request: u64, analysis: Analysis, study: Study }
+    Scan { ticket: u64, path: Vec<u8>, mode: cleanx.core.SizeMode }
     Survey { ticket: u64, items: Vec<Surveyed> }
     StopScan { ticket: u64 }
     Clean { ticket: u64, plan: cleanx.cleanup.Plan, mode: cleanx.cleanup.Mode }
     StopCleaning { ticket: u64 }
     ReadHistory
     ReadSettings
+    ReadMotion
     SaveSettings { settings: cleanx.history.Settings }
     RecordScan { record: cleanx.history.ScanRecord }
+    RecordCancelled { path: Vec<u8>, counts: cleanx.scan.Counts, elapsed_ms: u64 }
     RecordCleanup { record: cleanx.history.CleanupRecord }
     ClearHistory
+}
+
+pub enum Found {
+    Tree(Analysis)
+    Cancelled
+    Failed(cleanx.scan.ScanFailure)
 }
 
 pub struct ScanRun {
@@ -25,17 +40,24 @@ pub struct ScanRun {
     pub started_at: std.time.Timestamp
     pub duration_ms: u64
     pub counts: cleanx.scan.Counts
-    pub outcome: cleanx.scan.Outcome
+    pub found: Found
+}
+
+pub enum Lesson {
+    Planned(Review)
+    Refreshed
 }
 
 pub enum News {
     Volumes { found: Result<Vec<cleanx.platform.Volume>, cleanx.platform.PlatformError> }
     Folder { request: u64, found: Result<cleanx.scan.Subfolders, cleanx.scan.ScanFailure> }
     Guard { request: u64, found: Result<cleanx.cleanup.Guard, GuardFailure> }
+    Studied { request: u64, analysis: Analysis, lesson: Lesson }
     Scanned(ScanRun)
     Surveyed { ticket: u64, survey: Survey }
     Cleaned { ticket: u64, report: cleanx.cleanup.Report }
     History { found: Result<Vec<PastEvent>, cleanx.history.StoreError> }
     Settings { found: Result<cleanx.history.Settings, cleanx.history.StoreError> }
+    Motion { pref: ui.MotionPref }
     Written { task: HistoryTask, done: Result<(), cleanx.history.StoreError> }
 }

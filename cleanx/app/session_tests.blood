@@ -9,15 +9,14 @@ test "a whole session: scan, search, mark, clean, then the tree and the history 
         let rig = Rig { state: State.new(""), orders: first_orders() }
         settle(mut rig)
         send(mut rig, .ScanVolume { at: 0 })
-        assert rig.state.job is .Scanning { .. }
+        assert rig.state.job is .Scanning(_)
         settle(mut rig)
         assert rig.state.job is .Idle && total(rig.state) == 5320
         assert row_names(rig.state) == ["films", "notes.txt"]
         send(mut rig, .Search { text: "LONG" })
         send(mut rig, .SearchDue { revision: 1 })
         assert row_names(rig.state) == ["films", "long.mkv"]
-        send(mut rig, .Press { key: .Last })
-        send(mut rig, .Press { key: .Mark })
+        send(mut rig, .Row { at: 2, event: .Check })
         send(mut rig, .Go { screen: .Cleanup })
         settle(mut rig)
         let .Ready(review) = rig.state.cleanup else { assert false; return }
@@ -47,7 +46,7 @@ test "selecting anywhere shows the entry in the tree, the details and the viewed
         send(mut rig, .ViewFolder { id: deep })
         send(mut rig, .Select { id: node_at(rig.state, "/data/notes.txt") })
         let .Some(b) = rig.state.analysis else { assert false; return }
-        assert b.viewed == cleanx.core.ROOT && b.charts.contents.len() == 2
+        assert b.viewed == cleanx.core.ROOT && b.charts.tile_ids.len() == 2
     }
 }
 
@@ -65,23 +64,24 @@ test "only the last search of a burst is applied" {
     }
 }
 
-test "results of a cancelled or replaced scan are ignored" {
+test "a cancelled scan frees the window at once, is recorded, and its late result changes nothing" {
     provide { Quiet, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
         let rig = Rig { state: State.new("") }
         scan_of(mut rig, b"/first")
-        let first = std.mem.take(mut rig.orders)
+        let scan = rig.orders.pop() catch { std.NotFound {} => .ReadVolumes }
         send(mut rig, .Cancel)
-        assert rig.orders.len() == 1 && rig.orders[0] is .StopScan { ticket: 1 }
+        assert rig.orders[0] is .StopScan { ticket: 1 }
+        assert rig.state.job is .Idle && rig.state.notices == [Notice.ScanCancelled { path: b"/first" }]
         scan_of(mut rig, b"/second")
-        let .Some(late) = carry_out(own_folders(), first[0], Dials.new()) else { assert false; return }
+        let .Some(late) = carry_out(own_folders(), move scan, Dials.new()) else { assert false; return }
         tell(mut rig, move late)
-        assert rig.state.job is .Scanning { ticket: 2, .. } && rig.state.analysis is .None
-        send(mut rig, .Cancel)
+        assert rig.state.job is .Scanning(_) && rig.state.analysis is .None
         settle(mut rig)
-        assert rig.state.job is .Idle && rig.state.analysis is .None
-        assert rig.state.notices == [Notice.ScanCancelled { path: b"/second" }]
+        assert total(rig.state) == 5320
         let .Ready(events) = rig.state.home.recent else { assert false; return }
-        assert events.len() == 1 && event_text(events[0].event) == "Analyse annulée de /second"
+        let told: Vec<cleanx.history.ScanOutcome> = []
+        for past in events { if past.event is .Scan(record) { told.push(record.outcome) } }
+        assert told == [cleanx.history.ScanOutcome.Complete, cleanx.history.ScanOutcome.Cancelled]
     }
 }
 
@@ -110,21 +110,28 @@ test "one job at a time: nothing starts during a cleanup, and only one cleanup i
     }
 }
 
-test "closing during a scan cancels it and leaves when it has ended" {
+test "closing during a scan leaves without waiting for it, and the history keeps it as cancelled" {
     provide { Quiet, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
         let rig = Rig { state: State.new("") }
         scan_of(mut rig, b"/data")
         send(mut rig, .Close)
-        assert !rig.quit && rig.orders.any({ order => order is .StopScan { ticket: 1 } })
+        assert rig.quit && rig.orders.any({ order => order is .StopScan { ticket: 1 } })
         settle(mut rig)
-        assert rig.quit && rig.state.analysis is .None
+        assert rig.state.analysis is .None
+        let .Ready(events) = rig.state.home.recent else { assert false; return }
+        assert events.len() == 1 && events[0].event is .Scan(record) && record.outcome == .Cancelled
         let idle = Rig { state: State.new("") }
         send(mut idle, .Close)
         assert idle.quit
     }
 }
 
-test "permanent deletion is sent only after a new look at the contents and a confirmation" {
+priv fn confirm(mut rig: Rig) {
+    send(mut rig, .Answer { answer: .Acknowledge(true) })
+    send(mut rig, .Answer { answer: .Confirm })
+}
+
+test "permanent deletion needs a new look, the box ticked, and the very selection and mode that were looked at" {
     provide {
         Quiet, cleanx.scan.Source.Memory(small_disk()), cleanx.platform.Volumes.Memory([]), cleanx.platform.Mounts.Memory([b"/"])
         cleanx.platform.Places.Memory([]), cleanx.platform.Trash.Memory([]), cleanx.platform.Remover.Memory(erasable())
@@ -137,23 +144,52 @@ test "permanent deletion is sent only after a new look at the contents and a con
         send(mut rig, .Go { screen: .Cleanup })
         settle(mut rig)
         send(mut rig, .PickMode { mode: .Permanent })
-        send(mut rig, .ConfirmClean)
+        confirm(mut rig)
         assert rig.orders.is_empty()
         send(mut rig, .Clean)
-        assert rig.state.job is .Surveying { .. } && !asks_to_erase(rig)
+        assert rig.state.job is .Surveying(_) && !asks_to_erase(rig)
         send(mut rig, .PickMode { mode: .Permanent })
         settle(mut rig)
         assert rig.state.job is .Idle && !rig.state.is_confirming()
         send(mut rig, .Clean)
         settle(mut rig)
-        assert rig.state.is_confirming() && cleanx.platform.Remover.Log.removed().is_empty()
-        send(mut rig, .CancelClean)
-        send(mut rig, .ConfirmClean)
-        assert rig.orders.is_empty() && !rig.state.is_confirming()
+        send(mut rig, .Answer { answer: .Confirm })
+        assert rig.state.is_confirming() && rig.orders.is_empty()
+        send(mut rig, .PickMode { mode: .Permanent })
+        confirm(mut rig)
+        assert !rig.state.is_confirming() && rig.orders.is_empty()
         send(mut rig, .Clean)
         settle(mut rig)
-        send(mut rig, .ConfirmClean)
+        for _ in 0..2 {
+            send(mut rig, .Mark { id: node_at(rig.state, "/data/notes.txt") })
+            confirm(mut rig)
+            assert !rig.state.is_confirming() && !asks_to_erase(rig)
+            settle(mut rig)
+        }
+        send(mut rig, .Clean)
+        settle(mut rig)
+        confirm(mut rig)
         settle(mut rig)
         assert cleanx.platform.Remover.Log.removed() == [b"/data/films".to_vec()] && total(rig.state) == 20
+    }
+}
+
+test "a size mode chosen while a cleanup runs does not lose what the cleanup removed" {
+    provide {
+        Quiet, cleanx.scan.Source.Memory(small_disk()), cleanx.platform.Volumes.Memory([]), cleanx.platform.Mounts.Memory([b"/"])
+        cleanx.platform.Places.Memory([]), cleanx.platform.Trash.Memory(erasable()), cleanx.platform.Remover.Memory([])
+        Journal.Memory(cleanx.history.Settings {}, .None)
+    } {
+        let rig = Rig { state: State.new(""), orders: first_orders() }
+        settle(mut rig)
+        scan_of(mut rig, b"/data")
+        settle(mut rig)
+        send(mut rig, .Mark { id: node_at(rig.state, "/data/notes.txt") })
+        send(mut rig, .Go { screen: .Cleanup })
+        settle(mut rig)
+        send(mut rig, .Clean)
+        send(mut rig, .PickSize { mode: .Apparent })
+        settle(mut rig)
+        assert total(rig.state) == 2650 && marked_ids(rig.state).is_empty()
     }
 }

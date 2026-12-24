@@ -26,14 +26,87 @@ test "a helper on its own thread answers, and stopping an older job does not tou
         let finished = false
         scope {
             let work = fork { desk.tend(own_folders(), .Work) }
-            desk.give(mut controls, .Scan { ticket: 7, path: b"/data" })
+            desk.give(mut controls, .Scan { ticket: 7, path: b"/data", mode: .Disk })
             controls.stop(6)
             let _ = desk.serve_absent(own_folders())
-            if desk.wait_for_news() is .Some(.Scanned(run)) { finished = run.ticket == 7 && run.outcome is .Complete(_) }
+            if desk.wait_for_news() is .Some(.Scanned(run)) { finished = run.ticket == 7 && run.found is .Tree(_) }
             desk.stop_taking()
             std.tasks.Task.join_ok(move work)
         }
         assert finished
+        controls.close()
+        desk.close()
+    }
+}
+
+priv struct Gate { arrived: std.sync.Channel<u64>, opened: std.sync.Channel<u64> }
+
+priv layer DeadDisk(gate: Gate): cleanx.scan.Source needs { cleanx.scan.Source } {
+    fn handle_limit() -> u64 { cleanx.scan.Source.handle_limit() }
+    fn root(path: [u8]) -> cleanx.scan.Root fails { cleanx.scan.ScanFailure } {
+        if path.eq(b"/dead") {
+            let _ = gate.arrived.send(1)
+            let _ = try gate.opened.recv()
+        }
+        cleanx.scan.Source.root(path)?
+    }
+    fn open(parent: cleanx.scan.Folder, name: [u8]) -> cleanx.scan.Folder fails { cleanx.scan.SourceError } {
+        cleanx.scan.Source.open(parent, name)?
+    }
+    fn read(folder: cleanx.scan.Folder, mut into: cleanx.scan.Listing) -> bool { cleanx.scan.Source.read(folder, mut into) }
+    fn close(move folder: cleanx.scan.Folder) { cleanx.scan.Source.close(move folder) }
+}
+
+test "a scan stuck on a dead disk leaves room for the next one, and three of them are reported" {
+    let gate = Gate { arrived: std.sync.Channel.unbounded(), opened: std.sync.Channel.unbounded() }
+    let answered = false
+    let stalled_early = true
+    let stalled_late = false
+    provide { Quiet, Bell, cleanx.scan.Source.Memory(small_disk()), DeadDisk(gate), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
+        let desk = Desk.open()
+        let controls = Controls.new()
+        scope {
+            let first = fork { desk.tend(own_folders(), .Work) }
+            let second = fork { desk.tend(own_folders(), .Work) }
+            let third = fork { desk.tend(own_folders(), .Work) }
+            desk.give(mut controls, .Scan { ticket: 1, path: b"/dead", mode: .Disk })
+            let _ = try gate.arrived.recv()
+            controls.stop(1)
+            desk.give(mut controls, .Scan { ticket: 2, path: b"/good", mode: .Disk })
+            if desk.wait_for_news() is .Some(.Scanned(run)) { answered = run.ticket == 2 }
+            stalled_early = desk.is_stalled()
+            for ticket in 3u64..5 {
+                desk.give(mut controls, .Scan { ticket, path: b"/dead", mode: .Disk })
+                let _ = try gate.arrived.recv()
+            }
+            desk.give(mut controls, .Scan { ticket: 5, path: b"/good", mode: .Disk })
+            stalled_late = desk.is_stalled()
+            gate.opened.close()
+            desk.stop_taking()
+            std.tasks.Task.join_ok(move first)
+            std.tasks.Task.join_ok(move second)
+            std.tasks.Task.join_ok(move third)
+        }
+        controls.close()
+        desk.close()
+    }
+    let Gate { arrived, opened } = move gate
+    std.sync.Channel.release(move arrived)
+    std.sync.Channel.release(move opened)
+    assert answered && !stalled_early && stalled_late
+}
+
+test "leaving waits for the last history entries, but not for ever" {
+    provide {
+        Quiet, Bell, cleanx.scan.Source.Memory(small_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing
+    } {
+        let desk = Desk.open()
+        let controls = Controls.new()
+        desk.give(mut controls, .ClearHistory)
+        let start = std.sys.Clock.now()
+        desk.finish_writing(5_000_000)
+        assert std.sys.Clock.now() - start >= 5_000_000 && desk.is_working()
+        desk.stop_taking()
         controls.close()
         desk.close()
     }

@@ -1,0 +1,65 @@
+namespace cleanx.app.tour
+
+@derive(Copy)
+priv struct Request { stop: Stop = .Home, width: f32 = 1000.0, height: f32 = 700.0 }
+
+priv fn side(text: str, other: f32) -> f32 {
+    let whole = std.text.parse_u64(text) ?? other.to_u64()
+    whole.to_f32()
+}
+
+priv fn read_request(args: [str]) -> Request {
+    let request = Request {}
+    for arg in args {
+        for stop in STOPS { if arg == stop.1 { request.stop = stop.0 } }
+        let sides = std.text.split(arg, "x")
+        if sides.len() == 2 {
+            request.width = side(sides[0], request.width)
+            request.height = side(sides[1], request.height)
+        }
+    }
+    request
+}
+
+priv fn visit(request: Request) -> cleanx.app.State needs { std.sys.Clock, std.tasks.Tasks } {
+    let disk = invented_disk("/home/camille")
+    if request.stop is .Partial | .Gaps { close_folders(mut disk, "/home/camille") }
+    let protected: Vec<Vec<u8>> = if request.stop is .Refused { [b"/", b"/home/camille/.local/share/jeux"] } else { [b"/"] }
+    let changed = std.bytes.of_str("/home/camille/Machines virtuelles/disque 2.qcow2")
+    let known = [entry.clone() for entry in disk.known if !(request.stop is .Erased | .Trashed && entry.path == changed)]
+    provide {
+        std.sys.Process.Test, cleanx.scan.Source.Memory(disk.tree), cleanx.platform.Volumes.Memory(volumes())
+        cleanx.platform.Mounts.Memory(protected), cleanx.platform.Places.Memory([])
+        cleanx.platform.Trash.Memory(known.clone()), cleanx.platform.Remover.Memory(known)
+        cleanx.app.Journal.Memory(cleanx.history.Settings {}, .None)
+    } {
+        let trip = Trip { state: cleanx.app.State.new("") }
+        trip.send(.Resized { w: request.width, h: request.height })
+        trip.reach(request.stop)
+        trip.state
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost } {
+        let request = read_request(std.os.args())
+        show(visit(request), request)
+    }
+}
+
+priv fn show(move start: cleanx.app.State, request: Request) -> u8 needs { ui.WindowHost } {
+    let state = move start
+    let runner = ui.app.Runner.open<ui.app.Main, cleanx.app.Msg>()
+    defer runner.close()
+    let opened = false
+    while runner.next(
+        mut state,
+        { _state, mut shell => shell.window_with(ui.app.MAIN, "CleanX", ui.app.WindowSpec.standard(request.width, request.height)) },
+        { _window, state, mut v => cleanx.app.draw(state, mut v) },
+        { mut _state, move _msg, mut _cmds => () },
+    ) {
+        opened = opened || runner.is_open(ui.app.MAIN)
+        if !opened { return 2 }
+    }
+    if opened { 0 } else { 2 }
+}

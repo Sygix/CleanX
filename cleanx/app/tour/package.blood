@@ -1,0 +1,18 @@
+Package {
+    name: "cleanx.app.tour"
+    caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
+    entry: "cleanx.app.tour.main"
+    deps: [
+        Dep { name: "cleanx.app", caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio], allow_ffi: true }
+        Dep { name: "cleanx.core" }
+        Dep { name: "cleanx.platform", caps: [.Clock, .Env], allow_ffi: true }
+        Dep { name: "cleanx.scan", caps: [.Env, .Fs, .Scheduler], allow_ffi: true }
+        Dep { name: "cleanx.cleanup", caps: [.Clock, .Env] }
+        Dep { name: "cleanx.look", allow_ffi: true }
+        Dep { name: "cleanx.history", caps: [.Clock, .Fs, .Stdio], allow_ffi: true }
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+    ]
+    ffi: Ffi { symbols: ["blood_ui_post_event"] }
+    test_caps: [.Clock, .Env, .Fs, .Process, .Scheduler]
+}

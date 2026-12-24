@@ -1,90 +1,161 @@
 namespace cleanx.app
 
-priv fn draw_home(s: State, mut v: ui.View<Msg>) {
-    let free = s.can_scan()
-    v.row("choose", ui.Box { h: .Hug, gap: GAP, align: .Center }) { mut v =>
-        entry(mut v, "path", "Dossier à analyser", s.home.path) { move text => .TypePath { text } }
-        v.key(.Enter, ui.Mods {}, .ScanTyped)
-        action(mut v, "browse", .Secondary, "Parcourir…", true, .Browse)
-        action(mut v, "scan", .Primary, "Analyser", free && !std.text.trim(s.home.path).is_empty(), .ScanTyped)
-    }
-    v.scroll("lists", ui.Box { h: .Fill, gap: GAP }) { mut v =>
-        v.row("disks", ui.Box { gap: GAP, align: .Center }) { mut v =>
-            say(mut v, "title", .Title, "Disques")
-            action(mut v, "reload", .Secondary, "Actualiser", !(s.home.volumes is .Waiting), .ReloadVolumes)
-        }
-        draw_volumes(s, free, mut v)
-        say(mut v, "recent", .Title, "Activité récente")
-        draw_recent(s, free, mut v)
-    }
-}
+priv const CHOOSE_W: f32 = 218.0
+priv const CARD_W: f32 = 290.0
+priv const HISTORY_W: f32 = 400.0
+priv const BESIDE_FROM_W: f32 = 1100.0
+priv const BROWSER_H: f32 = 280.0
 
-priv fn draw_volumes(s: State, free: bool, mut v: ui.View<Msg>) {
-    match s.home.volumes {
-        .Waiting => say(mut v, "wait", .Muted, "Lecture des disques… Un disque réseau qui ne répond pas peut la retarder.")
-        .Failed(why) => say(mut v, "failed", .Strong, "Disques indisponibles : ${platform_error_text(why)}.")
-        .Ready(volumes) => {
-            if volumes.is_empty() { say(mut v, "none", .Muted, "Aucun disque trouvé.") }
-            for at in 0..volumes.len() {
-                let volume = volumes[at]
-                v.row_at("volume", at, ui.Box { gap: GAP, align: .Center }) { mut v =>
-                    cell(mut v, "name", .Strong, shown(volume.mount_point), .Fixed(240.0))
-                    ui.kit.progress_bar(
-                        mut v, "used", volume.space.used.to_f32() / std.num.max(volume.space.total, 1).to_f32(), 160.0, THEME,
-                    )
-                    let used = cleanx.core.format_bytes(volume.space.used)
-                    let available = cleanx.core.format_bytes(volume.space.available)
-                    cell(mut v, "space", .Body, "$used utilisés, $available disponibles", .Fill)
-                    action(mut v, "scan", .Secondary, "Analyser", free, .ScanVolume { at })
-                }
+priv fn draw_home(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let room = room_of(s)
+    v.row("choose", ui.Box { h: .Hug, gap: cleanx.look.SPACE_S, align: .End }) { mut v =>
+        let path = cleanx.look.Field { label: "Dossier à analyser", value: s.home.path.clone(), hint: "/chemin/du/dossier", size: .Large }
+        cleanx.look.field(mut v, "path", path, room - CHOOSE_W, look) { text => .TypePath { text: text.clone() } }
+        v.on_key(.Enter, ui.Mods {}, .ScanTyped)
+        cleanx.look.button(mut v, "browse", "Parcourir…", cleanx.look.Button { size: .Large }, look, .Browse)
+        let ready = s.can_scan() && !std.text.trim(s.home.path).is_empty()
+        cleanx.look.button(mut v, "scan", "Analyser", cleanx.look.Button { variant: .Primary, size: .Large, state: button_state(ready) }, look, .ScanTyped)
+    }
+    v.scroll("page", ui.Box { h: .Fill }) { mut v =>
+        if room >= BESIDE_FROM_W {
+            v.row("beside", ui.Box { gap: cleanx.look.SPACE_L, align: .Start }) { mut v =>
+                let disks_w = room - HISTORY_W - cleanx.look.SPACE_L
+                v.col("disks", ui.Box { w: .Fixed(disks_w), gap: GAP }) { mut v => draw_disks(s, disks_w, look, mut v) }
+                v.col("past", ui.Box { w: .Fixed(HISTORY_W), gap: GAP }) { mut v => draw_past(s, HISTORY_W, look, mut v) }
+            }
+        } else {
+            v.col("stacked", ui.Box { gap: cleanx.look.SPACE_L }) { mut v =>
+                v.col("disks", ui.Box { gap: GAP }) { mut v => draw_disks(s, room, look, mut v) }
+                v.col("past", ui.Box { gap: GAP }) { mut v => draw_past(s, room, look, mut v) }
             }
         }
     }
 }
 
-priv fn draw_recent(s: State, free: bool, mut v: ui.View<Msg>) {
-    match s.home.recent {
-        .Waiting => say(mut v, "reading", .Muted, "Lecture de l'historique…")
-        .Failed(why) => say(mut v, "unread", .Strong, history_problem(.Read, why))
-        .Ready(events) => {
-            if events.is_empty() { say(mut v, "nothing", .Muted, "Aucune analyse pour l'instant.") }
-            for at in 0..events.len() {
-                let past = events[at]
-                v.row_at("event", at, ui.Box { gap: GAP, align: .Center }) { mut v =>
-                    cell(mut v, "date", .Muted, past.date, .Fixed(130.0))
-                    cell(mut v, "what", .Body, event_text(past.event), .Fill)
-                    if past.event is .Scan(_) { action(mut v, "again", .Secondary, "Analyser", free, .ScanRecent { at }) }
-                }
-            }
-        }
+priv fn draw_heading(title: str, hint: str, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    cleanx.look.words(mut v, "title", title, cleanx.look.Words { variant: .Title }, look)
+    if hint != "" { cleanx.look.words(mut v, "hint", hint, cleanx.look.Words { variant: .Small, quiet: true }, look) }
+}
+
+priv fn kind_label(kind: cleanx.platform.VolumeKind) -> str {
+    match kind {
+        .Local | .Virtual => ""
+        .Removable => "amovible"
+        .Network => "réseau"
     }
 }
 
-priv fn draw_browser(s: State, mut v: ui.View<Msg>) {
-    let .Some(browser) = s.home.browser else { return }
-    ui.kit.dialog(mut v, "browser", true, "Choisir un dossier", THEME, .CloseBrowser) { mut v => draw_folders(s, browser, mut v) }
-}
+priv fn volume_name(at: [u8]) -> str { if at.eq(b"/") { "Système" } else { cleanx.look.display_name(last_name(at)) } }
 
-priv fn draw_folders(s: State, browser: Browser, mut v: ui.View<Msg>) {
-    say(mut v, "at", .Strong, shown(browser.at))
-    v.scroll("names", ui.Box { h: .Fixed(280.0), gap: 4.0 }) { mut v =>
-        match browser.names {
-            .Waiting => say(mut v, "wait", .Muted, "Lecture du dossier… Un disque réseau peut la retarder.")
-            .Failed(why) => say(mut v, "failed", .Strong, "Lecture impossible : ${scan_failure_text(why)}.")
-            .Ready(names) => {
-                if names.is_empty() { say(mut v, "none", .Muted, "Aucun sous-dossier.") }
-                for at in 0..names.len() {
-                    v.row_at("name", at, ui.Box {}) { mut v =>
-                        action(mut v, "open", .Secondary, shown(names[at]), true, .BrowseInto { at })
-                    }
-                }
-            }
-        }
-    }
-    v.row("actions", ui.Box { gap: GAP }) { mut v =>
-        action(mut v, "up", .Secondary, "Dossier parent", above(browser.at) is .Some(_), .BrowseUp)
+priv fn draw_disks(s: State, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    v.row("head", ui.Box { h: .Fixed(TOOLS_H), gap: GAP, align: .Center }) { mut v =>
+        draw_heading("Disques", "", look, mut v)
         v.space()
-        action(mut v, "close", .Secondary, "Annuler", true, .CloseBrowser)
-        action(mut v, "scan", .Primary, "Analyser", s.can_scan() && browser.names is .Ready(_), .ScanBrowsed)
+        let state: cleanx.look.ButtonState = if s.home.volumes is .Waiting { .Busy } else { .Ready }
+        cleanx.look.button(mut v, "reload", "Actualiser", cleanx.look.Button { variant: .Ghost, state, sign: .Some(.Retry) }, look, .ReloadVolumes)
+    }
+    match s.home.volumes {
+        .Waiting => cleanx.look.paragraph(mut v, "wait", "Lecture des disques… Un disque réseau qui ne répond pas peut la retarder.", cleanx.look.Words { quiet: true }, look)
+        .Failed(why) => {
+            let failed = cleanx.look.Banner { variant: .Error, title: "Les disques n’ont pas pu être lus", detail: "${sentence(platform_error_text(why))} Vous pouvez quand même choisir un dossier." }
+            cleanx.look.banner(mut v, "failed", failed, .None, look)
+        }
+        .Ready(volumes) => {
+            if volumes.is_empty() { cleanx.look.paragraph(mut v, "none", "Aucun disque trouvé. Choisissez un dossier ci-dessus.", cleanx.look.Words { quiet: true }, look) }
+            let columns = std.num.clamp(((width + GAP) / (CARD_W + GAP)).to_u64(), 1, 4)
+            let card_w = std.f32.floor((width - GAP * (columns - 1).to_f32()) / columns.to_f32())
+            for line in 0..(volumes.len() + columns - 1) / columns {
+                let first = line * columns
+                v.row_at("line", line, ui.Box { gap: GAP }) { mut v =>
+                    for at in first..std.num.min(first + columns, volumes.len()) { draw_volume(volumes, at, card_w, look, mut v) }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_volume(volumes: [cleanx.platform.Volume], at: u64, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let volume = volumes[at]
+    let shares = volumes.any({ other => other.group == volume.group && other.mount_point != volume.mount_point })
+    let kind = if shares { "espace partagé" } else { kind_label(volume.kind) }
+    let card = cleanx.look.VolumeCard {
+        name: volume_name(volume.mount_point), place: "${shown(volume.mount_point)} · ${if kind == "" { volume.fs } else { kind }}"
+        total: volume.space.total, used: volume.space.used, available: volume.space.available
+    }
+    cleanx.look.volume_card(mut v, "volume $at", card, width, look, .ScanVolume { at })
+}
+
+priv fn draw_past(s: State, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    v.row("head", ui.Box { h: .Fixed(TOOLS_H), gap: GAP, align: .Center }) { mut v =>
+        draw_heading("Activité récente", if s.home.recent is .Ready(events) && !events.is_empty() { "Cliquez sur une analyse pour la relancer." } else { "" }, look, mut v)
+    }
+    cleanx.look.panel(mut v, "card", "", cleanx.look.Panel { width: .Some(width), ..CARD }, .None, look) { mut v => draw_events(s, inside(width), look, mut v) }
+}
+
+priv fn draw_events(s: State, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    match s.home.recent {
+        .Waiting => cleanx.look.words(mut v, "reading", "Lecture de l’historique…", cleanx.look.Words { quiet: true }, look)
+        .Failed(why) => cleanx.look.paragraph(mut v, "unread", history_problem(.Read, why), cleanx.look.Words {}, look)
+        .Ready(events) => {
+            if events.is_empty() {
+                let first = "Aucune analyse pour l’instant. Choisissez un disque ou un dossier pour voir ce qui prend de la place."
+                cleanx.look.paragraph(mut v, "first", first, cleanx.look.Words { quiet: true }, look)
+            }
+            v.col("events", ui.Box {}) { mut v =>
+                for at in 0..events.len() { draw_event(events[at], at, s.can_scan(), width, look, mut v) }
+            }
+        }
+    }
+}
+
+priv fn draw_event(past: PastEvent, at: u64, ready: bool, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    match past.event {
+        .Scan(record) => {
+            let trailing = if record.outcome == .Complete || record.outcome == .Partial { cleanx.core.format_bytes(record.bytes) } else { "" }
+            let row = cleanx.look.Row {
+                title: shown(record.path), detail: "${past.date} · ${scan_word(record.outcome)}", trailing, sign: .Some(.Search)
+                state: if ready { .Ready } else { .Disabled }
+            }
+            cleanx.look.row(mut v, "event $at", row, width, look, .ScanRecent { at })
+        }
+        .Cleanup(record) => {
+            let sign: cleanx.look.Sign = if record.mode == .Trash { .Trash } else { .Erase }
+            let size = if record.mode == .Trash { record.bytes_trashed } else { record.bytes_freed }
+            let entry = cleanx.look.Entry { title: cleanup_words(record), detail: past.date.clone(), trailing: cleanx.core.format_bytes(size), sign }
+            cleanx.look.entry(mut v, "event $at", entry, .None, width, look)
+        }
+    }
+}
+
+priv fn draw_browser(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let .Some(browser) = s.home.browser else { return }
+    let dialog = cleanx.look.Dialog { title: "Choisir un dossier", sign: .Folder, size: .Large }
+    cleanx.look.dialog(mut v, "browser", dialog, look, .CloseBrowser) { mut v => draw_folders(s, browser, look, mut v) }
+}
+
+priv fn draw_folders(s: State, browser: Browser, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let width = cleanx.look.dialog_room(.Large)
+    v.row("at", ui.Box { gap: GAP, align: .Center }) { mut v =>
+        cleanx.look.fitted_words(mut v, "path", shown(browser.at), cleanx.look.Words { variant: .Strong }, width - 160.0, look)
+        v.space()
+        cleanx.look.button(mut v, "up", "Dossier parent", cleanx.look.Button { state: button_state(above(browser.at) is .Some(_)) }, look, .BrowseUp)
+    }
+    v.scroll("names", ui.Box { h: .Fixed(BROWSER_H) }) { mut v =>
+        match browser.names {
+            .Waiting => cleanx.look.paragraph(mut v, "wait", "Lecture du dossier… Un disque réseau peut la retarder.", cleanx.look.Words { quiet: true }, look)
+            .Failed(why) => cleanx.look.paragraph(mut v, "failed", "Lecture impossible : ${scan_failure_text(why)}.", cleanx.look.Words {}, look)
+            .Ready(names) => {
+                if names.is_empty() { cleanx.look.paragraph(mut v, "none", "Aucun sous-dossier.", cleanx.look.Words { quiet: true }, look) }
+                for at in 0..names.len() {
+                    let row = cleanx.look.Row { title: cleanx.look.display_name(names[at]), sign: .Some(.Folder), size: .Small }
+                    cleanx.look.row(mut v, "name $at", row, width - GAP, look, .BrowseInto { at })
+                }
+            }
+        }
+    }
+    v.row("actions", ui.Box { gap: cleanx.look.SPACE_S, justify: .End }) { mut v =>
+        cleanx.look.button(mut v, "close", "Annuler", cleanx.look.Button { variant: .Ghost }, look, .CloseBrowser)
+        let ready = s.can_scan() && browser.names is .Ready(_)
+        cleanx.look.button(mut v, "scan", "Analyser ce dossier", cleanx.look.Button { variant: .Primary, state: button_state(ready) }, look, .ScanBrowsed)
     }
 }

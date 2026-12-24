@@ -1,0 +1,210 @@
+namespace cleanx.app.tour
+
+priv const BASE: str = "/home/camille"
+
+@derive(Copy, Eq, Show)
+pub enum Stop {
+    Home, First, Volumes, Browser, Notices, None, Scan, ScanVolume, Tree, Filtered, Partial, Gaps, Nowhere
+    Empty, Review, Refused, Survey, Confirm, Changed, Cleaning, Trashed, Erased, Settings, Forget
+}
+
+const STOPS: [(Stop, str); 24] = [
+    (.Home, "accueil"), (.First, "accueil-premier"), (.Volumes, "accueil-lecture"), (.Browser, "accueil-parcourir")
+    (.Notices, "accueil-messages"), (.None, "analyse-vide"), (.Scan, "analyse-en-cours"), (.ScanVolume, "analyse-volume")
+    (.Tree, "analyse"), (.Filtered, "analyse-filtre"), (.Partial, "analyse-partielle"), (.Gaps, "analyse-illisibles")
+    (.Nowhere, "analyse-sans-resultat"), (.Empty, "nettoyage-vide"), (.Review, "nettoyage"), (.Refused, "nettoyage-refus")
+    (.Survey, "nettoyage-verification"), (.Confirm, "nettoyage-confirmation"), (.Changed, "nettoyage-change")
+    (.Cleaning, "nettoyage-en-cours"), (.Trashed, "nettoyage-corbeille"), (.Erased, "nettoyage-definitif")
+    (.Settings, "reglages"), (.Forget, "reglages-effacer")
+]
+
+struct Trip { state: cleanx.app.State, orders: Vec<cleanx.app.Order> = [] }
+
+priv fn own_folders() -> cleanx.app.OwnFolders {
+    cleanx.app.OwnFolders { home: .Some(std.bytes.of_str(BASE)), trash: .Only { folder: b"/trash".to_vec() }, data: .Some(b"/data/cleanx".to_vec()) }
+}
+
+fn Trip.send(mut t: Trip, move msg: cleanx.app.Msg) {
+    let cmds = ui.Cmds.new<cleanx.app.Msg>()
+    cleanx.app.update(mut t.state, move msg, mut cmds, mut t.orders)
+}
+
+priv fn Trip.tell(mut t: Trip, move news: cleanx.app.News) {
+    let cmds = ui.Cmds.new<cleanx.app.Msg>()
+    cleanx.app.hear(mut t.state, move news, mut cmds, mut t.orders)
+}
+
+fn Trip.settle(mut t: Trip)
+    needs {
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
+        cleanx.platform.Remover, cleanx.app.Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+    }
+{
+    while !t.orders.is_empty() {
+        let waiting = std.mem.take(mut t.orders)
+        for order in move waiting {
+            if move cleanx.app.carry_out(own_folders(), move order, cleanx.app.Dials.new()) is .Some(news) { t.tell(move news) }
+        }
+    }
+}
+
+priv fn Trip.find(t: Trip, path: str) -> cleanx.core.NodeId {
+    let .Some(a) = t.state.analysis else { return cleanx.core.ROOT }
+    let wanted = std.bytes.of_str("$BASE/$path")
+    let pending: Vec<cleanx.core.NodeId> = [cleanx.core.ROOT]
+    while pending.try_pop() is .Some(id) {
+        if a.tree.path(id) == wanted { return id }
+        for child in a.tree.children(id) { pending.push(child) }
+    }
+    cleanx.core.ROOT
+}
+
+priv fn Trip.mark(mut t: Trip, paths: [str]) {
+    for path in paths { t.send(.Mark { id: t.find(path) }) }
+}
+
+priv const CHOSEN: [str; 5] = [
+    "Machines virtuelles/disque 2.qcow2", "Projets/moteur-3d/target", "Téléchargements/distribution-linux 1.iso", ".cache/paquets", "Vidéos/Montages"
+]
+
+priv fn scanning(stop: Stop) -> cleanx.app.Walk {
+    let whole = stop == .ScanVolume
+    cleanx.app.Walk {
+        ticket: 0
+        path: if whole { b"/home".to_vec() } else { std.bytes.of_str(BASE) }
+        expected: if whole { .Some(431 * GIB) } else { .None }
+        counts: cleanx.scan.Counts { files: 184_302, folders: 21_877, bytes: 263 * GIB, errors: if whole { 3 } else { 0 } }
+        elapsed_ms: 7400
+    }
+}
+
+fn Trip.reach(mut t: Trip, stop: Stop)
+    needs {
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
+        cleanx.platform.Remover, cleanx.app.Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+    }
+{
+    if stop == .Volumes { return }
+    t.orders.push(.ReadVolumes)
+    t.orders.push(.ReadSettings)
+    t.settle()
+    t.tell(.History { found: .Ok(if stop == .First { [] } else { past(std.sys.Clock.wall()) }) })
+    if stop is .Home | .First { return }
+    if stop is .None { t.send(.Go { screen: .Analysis }); return }
+    if stop is .Empty { t.send(.Go { screen: .Cleanup }); return }
+    if stop is .Settings | .Forget {
+        t.send(.Go { screen: .Settings })
+        if stop is .Forget { t.send(.AskClear) }
+        return
+    }
+    t.send(.TypePath { text: BASE })
+    if stop is .Notices {
+        let why: cleanx.scan.ScanFailure = .Denied
+        t.tell(.Written { task: .Record, done: .Err(.Full) })
+        t.state.notices.push(.ScanFailed { path: b"/root/sauvegardes".to_vec(), why })
+        return
+    }
+    if stop is .Browser {
+        t.send(.Browse)
+        t.settle()
+        return
+    }
+    t.send(.ScanTyped)
+    if stop is .Scan | .ScanVolume {
+        t.state.job = .Scanning(scanning(stop))
+        return
+    }
+    t.settle()
+    t.reach_analysis(stop)
+}
+
+priv fn Trip.reach_analysis(mut t: Trip, stop: Stop)
+    needs {
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
+        cleanx.platform.Remover, cleanx.app.Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+    }
+{
+    match stop {
+        .Tree => {
+            t.mark(CHOSEN[..3])
+            t.send(.Select { id: t.find("Vidéos/Vacances 2025/Plage au lever du soleil 1.mp4") })
+        }
+        .Filtered => {
+            t.mark(CHOSEN[..1])
+            t.send(.Map { event: .Pick(1) })
+            t.send(.PickExtension { at: 1 })
+            t.send(.PickMinimum { size: 104_857_600 })
+            t.send(.ShowPanel { panel: .Extensions })
+        }
+        .Partial => t.send(.ViewFolder { id: t.find("Projets") })
+        .Gaps => t.send(.ShowGaps { open: true })
+        .Nowhere => {
+            t.send(.Search { text: "vacances 1999" })
+            t.send(.SearchDue { revision: 1 })
+            t.send(.ShowPanel { panel: .Sizes })
+        }
+        _ => {
+            t.mark(CHOSEN)
+            if stop is .Refused { t.mark([".local"]) }
+            t.send(.Go { screen: .Cleanup })
+            t.settle()
+            t.reach_cleanup(stop)
+        }
+    }
+}
+
+priv fn Trip.reach_cleanup(mut t: Trip, stop: Stop)
+    needs {
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
+        cleanx.platform.Remover, cleanx.app.Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+    }
+{
+    if stop is .Survey | .Confirm | .Changed | .Erased { t.send(.PickMode { mode: .Permanent }) }
+    match stop {
+        .Survey => {
+            t.send(.Clean)
+            t.state.job = .Surveying(cleanx.app.Walk { ticket: 0, counts: cleanx.scan.Counts { files: 131, folders: 4, bytes: 9 * GIB, errors: 0 }, elapsed_ms: 340 })
+        }
+        .Confirm | .Changed | .Erased => {
+            t.send(.Clean)
+            t.look_again(if stop is .Changed { 3 * GIB } else { 0 })
+            if stop is .Erased {
+                t.send(.Answer { answer: .Acknowledge(true) })
+                t.send(.Answer { answer: .Confirm })
+                t.settle()
+            }
+        }
+        .Cleaning => {
+            t.send(.Clean)
+            t.state.job = .Cleaning { ticket: 0, mode: .Trash, total: 5, done: 2, stop: .Keep }
+        }
+        .Trashed => {
+            t.send(.Clean)
+            t.settle()
+        }
+        _ => ()
+    }
+}
+
+priv fn Trip.look_again(mut t: Trip, added: u64) {
+    let waiting = std.mem.take(mut t.orders)
+    for order in move waiting {
+        if order is .Survey { ticket, items } {
+            let survey = cleanx.app.Survey {}
+            for item in items {
+                survey.sizes.push(item.before.bytes)
+                survey.now.bytes += item.before.bytes
+                survey.now.files += item.before.files
+                survey.now.folders += item.before.folders
+            }
+            survey.before = survey.now
+            if added > 0 {
+                survey.now.bytes += added
+                survey.now.files += 2
+                survey.sizes[0] += added
+                survey.changed.push(items[0].path.clone())
+            }
+            t.tell(.Surveyed { ticket, survey })
+        }
+    }
+}

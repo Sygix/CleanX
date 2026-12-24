@@ -1,14 +1,20 @@
 namespace cleanx.app
 
-pub const ROW_H: f32 = 28.0
+priv const ROW_H: f32 = cleanx.look.ROW_H
 pub const MINIMUMS: [u64; 5] = [0, 1_048_576, 10_485_760, 104_857_600, 1_073_741_824]
 pub const SORTS: [cleanx.core.Sort; 3] = [.Largest, .Smallest, .Name]
-priv const LISTED: u64 = 20
+priv const START_H: f32 = 300.0
+priv const LISTED: u64 = 30
+priv const MAPPED: u64 = 80
+priv const TOP_SHARES: u64 = 24
+priv const COLOURED_PART: u64 = 200
 
 pub struct Charts {
-    pub contents: Vec<cleanx.core.NodeId> = []
+    pub tiles: Vec<cleanx.look.MapItem> = []
+    pub tile_ids: Vec<cleanx.core.NodeId> = []
     pub files: Vec<cleanx.core.NodeId> = []
     pub extensions: Vec<cleanx.core.ExtensionShare> = []
+    pub bars: Vec<cleanx.look.BarItem> = []
     pub sizes: Vec<cleanx.core.SizeBucket> = []
 }
 
@@ -20,10 +26,14 @@ pub struct Analysis {
     pub viewed: cleanx.core.NodeId = cleanx.core.ROOT
     pub selected: cleanx.core.NodeId = cleanx.core.ROOT
     pub marked: Set<cleanx.core.NodeId> = Set.new<cleanx.core.NodeId>()
+    pub recoverable: u64 = 0
+    pub hovered: Option<u64> = .None
+    priv holders: Set<cleanx.core.NodeId> = Set.new<cleanx.core.NodeId>()
+    priv whole: Option<Charts> = .None
     pub text: str = ""
     pub filter: cleanx.core.Filter = cleanx.core.Filter {}
     pub sort: cleanx.core.Sort = .Largest
-    pub panel: Panel = .Contents
+    pub panel: Panel = .Map
     pub rows: Vec<cleanx.core.Row> = []
     pub cursor: Option<u64> = .None
     pub list: ui.VList
@@ -40,9 +50,9 @@ priv fn list_of(rows: u64, height: f32) -> ui.VList {
     ui.VList.from(rows, 0, heights, heads, height, ROW_H * 4.0)
 }
 
-pub fn Analysis.new(move tree: cleanx.core.Tree, duration_ms: u64, mode: cleanx.core.SizeMode, list_h: f32) -> Analysis {
+pub fn Analysis.new(move tree: cleanx.core.Tree, duration_ms: u64, mode: cleanx.core.SizeMode) -> Analysis {
     let unreadable = tree.unreadable()
-    let a = Analysis { tree, duration_ms, mode, unreadable, list: list_of(0, list_h), list_h }
+    let a = Analysis { tree, duration_ms, mode, unreadable, list: list_of(0, START_H), list_h: START_H }
     let _ = a.open.insert(cleanx.core.ROOT)
     refresh_rows(mut a)
     refresh_charts(mut a)
@@ -107,18 +117,78 @@ priv fn refresh_rows(mut a: Analysis) {
 priv fn largest_children(a: Analysis) -> Vec<cleanx.core.NodeId> {
     let best: Vec<cleanx.core.NodeId> = []
     for child in a.tree.children(a.viewed) {
-        best.insert_top_k(child, LISTED) { x, y => a.tree.size(x, a.mode) > a.tree.size(y, a.mode) }
+        if a.tree.size(child, a.mode) == 0 { continue }
+        best.insert_top_k(child, MAPPED) { x, y => a.tree.size(x, a.mode) > a.tree.size(y, a.mode) }
     }
     best
 }
 
-priv fn refresh_charts(mut a: Analysis) {
-    a.charts = Charts {
-        contents: largest_children(a)
+priv fn category_at(a: Analysis, id: cleanx.core.NodeId) -> Category {
+    if !a.is_folder(id) { return category_of(cleanx.core.extension(a.tree.name(id))) }
+    if a.tree.size(id, a.mode) < a.tree.size(a.viewed, a.mode) / COLOURED_PART { return .Other }
+    main_category(a.tree.by_extension(id, TOP_SHARES, a.mode))
+}
+
+priv fn tile_of(a: Analysis, id: cleanx.core.NodeId) -> cleanx.look.MapItem {
+    cleanx.look.MapItem {
+        label: cleanx.look.display_name(a.tree.name(id)), size: a.tree.size(id, a.mode), series: category_at(a, id).series()
+    }
+}
+
+priv fn bar_of(share: cleanx.core.ExtensionShare) -> cleanx.look.BarItem {
+    let label = if share.extension.is_empty() { "sans extension" } else { ".${cleanx.look.display_name(share.extension)}" }
+    cleanx.look.BarItem { label, value: share.size, text: cleanx.core.format_bytes(share.size) }
+}
+
+priv fn charts_of(a: Analysis) -> Charts {
+    let tile_ids = largest_children(a)
+    let tiles = [tile_of(a, id) for id in tile_ids]
+    let mapped = tiles.fold(0u64) { sum, tile => sum.saturating_add(tile.size) }
+    let all: u64 = 0
+    let count: u64 = 0
+    for child in a.tree.children(a.viewed) {
+        all = all.saturating_add(a.tree.size(child, a.mode))
+        if a.tree.size(child, a.mode) > 0 { count += 1 }
+    }
+    if all > mapped {
+        let label = amount(count - tile_ids.len(), "autre élément", "autres éléments")
+        tiles.push(cleanx.look.MapItem { label, size: all - mapped, series: .Rest })
+    }
+    let extensions = a.tree.by_extension(a.viewed, LISTED, a.mode)
+    let bars = [bar_of(share) for share in extensions]
+    Charts {
+        tiles
+        tile_ids
         files: a.tree.top_files(a.viewed, LISTED, a.mode)
-        extensions: a.tree.by_extension(a.viewed, LISTED, a.mode)
+        extensions
+        bars
         sizes: a.tree.size_histogram(a.viewed, a.mode)
     }
+}
+
+priv fn refresh_charts(mut a: Analysis) {
+    a.whole = .None
+    a.hovered = .None
+    a.charts = charts_of(a)
+}
+
+pub fn Analysis.selected_tile(a: Analysis) -> Option<u64> {
+    let at = a.selected
+    loop {
+        let .Some(above) = a.tree.parent(at) else { return .None }
+        if above == a.viewed { return a.charts.tile_ids.find_index({ id => id == at }) }
+        at = above
+    }
+}
+
+pub fn Analysis.selected_extension(a: Analysis) -> Option<u64> {
+    let .Some(wanted) = a.filter.extension else { return .None }
+    a.charts.extensions.find_index({ share => share.extension == wanted })
+}
+
+pub fn Analysis.selected_bucket(a: Analysis) -> Option<u64> {
+    if a.filter.min == 0 && a.filter.max == std.u64.MAX { return .None }
+    a.charts.sizes.find_index({ bucket => bucket.min == a.filter.min && bucket.max == a.filter.max })
 }
 
 priv fn reveal(mut a: Analysis) {
@@ -147,8 +217,15 @@ priv fn open_above(mut a: Analysis, id: cleanx.core.NodeId) -> bool {
 
 priv fn view(mut a: Analysis, folder: cleanx.core.NodeId) {
     if a.viewed == folder { return }
+    let was_whole = a.viewed == cleanx.core.ROOT
     a.viewed = folder
-    refresh_charts(mut a)
+    a.hovered = .None
+    if folder == cleanx.core.ROOT && a.whole is .Some(_) {
+        if move std.mem.replace(mut a.whole, .None) is .Some(charts) { a.charts = charts }
+        return
+    }
+    let before = std.mem.replace(mut a.charts, charts_of(a))
+    if was_whole { a.whole = .Some(before) }
 }
 
 pub fn Analysis.select(mut a: Analysis, id: cleanx.core.NodeId) {
@@ -156,7 +233,7 @@ pub fn Analysis.select(mut a: Analysis, id: cleanx.core.NodeId) {
     a.selected = id
     if !a.is_under(id, a.viewed) { view(mut a, a.tree.parent(id) ?? id) }
     if open_above(mut a, id) { refresh_rows(mut a) } else { a.cursor = row_of(a, id) }
-    if a.cursor is .None { clear_filter(mut a) }
+    if a.cursor is .None { a.clear_filter(.All) }
     reveal(mut a)
 }
 
@@ -164,6 +241,7 @@ pub fn Analysis.view_folder(mut a: Analysis, id: cleanx.core.NodeId) {
     if !a.tree.contains(id) { return }
     let folder = if a.is_folder(id) { id } else { a.tree.parent(id) ?? id }
     view(mut a, folder)
+    if !a.is_open(folder) { a.toggle(folder) }
     if !a.is_under(a.selected, folder) { a.select(folder) }
 }
 
@@ -176,11 +254,13 @@ priv fn folders_of(tree: cleanx.core.Tree) -> Set<cleanx.core.NodeId> {
     folders
 }
 
-priv fn apply_filter(mut a: Analysis, min: u64, max: u64) {
-    let wanted = std.bytes.of_str(std.text.trim(a.text))
-    if wanted == a.filter.text && min == a.filter.min && max == a.filter.max { return }
-    let was_searching = !a.filter.is_empty()
-    a.filter = cleanx.core.Filter { text: wanted, min, max }
+priv fn set_filter(mut a: Analysis, move filter: cleanx.core.Filter) {
+    let before = a.filter
+    if filter.text == before.text && filter.min == before.min && filter.max == before.max && filter.extension == before.extension {
+        return
+    }
+    let was_searching = !before.is_empty()
+    a.filter = filter
     if a.filter.is_empty() {
         a.open_in_search = Set.new<cleanx.core.NodeId>()
         let _ = open_above(mut a, a.selected)
@@ -188,12 +268,22 @@ priv fn apply_filter(mut a: Analysis, min: u64, max: u64) {
         a.open_in_search = folders_of(a.tree)
     }
     refresh_rows(mut a)
+    if a.cursor is .None { let _ = a.list.scroll_to(0) }
     reveal(mut a)
 }
 
-priv fn clear_filter(mut a: Analysis) {
-    a.text = ""
-    apply_filter(mut a, 0, std.u64.MAX)
+pub fn Analysis.clear_filter(mut a: Analysis, part: FilterPart) {
+    let filter = a.filter.clone()
+    if part == .Text || part == .All {
+        a.text = ""
+        filter.text = []
+    }
+    if part == .Size || part == .All {
+        filter.min = 0
+        filter.max = std.u64.MAX
+    }
+    if part == .Extension || part == .All { filter.extension = .None }
+    set_filter(mut a, filter)
 }
 
 pub fn Analysis.type_search(mut a: Analysis, text: str) -> u64 {
@@ -203,15 +293,33 @@ pub fn Analysis.type_search(mut a: Analysis, text: str) -> u64 {
 }
 
 pub fn Analysis.apply_search(mut a: Analysis, revision: u64) {
-    if revision == a.revision { apply_filter(mut a, a.filter.min, a.filter.max) }
+    if revision != a.revision { return }
+    let text = std.bytes.of_str(std.text.trim(a.text))
+    set_filter(mut a, cleanx.core.Filter { text, ..a.filter.clone() })
 }
 
-pub fn Analysis.set_range(mut a: Analysis, min: u64, max: u64) { apply_filter(mut a, min, max) }
+pub fn Analysis.set_range(mut a: Analysis, min: u64, max: u64) {
+    set_filter(mut a, cleanx.core.Filter { min, max, ..a.filter.clone() })
+}
 
 pub fn Analysis.keep_bucket(mut a: Analysis, at: u64) {
     if at >= a.charts.sizes.len() { return }
+    if a.selected_bucket() == .Some(at) {
+        a.clear_filter(.Size)
+        return
+    }
     let bucket = a.charts.sizes[at]
-    apply_filter(mut a, bucket.min, bucket.max)
+    a.set_range(bucket.min, bucket.max)
+}
+
+pub fn Analysis.keep_extension(mut a: Analysis, at: u64) {
+    if at >= a.charts.extensions.len() { return }
+    if a.selected_extension() == .Some(at) {
+        a.clear_filter(.Extension)
+        return
+    }
+    let extension = a.charts.extensions[at].extension.clone()
+    set_filter(mut a, cleanx.core.Filter { extension: .Some(extension), ..a.filter.clone() })
 }
 
 pub fn Analysis.scroll(mut a: Analysis, dy: f32) { let _ = a.list.scroll_by(dy) }
@@ -249,9 +357,40 @@ pub fn Analysis.toggle(mut a: Analysis, id: cleanx.core.NodeId) {
     refresh_rows(mut a)
 }
 
+priv fn refresh_marks(mut a: Analysis) {
+    let ids = a.marked.items()
+    let holders: Set<cleanx.core.NodeId> = Set.new<cleanx.core.NodeId>()
+    for id in ids {
+        let at = id
+        while a.tree.parent(at) is .Some(above) {
+            if !holders.insert(above) { break }
+            at = above
+        }
+    }
+    a.holders = holders
+    a.recoverable = a.tree.reclaimable(ids)
+}
+
 pub fn Analysis.mark(mut a: Analysis, id: cleanx.core.NodeId) {
-    if !a.tree.contains(id) { return }
-    if !a.marked.remove(id) { let _ = a.marked.insert(id) }
+    if !a.tree.contains(id) || id == cleanx.core.ROOT || a.is_covered(id) { return }
+    if !a.marked.remove(id) {
+        if a.holders.contains(id) {
+            let inside = [other for other in a.marked.items() if a.is_under(other, id)]
+            for other in inside { let _ = a.marked.remove(other) }
+        }
+        let _ = a.marked.insert(id)
+    }
+    refresh_marks(mut a)
+}
+
+pub fn Analysis.unmark_all(mut a: Analysis) {
+    a.marked.clear()
+    refresh_marks(mut a)
+}
+
+pub fn Analysis.check_of(a: Analysis, id: cleanx.core.NodeId) -> ui.kit.CheckState {
+    if a.marked.contains(id) || a.is_covered(id) { return .Checked }
+    if a.holders.contains(id) { .Indeterminate } else { .Unchecked }
 }
 
 priv fn move_cursor(mut a: Analysis, to: u64) {
@@ -259,45 +398,52 @@ priv fn move_cursor(mut a: Analysis, to: u64) {
     a.select(a.rows[std.num.min(to, a.rows.len() - 1)].id)
 }
 
-priv fn toggle_selected(mut a: Analysis) {
-    let selected = a.selected
-    a.toggle(selected)
+pub fn Analysis.show_selected(mut a: Analysis) { reveal(mut a) }
+
+pub fn Analysis.shows_selected(a: Analysis) -> bool {
+    let seen = a.list.shown()
+    if a.cursor is .Some(at) { at >= seen.first && at < seen.end } else { false }
 }
 
-priv fn collapse_or_leave(mut a: Analysis) {
-    if a.is_folder(a.selected) && a.is_open(a.selected) {
-        toggle_selected(mut a)
-    } else if a.tree.parent(a.selected) is .Some(above) {
-        a.select(above)
-    }
-}
-
-priv fn expand_or_enter(mut a: Analysis, row: u64) {
-    if !a.is_folder(a.selected) { return }
-    if a.is_open(a.selected) { move_cursor(mut a, row + 1) } else { toggle_selected(mut a) }
-}
-
-pub fn Analysis.press(mut a: Analysis, key: TreeKey) {
-    let row = a.cursor ?? 0
+pub fn Analysis.apply_row(mut a: Analysis, at: u64, event: cleanx.look.RowEvent) {
+    if at >= a.rows.len() { return }
+    let id = a.rows[at].id
     let page = std.num.max((a.list_h / ROW_H).to_u64(), 2) - 1
-    match key {
-        .Up => move_cursor(mut a, row.saturating_sub(1))
-        .Down => move_cursor(mut a, if a.cursor is .None { 0 } else { row + 1 })
-        .PageUp => move_cursor(mut a, row.saturating_sub(page))
-        .PageDown => move_cursor(mut a, row + page)
+    match event {
+        .Select => a.select(id)
+        .Open => a.view_folder(id)
+        .Toggle => {
+            a.toggle(id)
+            a.select(id)
+        }
+        .Check => {
+            a.select(id)
+            a.mark(id)
+        }
+        .Previous => move_cursor(mut a, at.saturating_sub(1))
+        .Next => move_cursor(mut a, at + 1)
+        .Parent => a.select(a.tree.parent(id) ?? id)
+        .PageUp => move_cursor(mut a, at.saturating_sub(page))
+        .PageDown => move_cursor(mut a, at + page)
         .First => move_cursor(mut a, 0)
-        .Last => move_cursor(mut a, a.rows.len().saturating_sub(1))
-        .Collapse => collapse_or_leave(mut a)
-        .Expand => expand_or_enter(mut a, row)
-        .Mark => {
-            let selected = a.selected
-            a.mark(selected)
-        }
-        .Enter => {
-            let selected = a.selected
-            a.view_folder(selected)
-        }
+        .Last => move_cursor(mut a, a.rows.len() - 1)
+        .Scroll { dy } => a.scroll(dy)
+        .Leave { .. } => ()
     }
+}
+
+pub fn Analysis.apply_map(mut a: Analysis, event: cleanx.look.MapEvent) {
+    let at = match event {
+        .Hover(over) => {
+            a.hovered = over
+            return
+        }
+        .Pick(at) | .Open(at) => at
+    }
+    if at >= a.charts.tile_ids.len() { return }
+    let id = a.charts.tile_ids[at]
+    a.select(id)
+    if event is .Open(_) && a.is_folder(id) { a.view_folder(id) }
 }
 
 priv fn first_present(a: Analysis, trail: Vec<cleanx.core.NodeId>) -> cleanx.core.NodeId {
@@ -318,6 +464,7 @@ pub fn Analysis.forget(mut a: Analysis, gone: Vec<cleanx.cleanup.Gone>) {
     a.viewed = first_present(a, viewed)
     let tree = a.tree
     a.marked.retain { id => tree.contains(id) }
+    refresh_marks(mut a)
     a.unreadable = a.tree.unreadable()
     refresh_rows(mut a)
     refresh_charts(mut a)

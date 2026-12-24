@@ -4,15 +4,30 @@ priv const ROOT_KEY: str = "root"
 
 priv fn page_id() -> ui.Id { ui.key(ROOT_KEY).child("page") }
 
-priv fn dialog_id(name: str) -> ui.Id { ui.key(ROOT_KEY).child(name).child("center").child("middle").child("panel") }
+priv fn answer_id(dialog: str, key: str) -> ui.Id {
+    cleanx.look.control_id(cleanx.look.dialog_body_id(ui.key(ROOT_KEY).child(dialog)).child("actions"), key)
+}
 
-pub fn path_id() -> ui.Id { page_id().child("choose").child("path") }
-pub fn browse_id() -> ui.Id { page_id().child("choose").child("browse") }
-pub fn browser_close_id() -> ui.Id { dialog_id("browser").child("actions").child("close") }
-pub fn cancel_id() -> ui.Id { page_id().child("job").child("cancel") }
-pub fn tree_id() -> ui.Id { page_id().child("body").child("left").child("tree") }
-pub fn clean_id() -> ui.Id { page_id().child("actions").child("clean") }
-pub fn confirm_cancel_id() -> ui.Id { dialog_id("confirm").child("actions").child("keep") }
-pub fn report_close_id() -> ui.Id { page_id().child("actions").child("close") }
-pub fn clear_id() -> ui.Id { page_id().child("history").child("clear") }
-pub fn clear_cancel_id() -> ui.Id { dialog_id("forget").child("actions").child("keep") }
+priv fn details_id() -> ui.Id { page_id().child("body").child("right").child("details") }
+
+pub fn path_id() -> ui.Id { cleanx.look.field_id(page_id().child("choose"), "path") }
+pub fn browse_id() -> ui.Id { cleanx.look.control_id(page_id().child("choose"), "browse") }
+pub fn browser_close_id() -> ui.Id { answer_id("browser", "close") }
+pub fn cancel_scan_id() -> ui.Id {
+    cleanx.look.control_id(page_id().child("job").child("scan").child("facts").child("head"), "cancel")
+}
+pub fn cancel_clean_id() -> ui.Id { cleanx.look.control_id(page_id().child("job").child("clean").child("head"), "cancel") }
+pub fn tree_id() -> ui.Id { page_id().child("body").child("tree").child("list").child("rows") }
+pub fn sort_id() -> ui.Id { page_id().child("tools").child("sort").index(0).child("hit") }
+pub fn panel_id(s: State) -> ui.Id {
+    if shape_of(s).kind == .Compact { return details_id().child("tabs").index(0).child("hit") }
+    cleanx.look.map_id(page_id().child("body").child("right").child("map"), "treemap")
+}
+pub fn gaps_id() -> ui.Id { cleanx.look.control_id(page_id().child("partial").child("banner"), "action") }
+pub fn gaps_close_id() -> ui.Id { answer_id("gaps", "close") }
+pub fn clean_id() -> ui.Id { cleanx.look.control_id(page_id().child("actions"), "clean") }
+pub fn confirm_cancel_id() -> ui.Id { cleanx.look.confirm_cancel_id(ui.key(ROOT_KEY).child("confirm")) }
+pub fn report_close_id() -> ui.Id { cleanx.look.control_id(page_id().child("actions"), "back") }
+pub fn clear_id() -> ui.Id { cleanx.look.control_id(page_id().child("cards").child("history"), "clear") }
+pub fn clear_cancel_id() -> ui.Id { answer_id("forget", "keep") }
+pub fn review_id() -> ui.Id { cleanx.look.control_id(page_id().child("choice").child("choice"), "review") }

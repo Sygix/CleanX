@@ -9,24 +9,29 @@ pub struct Dials {
 
 pub fn Dials.new() -> Dials { Dials { scan: cleanx.scan.Progress.new(), cleanup: cleanx.cleanup.Progress.new() } }
 
-pub fn carry_out(own: OwnFolders, order: Order, dials: Dials) -> Option<News>
+pub fn carry_out(own: OwnFolders, move order: Order, dials: Dials) -> Option<News>
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover,
-        Journal, std.sys.Clock, std.tasks.Tasks
+        Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
-    match order {
+    match move order {
         .ReadVolumes => .Some(.Volumes { found: try cleanx.platform.Volumes.list() })
         .ReadFolder { request, path } => .Some(.Folder { request, found: try cleanx.scan.subfolders(path) })
         .ReadGuard { request, root } => .Some(.Guard { request, found: try read_guard(own, root) })
-        .Scan { ticket, path } => .Some(.Scanned(timed_scan(ticket, path, dials.scan)))
+        .Study { request, analysis, study } => .Some(carry_study(request, analysis, study))
+        .Scan { ticket, path, mode } => .Some(.Scanned(timed_scan(ticket, path, mode, dials.scan)))
         .Survey { ticket, items } => .Some(.Surveyed { ticket, survey: survey_again(items, dials.scan) })
         .Clean { ticket, plan, mode } => .Some(.Cleaned { ticket, report: cleanx.cleanup.execute(plan, mode, dials.cleanup) })
         .StopScan { .. } | .StopCleaning { .. } => .None
         .ReadHistory => .Some(.History { found: try past_events() })
         .ReadSettings => .Some(.Settings { found: try Journal.settings() })
+        .ReadMotion => .Some(.Motion { pref: desktop_motion() })
         .SaveSettings { settings } => .Some(.Written { task: .SaveSettings, done: try Journal.save_settings(settings) })
         .RecordScan { record } => .Some(.Written { task: .Record, done: try Journal.record_scan(record) })
+        .RecordCancelled { path, counts, elapsed_ms } => {
+            .Some(.Written { task: .Record, done: try Journal.record_scan(cancelled_scan(path, counts, elapsed_ms)) })
+        }
         .RecordCleanup { record } => .Some(.Written { task: .Record, done: try Journal.record_cleanup(record) })
         .ClearHistory => .Some(.Written { task: .Clear, done: try Journal.clear() })
     }
@@ -49,51 +54,111 @@ priv fn past_events() -> Vec<PastEvent> needs { Journal, std.sys.Clock } fails {
     past
 }
 
-priv fn timed_scan(ticket: u64, path: Vec<u8>, progress: cleanx.scan.Progress) -> ScanRun
+priv fn carry_study(request: u64, move analysis: Analysis, move study: Study) -> News {
+    let lesson: Lesson = match move study {
+        .Plan { mode, guard } => .Planned(review_of(analysis, mode, guard))
+        .Forget { gone } => {
+            analysis.forget(gone)
+            .Refreshed
+        }
+        .Measure { mode } => {
+            analysis.set_mode(mode)
+            .Refreshed
+        }
+    }
+    .Studied { request, analysis, lesson }
+}
+
+priv fn surveyed(tree: cleanx.core.Tree, plan: cleanx.cleanup.Plan) -> Vec<Surveyed> {
+    [Surveyed { path: item.path.clone(), is_folder: item.expect.dir, before: tree.contents(item.id) } for item in plan.items()]
+}
+
+priv fn review_of(a: Analysis, mode: cleanx.cleanup.Mode, guard: cleanx.cleanup.Guard) -> Review {
+    let plan = cleanx.cleanup.plan(a.tree, a.marked.items(), guard)
+    let items = plan.items()
+    let largest_first = [at for at in 0u64..items.len()]
+    largest_first.sort_by { x, y => items[y].size.cmp(items[x].size) }
+    let seen = surveyed(a.tree, plan)
+    Review { plan, mode, largest_first, seen }
+}
+
+priv fn cancelled_scan(path: [u8], counts: cleanx.scan.Counts, elapsed_ms: u64) -> cleanx.history.ScanRecord needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    cleanx.history.ScanRecord {
+        path: path.to_vec()
+        started_at: std.time.Timestamp { ns: now.ns - elapsed_ms.to_i64() * 1_000_000 }
+        duration_ms: elapsed_ms
+        outcome: .Cancelled
+        bytes: counts.bytes
+        files: counts.files
+        folders: counts.folders
+        errors: counts.errors
+    }
+}
+
+priv fn timed_scan(ticket: u64, move path: Vec<u8>, mode: cleanx.core.SizeMode, progress: cleanx.scan.Progress) -> ScanRun
     needs { cleanx.scan.Source, std.sys.Clock, std.tasks.Tasks }
 {
     let started_at = std.sys.Clock.wall()
     let start = std.sys.Clock.now()
     let outcome = cleanx.scan.run(path, cleanx.scan.ScanOptions {}, progress)
     let duration_ms = std.sys.Clock.now().saturating_sub(start) / 1_000_000
-    ScanRun { ticket, path: path.clone(), started_at, duration_ms, counts: progress.counts(), outcome }
+    let found: Found = match move outcome {
+        .Complete(tree) | .Partial(tree) => .Tree(Analysis.new(tree, duration_ms, mode))
+        .Cancelled => .Cancelled
+        .Failed(why) => .Failed(why)
+    }
+    ScanRun { ticket, path, started_at, duration_ms, counts: progress.counts(), found }
 }
 
-priv fn add(a: Tally, b: Tally) -> Tally {
-    Tally { bytes: a.bytes.saturating_add(b.bytes), files: a.files + b.files, folders: a.folders + b.folders }
+priv fn sum(a: cleanx.core.Contents, b: cleanx.core.Contents) -> cleanx.core.Contents {
+    cleanx.core.Contents {
+        bytes: a.bytes.saturating_add(b.bytes), files: a.files + b.files, folders: a.folders + b.folders, seal: a.seal.wrapping_add(b.seal)
+    }
+}
+
+priv struct Look { now: cleanx.core.Contents = cleanx.core.Contents {}, unreadable: u64 = 0 }
+
+priv fn look_in_folder(path: [u8], progress: cleanx.scan.Progress) -> Look needs { cleanx.scan.Source, std.tasks.Tasks } {
+    match move cleanx.scan.run(path, cleanx.scan.ScanOptions {}, progress) {
+        .Complete(tree) | .Partial(tree) => Look { now: tree.contents(cleanx.core.ROOT), unreadable: tree.unreadable().len() }
+        .Cancelled => Look {}
+        .Failed(_) => Look { unreadable: 1 }
+    }
+}
+
+priv struct Shelf { folder: Vec<u8>, files: Map<Vec<u8>, cleanx.core.Contents> }
+
+priv fn shelf_of(move folder: Vec<u8>) -> Shelf needs { cleanx.scan.Source } {
+    let files: Map<Vec<u8>, cleanx.core.Contents> = Map.new()
+    let found = cleanx.scan.files_in(folder) catch { _ => [] }
+    for entry in found { let _ = files.insert(entry.name.clone(), entry.contents()) }
+    Shelf { folder, files }
 }
 
 priv fn survey_again(items: Vec<Surveyed>, progress: cleanx.scan.Progress) -> Survey
     needs { cleanx.scan.Source, std.tasks.Tasks }
 {
     let survey = Survey {}
+    let shelf = Shelf { folder: [], files: Map.new() }
     for item in items {
-        survey.before = add(survey.before, item.before)
-        let now = item.before
-        if item.is_folder && !progress.is_cancelled() {
-            match move cleanx.scan.run(item.path, cleanx.scan.ScanOptions {}, progress) {
-                .Complete(tree) => now = tally_of(tree)
-                .Partial(tree) => {
-                    now = tally_of(tree)
-                    survey.unreadable += tree.unreadable().len()
-                }
-                .Cancelled => ()
-                .Failed(_) => {
-                    now = Tally {}
-                    survey.unreadable += 1
-                }
+        if progress.is_cancelled() { break }
+        let look = Look {}
+        if item.is_folder {
+            look = look_in_folder(item.path, progress)
+        } else {
+            let folder = above(item.path) ?? []
+            if folder != shelf.folder { shelf = shelf_of(move folder) }
+            look = match shelf.files.get_cloned(last_name(item.path).to_vec()) {
+                .Some(now) => Look { now }
+                .None => Look { unreadable: 1 }
             }
         }
-        survey.now = add(survey.now, now)
-        if now != item.before { survey.changed.push(item.path.clone()) }
+        survey.unreadable += look.unreadable
+        survey.before = sum(survey.before, item.before)
+        survey.now = sum(survey.now, look.now)
+        survey.sizes.push(look.now.bytes)
+        if look.now != item.before { survey.changed.push(item.path.clone()) }
     }
     survey
-}
-
-priv fn tally_of(tree: cleanx.core.Tree) -> Tally {
-    Tally {
-        bytes: tree.size(cleanx.core.ROOT, .Disk)
-        files: tree.file_count(cleanx.core.ROOT)
-        folders: tree.dir_count(cleanx.core.ROOT) + 1
-    }
 }

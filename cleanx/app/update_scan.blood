@@ -1,14 +1,22 @@
 namespace cleanx.app
 
+priv fn expected_bytes(s: State, path: [u8]) -> Option<u64> {
+    let .Ready(volumes) = s.home.volumes else { return .None }
+    let .Some(at) = volumes.find_index({ volume => volume.mount_point.view_of().eq(path) }) else { return .None }
+    let group = volumes[at].group.clone()
+    if volumes.any({ other => other.group == group && !other.mount_point.view_of().eq(path) }) { return .None }
+    .Some(volumes[at].space.used)
+}
+
 pub fn start_scan(mut s: State, move path: Vec<u8>, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
     if path.is_empty() || !s.can_scan() { return }
     let ticket = take_ticket(mut s)
-    orders.push(.Scan { ticket, path: path.clone() })
+    orders.push(.Scan { ticket, path: path.clone(), mode: s.settings.size_mode })
     s.home.path = std.text.from_utf8_lossy(path)
     s.home.browser = .None
-    s.job = .Scanning { ticket, path, counts: cleanx.scan.Counts {}, stop: .Keep }
+    s.job = .Scanning(Walk { ticket, expected: expected_bytes(s, path), path })
     s.screen = .Analysis
-    cmds.focus(cancel_id())
+    cmds.focus(cancel_scan_id())
 }
 
 priv fn scan_volume(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {

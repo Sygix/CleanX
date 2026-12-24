@@ -9,7 +9,8 @@ pub fn hear(mut s: State, move news: News, mut cmds: ui.Cmds<Msg>, mut orders: V
             }
         }
         .Folder { request, found } => hear_folder(mut s, request, found)
-        .Guard { request, found } => hear_guard(mut s, request, found)
+        .Guard { request, found } => hear_guard(mut s, request, found, mut orders)
+        .Studied { request, analysis, lesson } => hear_lesson(mut s, request, analysis, lesson, mut cmds, mut orders)
         .Scanned(run) => hear_scan(mut s, run, mut cmds, mut orders)
         .Surveyed { ticket, survey } => hear_survey(mut s, ticket, survey, mut cmds)
         .Cleaned { ticket, report } => hear_cleanup(mut s, ticket, report, mut cmds, mut orders)
@@ -19,7 +20,11 @@ pub fn hear(mut s: State, move news: News, mut cmds: ui.Cmds<Msg>, mut orders: V
                 .Err(why) => .Failed(why)
             }
         }
-        .Settings { found } => hear_settings(mut s, found)
+        .Settings { found } => {
+            hear_settings(mut s, found)
+            measure(mut s, mut orders)
+        }
+        .Motion { pref } => { s.motion = pref }
         .Written { task, done } => {
             if done is .Err(why) { notify(mut s, .History { task, why }) }
             if task == .Clear && done is .Ok(_) { notify(mut s, .HistoryCleared) }
@@ -40,28 +45,39 @@ priv fn hear_folder(
     }
 }
 
-priv fn hear_guard(mut s: State, request: u64, move found: Result<cleanx.cleanup.Guard, GuardFailure>) {
+priv fn hear_guard(mut s: State, request: u64, move found: Result<cleanx.cleanup.Guard, GuardFailure>, mut orders: Vec<Order>) {
     let .Waiting { request: expected, mode } = s.cleanup else { return }
     if request != expected { return }
     match move found {
-        .Ok(guard) => plan_with(mut s, guard, mode)
+        .Ok(guard) => { if !lend(mut s, .Plan { mode, guard }, mut orders) { s.cleanup = .Empty } }
         .Err(why) => { s.cleanup = .Unavailable { why } }
     }
+}
+
+priv fn hear_lesson(
+    mut s: State, request: u64, move analysis: Analysis, move lesson: Lesson, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>,
+) {
+    if s.lent != .Some(request) { return }
+    s.lent = .None
+    s.analysis = .Some(analysis)
+    fit_list(mut s)
+    if move lesson is .Planned(review) && s.cleanup is .Waiting { .. } { s.cleanup = .Ready(review) }
+    measure(mut s, mut orders)
+    if s.screen == .Cleanup && s.cleanup is .Empty { review(mut s, mut orders) }
+    if s.screen == .Analysis && !(s.job is .Scanning(_)) { focus_tree(s, mut cmds) }
 }
 
 priv fn hear_settings(mut s: State, move found: Result<cleanx.history.Settings, cleanx.history.StoreError>) {
     match move found {
         .Ok(settings) => {
-            if s.settings_origin == .Chosen { return }
             s.settings = settings
-            s.settings_origin = .Stored
-            s.with_analysis { mut a => a.set_mode(settings.size_mode) }
+            s.settings_read = true
         }
         .Err(why) => notify(mut s, .History { task: .ReadSettings, why })
     }
 }
 
-priv fn record_of(run: ScanRun, stop: Stop) -> cleanx.history.ScanRecord {
+priv fn record_of(run: ScanRun) -> cleanx.history.ScanRecord {
     let record = cleanx.history.ScanRecord {
         path: run.path.clone()
         started_at: run.started_at
@@ -72,13 +88,12 @@ priv fn record_of(run: ScanRun, stop: Stop) -> cleanx.history.ScanRecord {
         folders: run.counts.folders
         errors: run.counts.errors
     }
-    if stop != .Keep { return record }
-    match run.outcome {
-        .Complete(tree) => cleanx.history.ScanRecord {
-            path: tree.path(cleanx.core.ROOT), bytes: tree.size(cleanx.core.ROOT, .Disk), outcome: .Complete, ..record
-        }
-        .Partial(tree) => cleanx.history.ScanRecord {
-            path: tree.path(cleanx.core.ROOT), bytes: tree.size(cleanx.core.ROOT, .Disk), outcome: .Partial, ..record
+    match run.found {
+        .Tree(a) => cleanx.history.ScanRecord {
+            path: a.tree.path(cleanx.core.ROOT)
+            bytes: a.tree.size(cleanx.core.ROOT, .Disk)
+            outcome: if a.unreadable.is_empty() { .Complete } else { .Partial }
+            ..record
         }
         .Cancelled => record
         .Failed(_) => cleanx.history.ScanRecord { outcome: .Failed, ..record }
@@ -86,34 +101,32 @@ priv fn record_of(run: ScanRun, stop: Stop) -> cleanx.history.ScanRecord {
 }
 
 priv fn hear_scan(mut s: State, move run: ScanRun, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
-    let .Scanning { ticket, stop, .. } = s.job else { return }
-    if ticket != run.ticket { return }
+    let .Scanning(scan) = s.job else { return }
+    if scan.ticket != run.ticket { return }
     s.job = .Idle
-    orders.push(.RecordScan { record: record_of(run, stop) })
-    let ScanRun { path, duration_ms, outcome, .. } = move run
-    if stop == .Leave { cmds.quit() }
-    if stop != .Keep {
-        abandon(mut s, .ScanCancelled { path }, mut cmds)
-        return
-    }
-    match move outcome {
-        .Complete(tree) | .Partial(tree) => {
-            s.analysis = .Some(Analysis.new(tree, duration_ms, s.settings.size_mode, tree_height(s)))
+    orders.push(.RecordScan { record: record_of(run) })
+    let ScanRun { path, found, .. } = move run
+    match move found {
+        .Tree(analysis) => {
+            s.analysis = .Some(analysis)
+            s.lent = .None
             s.cleanup = .Empty
-            if s.screen == .Analysis { cmds.focus(tree_id()) }
+            s.cleaning = .None
+            fit_list(mut s)
+            measure(mut s, mut orders)
+            if s.screen == .Analysis { focus_tree(s, mut cmds) }
         }
-        .Cancelled => abandon(mut s, .ScanCancelled { path }, mut cmds)
-        .Failed(why) => abandon(mut s, .ScanFailed { path, why }, mut cmds)
+        .Cancelled => abandon(mut s, .ScanCancelled { path }, mut cmds, mut orders)
+        .Failed(why) => abandon(mut s, .ScanFailed { path, why }, mut cmds, mut orders)
     }
-    let list_h = tree_height(s)
-    s.with_analysis { mut a => a.set_list_height(list_h) }
 }
 
-priv fn abandon(mut s: State, move notice: Notice, mut cmds: ui.Cmds<Msg>) {
+priv fn abandon(mut s: State, move notice: Notice, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
     notify(mut s, notice)
+    if s.screen == .Cleanup { review(mut s, mut orders) }
     if s.screen != .Analysis { return }
-    if s.analysis is .Some(_) {
-        cmds.focus(tree_id())
+    if s.analysis is .Some(_) || s.lent is .Some(_) {
+        focus_tree(s, mut cmds)
     } else {
         s.screen = .Home
         cmds.focus(path_id())
@@ -121,17 +134,16 @@ priv fn abandon(mut s: State, move notice: Notice, mut cmds: ui.Cmds<Msg>) {
 }
 
 priv fn hear_survey(mut s: State, ticket: u64, move survey: Survey, mut cmds: ui.Cmds<Msg>) {
-    let .Surveying { ticket: expected, stop, .. } = s.job else { return }
-    if ticket != expected { return }
+    let .Surveying(second) = s.job else { return }
+    if ticket != second.ticket { return }
     s.job = .Idle
-    if stop == .Leave { cmds.quit() }
-    if stop != .Keep {
-        if s.screen == .Cleanup { cmds.focus(clean_id()) }
-        return
-    }
-    if move std.mem.replace(mut s.cleanup, .Empty) is .Ready(review) {
-        review.survey = .Some(survey)
-        s.cleanup = .Ready(review)
+    match move std.mem.replace(mut s.cleanup, .Empty) {
+        .Ready(review) => {
+            let root = if s.analysis is .Some(a) { a.tree.path(cleanx.core.ROOT) } else { [] }
+            let text = question(review, survey, root, s.height)
+            s.cleanup = .Asking(Question { review, text })
+        }
+        other => { s.cleanup = other }
     }
     if s.screen == .Cleanup { cmds.focus(confirm_cancel_id()) }
 }
@@ -171,8 +183,9 @@ priv fn hear_cleanup(
     s.with_analysis { mut a =>
         stale.root = a.tree.path(cleanx.core.ROOT)
         stale.folders = [a.tree.path(id) for id in report.to_rescan()]
-        a.forget(report.gone())
     }
+    let _ = lend(mut s, .Forget { gone: report.gone() }, mut orders)
+    s.cleaning = .None
     s.cleanup = .Finished { report, stale }
     reload_volumes(mut s, mut orders)
     if stop == .Leave { cmds.quit() }

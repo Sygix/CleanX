@@ -2,24 +2,61 @@ namespace cleanx.app
 
 priv const SIZE_MODES: [cleanx.core.SizeMode; 2] = [.Disk, .Apparent]
 priv const DELETE_MODES: [cleanx.history.DeleteMode; 2] = [.Trash, .Permanent]
+priv const SETTINGS_W: f32 = 720.0
+priv const CHOICES_W: f32 = 360.0
 
-priv fn draw_settings(s: State, mut v: ui.View<Msg>) {
-    say(mut v, "sizes", .Title, "Tailles affichées")
-    choice(mut v, "size", ["Place sur le disque", "Taille des fichiers"], SIZE_MODES, s.settings.size_mode, 360.0) { mode => .PickSize { mode } }
-    say(mut v, "deletion", .Title, "Nettoyage proposé")
-    choice(mut v, "delete", MODE_LABELS, DELETE_MODES, s.settings.delete_mode, 360.0) { mode => .PickDeletion { mode } }
-    say(mut v, "past", .Title, "Historique")
-    v.row("history", ui.Box { gap: GAP }) { mut v => action(mut v, "clear", .Danger, "Effacer l'historique…", true, .AskClear) }
+priv fn draw_settings(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let frame = cleanx.look.Panel { size: .Large, width: .Some(std.f32.min(SETTINGS_W, room_of(s))) }
+    v.col("cards", ui.Box { h: .Fill, gap: cleanx.look.SPACE_L, align: .Center }) { mut v =>
+        if !s.settings_read {
+            let locked = "Ces choix ne peuvent pas être modifiés tant que les réglages enregistrés n’ont pas été lus."
+            v.row("locked", ui.Box { w: .Fixed(std.f32.min(SETTINGS_W, room_of(s))) }) { mut v => cleanx.look.paragraph(mut v, "text", locked, cleanx.look.Words { quiet: true }, look) }
+        }
+        cleanx.look.panel(mut v, "sizes", "Tailles affichées", frame, .None, look) { mut v => draw_size_setting(s, look, mut v) }
+        cleanx.look.panel(mut v, "deletion", "Nettoyage proposé", frame, .None, look) { mut v => draw_deletion_setting(s, look, mut v) }
+        cleanx.look.panel(mut v, "history", "Historique", frame, .None, look) { mut v => draw_history_setting(look, mut v) }
+    }
 }
 
-priv fn draw_forget(s: State, mut v: ui.View<Msg>) {
+priv fn draw_size_setting(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let mode = s.settings.size_mode
+    let choice = cleanx.look.Segmented { options: ["Place sur le disque", "Taille des fichiers"], selected: SIZE_MODES.find_index({ x => x == mode }) ?? 0, enabled: s.settings_read }
+    cleanx.look.segmented(mut v, "size", choice, CHOICES_W, look) { at => .PickSize { mode: SIZE_MODES[at] } }
+    let explain = if mode == .Disk {
+        "La place réellement occupée. C’est elle qui compte pour libérer de l’espace."
+    } else {
+        "La taille du contenu. Elle peut dépasser la place occupée, par exemple pour un disque virtuel presque vide."
+    }
+    cleanx.look.paragraph(mut v, "explain", explain, cleanx.look.Words { quiet: true }, look)
+}
+
+priv fn draw_deletion_setting(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let mode = s.settings.delete_mode
+    let choice = cleanx.look.Segmented { options: MODE_LABELS.to_vec(), selected: DELETE_MODES.find_index({ x => x == mode }) ?? 0, enabled: s.settings_read }
+    cleanx.look.segmented(mut v, "delete", choice, CHOICES_W, look) { at => .PickDeletion { mode: DELETE_MODES[at] } }
+    let explain = if mode == .Trash {
+        "Les éléments vont dans la corbeille et peuvent être restaurés."
+    } else {
+        "Les éléments sont effacés pour toujours. CleanX demande une confirmation à chaque fois."
+    }
+    cleanx.look.paragraph(mut v, "explain", explain, cleanx.look.Words { quiet: true }, look)
+}
+
+priv fn draw_history_setting(look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    cleanx.look.paragraph(mut v, "explain", "CleanX garde sur cet ordinateur le chemin, la date et la taille des dernières analyses.", cleanx.look.Words { quiet: true }, look)
+    cleanx.look.button(mut v, "clear", "Effacer l’historique…", cleanx.look.Button {}, look, .AskClear)
+}
+
+priv fn draw_forget(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     if !s.clearing { return }
-    ui.kit.dialog(mut v, "forget", true, "Effacer l'historique ?", THEME, .CancelClear) { mut v =>
-        say(mut v, "text", .Body, "Les analyses et les nettoyages passés seront oubliés. Vos fichiers ne sont pas touchés.")
-        v.row("actions", ui.Box { gap: GAP }) { mut v =>
-            v.space()
-            action(mut v, "keep", .Secondary, "Annuler", true, .CancelClear)
-            action(mut v, "forget", .Danger, "Effacer", true, .ConfirmClear)
-        }
+    let dialog = cleanx.look.Dialog { title: "Effacer l’historique ?", sign: .Info }
+    cleanx.look.dialog(mut v, "forget", dialog, look, .CancelClear) { mut v => draw_forget_question(look, mut v) }
+}
+
+priv fn draw_forget_question(look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    cleanx.look.paragraph(mut v, "text", "La liste des analyses et des nettoyages passés sera oubliée. Vos fichiers ne sont pas touchés.", cleanx.look.Words {}, look)
+    v.row("actions", ui.Box { gap: cleanx.look.SPACE_S, justify: .End }) { mut v =>
+        cleanx.look.button(mut v, "keep", "Annuler", cleanx.look.Button { variant: .Ghost }, look, .CancelClear)
+        cleanx.look.button(mut v, "forget", "Effacer", cleanx.look.Button { variant: .Primary }, look, .ConfirmClear)
     }
 }

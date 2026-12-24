@@ -7,6 +7,7 @@ Package {
         Dep { name: "cleanx.platform", caps: [.Clock, .Env], allow_ffi: true }
         Dep { name: "cleanx.scan", caps: [.Env, .Fs, .Scheduler], allow_ffi: true }
         Dep { name: "cleanx.cleanup", caps: [.Clock, .Env] }
+        Dep { name: "cleanx.look", allow_ffi: true }
         Dep { name: "cleanx.history", caps: [.Clock, .Fs, .Stdio], allow_ffi: true }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }

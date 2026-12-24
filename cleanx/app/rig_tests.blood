@@ -1,9 +1,9 @@
 namespace cleanx.app
 
-priv struct Rig { state: State, orders: Vec<Order> = [], quit: bool = false }
+priv struct Rig { state: State, orders: Vec<Order> = [], quit: bool = false, focus: Option<ui.Id> = .None }
 
 priv fn own_folders() -> OwnFolders {
-    OwnFolders { home: .Some(b"/home/me"), trash: .Some(b"/home/me/Trash"), data: .Some(b"/home/me/cleanx") }
+    OwnFolders { home: .Some(b"/home/me"), trash: .Only { folder: b"/home/me/Trash" }, data: .Some(b"/home/me/cleanx") }
 }
 
 priv fn note_effects(mut rig: Rig, move cmds: ui.Cmds<Msg>) {
@@ -30,13 +30,13 @@ priv fn scan_of(mut rig: Rig, path: [u8]) {
 priv fn settle(mut rig: Rig)
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, Journal, std.sys.Clock, std.tasks.Tasks
+        cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     while !rig.orders.is_empty() {
         let waiting = std.mem.take(mut rig.orders)
-        for order in waiting {
-            if move carry_out(own_folders(), order, Dials.new()) is .Some(news) { tell(mut rig, move news) }
+        for order in move waiting {
+            if move carry_out(own_folders(), move order, Dials.new()) is .Some(news) { tell(mut rig, move news) }
         }
     }
 }
@@ -73,16 +73,18 @@ priv fn erasable() -> Vec<cleanx.platform.FakeEntry> {
 
 priv fn some_volume() -> cleanx.platform.Volume {
     cleanx.platform.Volume {
-        mount_point: b"/data", device: "/dev/x", fs: "ext4", kind: .Local, group: "x"
+        mount_point: b"/data", fs: "ext4", kind: .Local, group: "x"
         space: cleanx.platform.Space { total: 100_000, used: 6000, available: 90_000 }
     }
 }
 
 priv fn node_at(s: State, path: str) -> cleanx.core.NodeId {
     let .Some(a) = s.analysis else { return cleanx.core.ROOT }
-    for ix in 0..a.tree.len() {
-        let id = cleanx.core.NodeId { ix: ix.to_u32() }
-        if a.tree.contains(id) && a.tree.path(id) == std.bytes.of_str(path) { return id }
+    let wanted = std.bytes.of_str(path)
+    let pending: Vec<cleanx.core.NodeId> = [cleanx.core.ROOT]
+    while pending.try_pop() is .Some(id) {
+        if a.tree.path(id) == wanted { return id }
+        for child in a.tree.children(id) { pending.push(child) }
     }
     cleanx.core.ROOT
 }
@@ -96,4 +98,4 @@ priv fn total(s: State) -> u64 { if s.analysis is .Some(a) { a.tree.size(cleanx.
 
 priv fn asks_to_erase(rig: Rig) -> bool { rig.orders.any({ order => order is .Clean { .. } }) }
 
-bundle Quiet = { std.tasks.PoolTasks, std.sys.Clock.Test }
+bundle Quiet = { std.tasks.PoolTasks, std.sys.Clock.Test, std.sys.Process.Test }

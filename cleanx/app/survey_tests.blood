@@ -1,21 +1,50 @@
 namespace cleanx.app
 
-test "the look before a permanent deletion sees files added since the scan, and only then says so" {
-    provide {
-        std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Live, std.os.Libc, std.tasks.PoolTasks, cleanx.scan.Source.Live
-    } {
+bundle RealDisk = {
+    std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Live, std.os.Libc, std.tasks.PoolTasks, cleanx.scan.Source.Live
+}
+
+priv fn chosen(root: [u8]) -> Vec<Surveyed>
+    needs { cleanx.scan.Source, std.tasks.Tasks, cleanx.platform.Mounts, cleanx.platform.Places }
+    fails { cleanx.cleanup.GuardError }
+{
+    let .Complete(tree) = move cleanx.scan.run(root, cleanx.scan.ScanOptions {}, cleanx.scan.Progress.new()) else { return [] }
+    let guard = cleanx.cleanup.Guard.read(root, b"/home/me", [], b"/home/me/cleanx")?
+    let all = [id for id in tree.children(cleanx.core.ROOT)]
+    surveyed(tree, cleanx.cleanup.plan(tree, all, guard))
+}
+
+test "the look before a permanent deletion notices added, replaced and rewritten files, and nothing else" {
+    provide { RealDisk, cleanx.platform.Mounts.Memory([b"/"]), cleanx.platform.Places.Memory([]) } {
         let dir = std.r#test.TempDir.with_prefix("survey")?
         defer std.r#test.TempDir.close_quiet(move dir)
-        let folder = dir.join("films")?
-        std.sys.Fs.create_dir_mode(folder, 493)?
-        std.sys.Fs.write("$folder/un", b"abc")?
-        let first = cleanx.scan.run(std.bytes.of_str(folder), cleanx.scan.ScanOptions {}, cleanx.scan.Progress.new())
-        let before = if first is .Complete(tree) { tally_of(tree) } else { Tally {} }
-        assert before.files == 1 && before.folders == 1
-        let items = [Surveyed { path: std.bytes.of_str(folder), is_folder: true, before }].to_vec()
-        assert survey_again(items, cleanx.scan.Progress.new()).changed.is_empty()
-        std.sys.Fs.write("$folder/deux", b"abc")?
+        std.sys.Fs.make_dir_all(dir.join("films")?)?
+        std.sys.Fs.write(dir.join("films/un")?, b"abc")?
+        std.sys.Fs.write(dir.join("seul")?, b"abc")?
+        let root = std.bytes.of_str(dir.path())
+        let items = chosen(root)?
+        assert items.len() == 2 && survey_again(items, cleanx.scan.Progress.new()).changed.is_empty()
+        std.sys.Fs.write(dir.join("autre")?, b"xyz")?
+        std.sys.Fs.rename(dir.join("autre")?, dir.join("films/un")?)?
+        assert survey_again(items, cleanx.scan.Progress.new()).changed == [std.bytes.of_str(dir.join("films")?)]
+        std.sys.Fs.write(dir.join("films/deux")?, b"abc")?
+        std.sys.Fs.write(dir.join("seul")?, b"abcd")?
         let now = survey_again(items, cleanx.scan.Progress.new())
-        assert now.changed.len() == 1 && now.now.files == 2 && now.before.files == 1
+        assert now.changed.len() == 2 && now.now.files == 3 && now.before.files == 2
+        std.sys.Fs.remove(dir.join("seul")?)?
+        assert survey_again(items, cleanx.scan.Progress.new()).unreadable == 1
+    }
+}
+
+test "a file with a link counted elsewhere in the scan does not look like a change" {
+    provide { RealDisk, cleanx.platform.Mounts.Memory([b"/"]), cleanx.platform.Places.Memory([]) } {
+        let dir = std.r#test.TempDir.with_prefix("survey")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.make_dir_all(dir.join("a")?)?
+        std.sys.Fs.make_dir_all(dir.join("b")?)?
+        std.sys.Fs.write(dir.join("a/film")?, Vec.zeroed_u8(90_000))?
+        std.os.link_bytes(std.bytes.of_str(dir.join("a/film")?), std.bytes.of_str(dir.join("b/film")?))?
+        let items = chosen(std.bytes.of_str(dir.path()))?
+        assert items.len() == 2 && survey_again(items, cleanx.scan.Progress.new()).changed.is_empty()
     }
 }

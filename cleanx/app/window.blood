@@ -1,14 +1,19 @@
 namespace cleanx.app
 
+priv const NODES: u64 = 2048
+priv const LAST_WRITES_NS: u64 = 3_000_000_000
 priv const TICK_MS: i64 = 100
 
-pub fn note_progress(mut s: State, controls: Controls) {
-    match s.job {
+priv fn advanced(move walk: Walk, controls: Controls, now_ns: u64) -> Walk {
+    let since = walk.since_ns ?? now_ns
+    Walk { since_ns: .Some(since), elapsed_ms: now_ns.saturating_sub(since) / 1_000_000, counts: controls.scan_counts(), ..walk }
+}
+
+pub fn note_progress(mut s: State, controls: Controls, now_ns: u64) {
+    match move std.mem.replace(mut s.job, .Idle) {
         .Idle => ()
-        .Scanning { ticket, path, stop, .. } => {
-            s.job = .Scanning { ticket, path: path.clone(), counts: controls.scan_counts(), stop }
-        }
-        .Surveying { ticket, stop, .. } => { s.job = .Surveying { ticket, counts: controls.scan_counts(), stop } }
+        .Scanning(walk) => { s.job = .Scanning(advanced(walk, controls, now_ns)) }
+        .Surveying(walk) => { s.job = .Surveying(advanced(walk, controls, now_ns)) }
         .Cleaning { ticket, mode, total, stop, .. } => {
             s.job = .Cleaning { ticket, mode, total, done: controls.items_done(), stop }
         }
@@ -23,14 +28,16 @@ priv fn declare(s: State, desk: Desk, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.window_with(ui.app.MAIN, "CleanX", ui.app.WindowSpec {
         kind: .Standard {
             initial_size: ui.app.Size.new(s.width, s.height)
-            min: .Some(ui.app.Size.new(900.0, 560.0))
+            min: .Some(ui.app.Size.new(900.0, 600.0))
         }
-        theme: THEME
+        theme: .Dark
+        motion: s.motion
+        capacity: NODES
     })
     sh.on_change { info => .Resized { w: info.w, h: info.h } }
     sh.on_close(.Close)
     sh.on_quit(.Close)
-    if s.is_busy() { sh.every("tick", std.time.millis(TICK_MS), .Tick) }
+    if s.awaits_work() { sh.every("tick", std.time.millis(TICK_MS), .Tick) }
     if desk.has_news() { sh.at("news", s.arrivals + 1, .Arrived) }
 }
 
@@ -41,7 +48,7 @@ priv fn give_all(desk: Desk, mut controls: Controls, move orders: Vec<Order>) {
 priv fn show(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders, headless: bool, move first: Vec<Order>) -> bool
     needs {
         ui.WindowHost, cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, Journal, std.sys.Clock, std.tasks.Tasks
+        cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     give_all(desk, mut controls, move first)
@@ -54,7 +61,10 @@ priv fn show(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders, 
         { _id, state, mut v => draw(state, mut v) },
         { mut state, move msg, mut cmds =>
             let orders: Vec<Order> = []
-            if msg == .Tick { note_progress(mut state, controls) }
+            if msg == .Tick {
+                note_progress(mut state, controls, std.sys.Clock.now())
+                state.stalled = desk.is_stalled()
+            }
             if msg == .Arrived { take_news(mut state, desk, mut cmds, mut orders) }
             update(mut state, move msg, mut cmds, mut orders)
             give_all(desk, mut controls, move orders)
@@ -94,15 +104,22 @@ pub fn run(mut s: State, own: OwnFolders, headless: bool, move first: Vec<Order>
     let shown = false
     scope {
         let work = fork { desk.tend(own, .Work) }
+        let study = fork { desk.tend(own, .Study) }
         let volumes = fork { desk.tend(own, .Volumes) }
         let folders = fork { desk.tend(own, .Folders) }
         let journal = fork { desk.tend(own, .Journal) }
+        let relief = fork { desk.tend(own, .Work) }
+        let last_relief = fork { desk.tend(own, .Work) }
         shown = show(mut s, desk, mut controls, own, headless, move first)
         end_cleaning(mut s, desk, mut controls)
         desk.stop_taking()
-        std.tasks.Task.join_ok(move journal)
+        desk.finish_writing(LAST_WRITES_NS)
         if desk.is_working() { std.sys.Process.exit(if shown { 0 } else { 2 }) }
+        std.tasks.Task.join_ok(move journal)
         std.tasks.Task.join_ok(move work)
+        std.tasks.Task.join_ok(move study)
+        std.tasks.Task.join_ok(move relief)
+        std.tasks.Task.join_ok(move last_relief)
         std.tasks.Task.join_ok(move volumes)
         std.tasks.Task.join_ok(move folders)
     }

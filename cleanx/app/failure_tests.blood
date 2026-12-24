@@ -30,10 +30,9 @@ test "history and settings failures are shown and stop neither a scan nor a clea
         send(mut rig, .Go { screen: .Cleanup })
         settle(mut rig)
         send(mut rig, .Clean)
-        send(mut rig, .PickSize { mode: .Apparent })
         settle(mut rig)
-        assert cleanx.platform.Trash.Log.trashed().len() == 1 && total(rig.state) == 2650
-        for task in [HistoryTask.ReadSettings, HistoryTask.Record, HistoryTask.SaveSettings] {
+        assert cleanx.platform.Trash.Log.trashed().len() == 1 && total(rig.state) == 5300
+        for task in [HistoryTask.ReadSettings, HistoryTask.Record] {
             assert rig.state.notices.contains(Notice.History { task, why: .Full })
         }
         assert rig.state.home.recent is .Failed(.Full)
@@ -54,7 +53,8 @@ test "a folder that cannot be scanned says why and leaves the previous result" {
             settle(mut rig)
         }
     }
-    assert notice_text(rig.state.notices[0]) == "Analyse de /secret impossible : accès refusé."
+    let told = notice_banner(rig.state.notices[0])
+    assert told.title == "L’analyse de /secret a échoué" && told.detail == "Accès refusé."
     assert total(rig.state) == 5320 && rig.state.screen == .Analysis
 }
 
@@ -69,7 +69,7 @@ test "without a guard nothing can be erased and the reason is kept" {
         settle(mut rig)
         assert rig.state.cleanup is .Unavailable { why: .Refused { error: .MountsUnreadable { .. } } }
         send(mut rig, .Clean)
-        send(mut rig, .ConfirmClean)
+        confirm(mut rig)
         assert rig.orders.is_empty() && rig.state.job is .Idle
     }
 }
@@ -91,19 +91,31 @@ test "a folder erased only in part stays in the tree and leads to an offer to sc
         settle(mut rig)
         send(mut rig, .Clean)
         settle(mut rig)
-        send(mut rig, .ConfirmClean)
+        confirm(mut rig)
         settle(mut rig)
         let .Finished { report, stale } = rig.state.cleanup else { assert false; return }
         assert stale.folders == [b"/data/films".to_vec()] && stale.root == b"/data"
         assert outcome_text(report.entries[0]).contains("erreur 13") && total(rig.state) == 5320
         send(mut rig, .Rescan)
-        assert rig.state.job is .Scanning { .. }
+        assert rig.state.job is .Scanning(_)
     }
 }
 
-test "settings chosen before the stored ones arrive are kept" {
+test "settings can be changed only once the stored ones are known, so that none is overwritten" {
+    let stored = cleanx.history.Settings { delete_mode: .Permanent }
     let rig = Rig { state: State.new("") }
     send(mut rig, .PickSize { mode: .Apparent })
-    tell(mut rig, .Settings { found: .Ok(cleanx.history.Settings {}) })
-    assert rig.state.settings.size_mode == .Apparent
+    tell(mut rig, .Settings { found: .Err(.Damaged) })
+    send(mut rig, .PickSize { mode: .Apparent })
+    assert rig.orders.is_empty() && rig.state.settings == cleanx.history.Settings {}
+    tell(mut rig, .Settings { found: .Ok(stored) })
+    send(mut rig, .PickSize { mode: .Apparent })
+    let wanted = cleanx.history.Settings { size_mode: .Apparent, delete_mode: .Permanent }
+    assert rig.orders.len() == 1 && rig.orders[0] is .SaveSettings { settings } && settings == wanted
+}
+
+test "the desktop's request for less motion is followed, and an unknown answer changes nothing" {
+    for (answer, wanted) in [("false\n", ui.MotionPref.Reduced), ("true\n", ui.MotionPref.Full), ("", ui.MotionPref.Full)] {
+        assert motion_from(answer) == wanted
+    }
 }

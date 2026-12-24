@@ -29,3 +29,13 @@ test "a picture without a screen refuses to use the real data folder" {
     let cut = try read(["--data"])
     assert cut is .Err(.MissingValue { .. })
 }
+
+test "a chosen data folder keeps the trash of that run inside it, and the usual trash stays protected" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        let own = usual_folders(.Some(b"/tmp/run"))
+        assert own.trash is .Only { folder } && folder == b"/tmp/run/Trash"
+        assert own.usual_trash == .Some(b"/home/me/.local/share/Trash")
+        assert usual_folders(.None).trash is .Usual { .. }
+    }
+}

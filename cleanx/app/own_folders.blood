@@ -2,8 +2,9 @@ namespace cleanx.app
 
 pub struct OwnFolders {
     pub home: Option<Vec<u8>> = .None
-    pub trash: Option<Vec<u8>> = .None
+    pub trash: cleanx.platform.TrashPlace = .Usual { home: .None }
     pub data: Option<Vec<u8>> = .None
+    pub usual_trash: Option<Vec<u8>> = .None
 }
 
 priv fn user_folder(name: str) -> Option<Vec<u8>> needs { std.sys.Env } {
@@ -28,6 +29,13 @@ pub fn above(path: [u8]) -> Option<Vec<u8>> {
     .Some(path[..std.num.max(end - 1, 1)].to_vec())
 }
 
+pub fn below(root: [u8], path: [u8]) -> str {
+    let start = root.len()
+    if path.len() <= start || !path[..start].eq(root) { return cleanx.look.display_name(path) }
+    if path[start] == '/' { start += 1 }
+    cleanx.look.display_name(path[start..])
+}
+
 pub fn last_name(path: [u8]) -> [u8] {
     let end = path.len()
     while end > 0 && path[end - 1] == '/' { end -= 1 }
@@ -49,8 +57,12 @@ priv fn default_data(home: Option<Vec<u8>>) -> Option<Vec<u8>> needs { std.sys.E
 
 pub fn usual_folders(move data: Option<Vec<u8>>) -> OwnFolders needs { std.sys.Env } {
     let home = user_folder(if std.os.target() is .Windows { "USERPROFILE" } else { "HOME" })
-    let kept = if data is .Some(_) { data } else { default_data(home) }
-    OwnFolders { home, trash: cleanx.platform.home_trash(), data: kept }
+    let usual_trash = cleanx.platform.home_trash()
+    if move data is .Some(folder) {
+        return OwnFolders { home, trash: .Only { folder: child_path(folder, b"Trash") }, data: .Some(folder), usual_trash }
+    }
+    let kept = default_data(home)
+    OwnFolders { home, trash: .Usual { home: usual_trash.clone() }, data: kept, usual_trash }
 }
 
 pub fn read_guard(own: OwnFolders, root: [u8]) -> cleanx.cleanup.Guard
@@ -60,6 +72,7 @@ pub fn read_guard(own: OwnFolders, root: [u8]) -> cleanx.cleanup.Guard
     let .Some(home) = own.home else { fail .NoHome }
     let .Some(data) = own.data else { fail .NoDataFolder }
     let trash: Vec<Vec<u8>> = []
-    if own.trash is .Some(at) { trash.push(at.clone()) }
+    if own.trash.folder() is .Some(at) { trash.push(at) }
+    if own.usual_trash is .Some(at) && !trash.contains(at) { trash.push(at.clone()) }
     cleanx.cleanup.Guard.read(root, home, trash, data) catch { error => fail .Refused { error } }
 }

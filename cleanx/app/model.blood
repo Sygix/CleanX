@@ -4,10 +4,10 @@ namespace cleanx.app
 pub enum Screen { Home, Analysis, Cleanup, Settings }
 
 @derive(Copy, Eq, Show)
-pub enum Panel { Contents, Files, Extensions, Sizes }
+pub enum Panel { Map, Files, Extensions, Sizes }
 
 @derive(Copy, Eq, Show)
-pub enum TreeKey { Up, Down, PageUp, PageDown, First, Last, Collapse, Expand, Mark, Enter }
+pub enum FilterPart { Text, Size, Extension, All }
 
 @derive(Eq, Show)
 pub enum Msg {
@@ -33,21 +33,22 @@ pub enum Msg {
     SearchDue { revision: u64 }
     PickMinimum { size: u64 }
     PickBucket { at: u64 }
+    PickExtension { at: u64 }
+    ClearFilter { part: FilterPart }
     PickSort { sort: cleanx.core.Sort }
-    Press { key: TreeKey }
-    Click { id: cleanx.core.NodeId }
-    Toggle { id: cleanx.core.NodeId }
+    Row { at: u64, event: cleanx.look.RowEvent }
+    Map { event: cleanx.look.MapEvent }
+    ShowSelected
     Mark { id: cleanx.core.NodeId }
-    Wheel { dy: f32 }
     Select { id: cleanx.core.NodeId }
     ViewFolder { id: cleanx.core.NodeId }
     ShowPanel { panel: Panel }
+    ShowGaps { open: bool }
     UnmarkAll
     PickMode { mode: cleanx.cleanup.Mode }
     Clean
-    ConfirmClean
-    CancelClean
-    CloseReport
+    Answer { answer: cleanx.look.Answer }
+    CloseReport { to: Screen }
     PickSize { mode: cleanx.core.SizeMode }
     PickDeletion { mode: cleanx.history.DeleteMode }
     AskClear
@@ -64,10 +65,19 @@ pub enum Fetched<T, E> {
 @derive(Copy, Eq, Show)
 pub enum Stop { Keep, Cancel, Leave }
 
+pub struct Walk {
+    pub ticket: u64
+    pub path: Vec<u8> = []
+    pub expected: Option<u64> = .None
+    pub counts: cleanx.scan.Counts = cleanx.scan.Counts {}
+    pub since_ns: Option<u64> = .None
+    pub elapsed_ms: u64 = 0
+}
+
 pub enum Job {
     Idle
-    Scanning { ticket: u64, path: Vec<u8>, counts: cleanx.scan.Counts, stop: Stop }
-    Surveying { ticket: u64, counts: cleanx.scan.Counts, stop: Stop }
+    Scanning(Walk)
+    Surveying(Walk)
     Cleaning { ticket: u64, mode: cleanx.cleanup.Mode, total: u64, done: u64, stop: Stop }
 }
 
@@ -104,21 +114,22 @@ pub struct Home {
     pub browser: Option<Browser> = .None
 }
 
-@derive(Copy, Eq, Show)
-pub struct Tally { pub bytes: u64 = 0, pub files: u64 = 0, pub folders: u64 = 0 }
-
 pub struct Survey {
-    pub before: Tally = Tally {}
-    pub now: Tally = Tally {}
+    pub before: cleanx.core.Contents = cleanx.core.Contents {}
+    pub now: cleanx.core.Contents = cleanx.core.Contents {}
     pub changed: Vec<Vec<u8>> = []
     pub unreadable: u64 = 0
+    pub sizes: Vec<u64> = []
 }
 
 pub struct Review {
     pub plan: cleanx.cleanup.Plan
     pub mode: cleanx.cleanup.Mode
-    pub survey: Option<Survey> = .None
+    pub largest_first: Vec<u64>
+    pub seen: Vec<Surveyed>
 }
+
+pub struct Question { pub review: Review, pub text: cleanx.look.Confirmation }
 
 pub struct Stale { pub root: Vec<u8>, pub folders: Vec<Vec<u8>> }
 
@@ -127,11 +138,9 @@ pub enum Cleanup {
     Waiting { request: u64, mode: cleanx.cleanup.Mode }
     Unavailable { why: GuardFailure }
     Ready(Review)
+    Asking(Question)
     Finished { report: cleanx.cleanup.Report, stale: Stale }
 }
-
-@derive(Copy, Eq, Show)
-pub enum SettingsOrigin { Default, Stored, Chosen }
 
 pub struct State {
     pub screen: Screen = .Home
@@ -142,8 +151,13 @@ pub struct State {
     pub analysis: Option<Analysis> = .None
     pub cleanup: Cleanup = .Empty
     pub settings: cleanx.history.Settings = cleanx.history.Settings {}
-    pub settings_origin: SettingsOrigin = .Default
+    pub settings_read: bool = false
+    pub cleaning: Option<cleanx.cleanup.Mode> = .None
+    pub stalled: bool = false
     pub clearing: bool = false
+    pub showing_gaps: bool = false
+    pub motion: ui.MotionPref = .Full
+    pub lent: Option<u64> = .None
     pub notices: Vec<Notice> = []
     pub arrivals: u64 = 0
     pub responsive: bool = true
@@ -159,10 +173,6 @@ priv fn take_ticket(mut s: State) -> u64 {
 
 pub fn State.is_busy(s: State) -> bool { !(s.job is .Idle) }
 
-pub fn State.can_scan(s: State) -> bool {
-    match s.job {
-        .Idle => true
-        .Scanning { stop, .. } => stop == .Cancel
-        .Surveying { .. } | .Cleaning { .. } => false
-    }
-}
+pub fn State.can_scan(s: State) -> bool { s.job is .Idle }
+
+pub fn State.awaits_work(s: State) -> bool { s.is_busy() || s.cleanup is .Waiting { .. } }

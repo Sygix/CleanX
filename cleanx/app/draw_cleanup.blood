@@ -2,110 +2,165 @@ namespace cleanx.app
 
 priv const MODES: [cleanx.cleanup.Mode; 2] = [.Trash, .Permanent]
 priv const MODE_LABELS: [str; 2] = ["Corbeille", "Suppression définitive"]
-priv const MAX_LISTED_ITEMS: u64 = 500
+priv const MODE_W: f32 = 340.0
+priv const MAX_LISTED_ITEMS: u64 = 300
+priv const MAX_REFUSED_ROWS: u64 = 3
+priv const TITLE_H: f32 = 21.0
 
-priv fn draw_cleanup(s: State, mut v: ui.View<Msg>) {
-    if s.job is .Cleaning { .. } || s.job is .Surveying { .. } {
-        draw_job(s, mut v)
+priv fn draw_cleanup(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    if s.job is .Cleaning { .. } || s.job is .Surveying(_) {
+        draw_job(s, look, mut v)
         return
     }
     match s.cleanup {
-        .Empty => say(mut v, "none", .Muted, "Ajoutez des fichiers ou des dossiers au nettoyage depuis l'analyse.")
-        .Waiting { .. } => say(mut v, "wait", .Muted, "Vérification des dossiers protégés…")
+        .Empty => draw_nothing(s, look, mut v)
+        .Waiting { .. } => draw_middle(look, cleanx.look.EmptyState { sign: .Info, title: "Préparation", detail: if s.stalled { STALLED } else { "CleanX vérifie les dossiers protégés." } }, .None, mut v)
         .Unavailable { why } => {
-            say(mut v, "blocked", .Strong, "Nettoyage indisponible : ${guard_failure_text(why)}. Rien ne sera effacé.")
+            let again = cleanx.look.Action { label: "Réessayer", msg: Msg.Go { screen: .Cleanup }, sign: .Some(.Retry) }
+            let state = cleanx.look.EmptyState { sign: .Warning, tone: .Error, title: "Nettoyage impossible, rien ne sera effacé", detail: sentence(guard_failure_text(why)) }
+            draw_middle(look, state, .Some(again), mut v)
         }
-        .Ready(review) => draw_review(s, review, mut v)
-        .Finished { report, stale } => draw_report(s, report, stale, mut v)
+        .Ready(review) => draw_review(s, review, look, mut v)
+        .Asking(question) => draw_review(s, question.review, look, mut v)
+        .Finished { report, stale } => draw_report(s, report, stale, look, mut v)
     }
 }
 
-priv fn draw_more(count: u64, mut v: ui.View<Msg>) {
-    if count > MAX_LISTED_ITEMS { say(mut v, "more", .Muted, "et ${cleanx.core.format_count(count - MAX_LISTED_ITEMS)} autres") }
+priv fn draw_nothing(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    if s.job is .Scanning(_) {
+        draw_middle(look, cleanx.look.EmptyState { sign: .Search, title: "Une analyse est en cours", detail: "Vous pourrez choisir quoi nettoyer dès qu’elle sera finie." }, .None, mut v)
+        return
+    }
+    let (to, label): (Screen, str) = if s.analysis is .Some(_) { (.Analysis, "Retour à l’analyse") } else { (.Home, "Choisir un dossier") }
+    let open = cleanx.look.Action { label, msg: Msg.Go { screen: to }, variant: .Primary }
+    draw_middle(look, cleanx.look.EmptyState { sign: .Trash, title: "Rien à nettoyer", detail: "Cochez des fichiers ou des dossiers dans l’analyse." }, .Some(open), mut v)
 }
 
-priv fn draw_review(s: State, review: Review, mut v: ui.View<Msg>) {
-    let items = review.plan.items()
-    let refused = review.plan.refused()
-    say(mut v, "title", .Title, "${cleanx.core.format_bytes(review.plan.reclaimable())} récupérables")
-    say(mut v, "detail", .Muted, "${amount(items.len(), "élément à effacer", "éléments à effacer")}, ${amount(refused.len(), "refusé", "refusés")}")
-    v.scroll("items", ui.Box { h: .Fill, gap: 4.0 }) { mut v =>
-        for at in 0..std.num.min(refused.len(), MAX_LISTED_ITEMS) {
-            v.row_at("refused", at, ui.Box { gap: GAP, align: .Center }) { mut v =>
-                let path = if s.analysis is .Some(a) { shown(a.tree.path(refused[at].id)) } else { "" }
-                cell(mut v, "why", .Strong, "$path : refusé, ${refusal_text(refused[at].why)}", .Fill)
-                action(mut v, "remove", .Secondary, "Retirer", true, .Mark { id: refused[at].id })
-            }
+priv fn draw_more(count: u64, listed: u64, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    if count > listed { cleanx.look.words(mut v, "more", "et ${amount(count - listed, "autre", "autres")}", cleanx.look.Words { quiet: true }, look) }
+}
+
+priv fn draw_review(s: State, review: Review, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let .Some(a) = s.analysis else { return }
+    let room = room_of(s)
+    let refused = review.plan.refused().len()
+    let count = review.plan.items().len()
+    v.row("summary", ui.Box { h: .Fixed(SUMMARY_H), gap: GAP, align: .Center }) { mut v =>
+        let width = room - MODE_W - GAP
+        v.col("words", ui.Box { w: .Fixed(width), h: .Hug }) { mut v =>
+            let title = "${amount(count, "élément choisi", "éléments choisis")} · ${cleanx.core.format_bytes(review.plan.reclaimable())} récupérables"
+            cleanx.look.fitted_words(mut v, "title", title, cleanx.look.Words { variant: .Figure }, width, look)
         }
-        for at in 0..std.num.min(items.len(), MAX_LISTED_ITEMS) {
-            v.row_at("item", at, ui.Box { gap: GAP, align: .Center }) { mut v =>
-                cell(mut v, "path", .Body, shown(items[at].path), .Fill)
-                say(mut v, "size", .Muted, cleanx.core.format_bytes(items[at].size))
-                action(mut v, "remove", .Secondary, "Retirer", true, .Mark { id: items[at].id })
-            }
-        }
-        draw_more(std.num.max(items.len(), refused.len()), mut v)
+        let mode = cleanx.look.Segmented { options: MODE_LABELS.to_vec(), selected: MODES.find_index({ mode => mode == review.mode }) ?? 0 }
+        cleanx.look.segmented(mut v, "mode", mode, MODE_W, look) { at => .PickMode { mode: MODES[at] } }
     }
-    if review.mode == .Trash {
-        say(mut v, "note", .Muted, "La corbeille occupe toujours le disque tant qu'elle n'est pas vidée.")
-    }
-    v.row("actions", ui.Box { gap: GAP, align: .Center }) { mut v =>
-        choice(mut v, "mode", MODE_LABELS, MODES, review.mode, 320.0) { mode => .PickMode { mode } }
-        v.space()
-        action(mut v, "none", .Secondary, "Tout retirer", true, .UnmarkAll)
-        if review.mode == .Trash {
-            action(mut v, "clean", .Primary, "Mettre à la corbeille", s.can_clean(), .Clean)
-        } else {
-            action(mut v, "clean", .Danger, "Supprimer définitivement…", s.can_clean(), .Clean)
-        }
-    }
-}
-
-priv fn draw_confirmation(s: State, mut v: ui.View<Msg>) {
-    let .Ready(review) = s.cleanup else { return }
-    let .Some(survey) = review.survey else { return }
-    ui.kit.dialog(mut v, "confirm", true, "Supprimer définitivement ?", THEME, .CancelClean) { mut v => draw_survey(s, survey, mut v) }
-}
-
-priv fn draw_survey(s: State, survey: Survey, mut v: ui.View<Msg>) {
-    say(mut v, "now", .Body, "${tally_text(survey.now)}. Cette action est irréversible.")
-    if !survey.changed.is_empty() {
-        say(mut v, "changed", .Strong, "Le contenu a changé depuis l'analyse. Il y avait ${tally_text(survey.before)}.")
-        say(mut v, "first", .Muted, "Premier dossier modifié : ${shown(survey.changed[0])}")
-    }
-    if survey.unreadable > 0 {
-        say(mut v, "unreadable", .Strong, "${amount(survey.unreadable, "dossier n'a pas pu être relu", "dossiers n'ont pas pu être relus")}.")
-    }
-    v.row("actions", ui.Box { gap: GAP }) { mut v =>
-        v.space()
-        action(mut v, "keep", .Secondary, "Annuler", true, .CancelClean)
-        action(mut v, "erase", .Danger, "Supprimer définitivement", s.can_clean(), .ConfirmClean)
-    }
-}
-
-priv fn draw_report(s: State, report: cleanx.cleanup.Report, stale: Stale, mut v: ui.View<Msg>) {
-    let freed = cleanx.core.format_bytes(report.freed())
-    let title = if report.mode == .Trash {
-        "${cleanx.core.format_bytes(report.trashed())} mis à la corbeille"
+    let note = if review.mode == .Trash {
+        "Les éléments seront déplacés vers la corbeille. L’espace ne sera libéré qu’une fois la corbeille vidée."
     } else {
-        "$freed libérés"
+        "Les éléments seront effacés du disque sans passer par la corbeille."
     }
-    say(mut v, "title", .Title, title)
-    if !stale.folders.is_empty() {
-        let folders = amount(stale.folders.len(), "dossier ne correspond plus", "dossiers ne correspondent plus")
-        v.row("stale", ui.Box { gap: GAP, align: .Center }) { mut v =>
-            cell(mut v, "text", .Strong, "$folders à l'analyse, dont ${shown(stale.folders[0])}.", .Fill)
-            action(mut v, "again", .Primary, "Analyser à nouveau ${shown(stale.root)}", s.can_scan(), .Rescan)
+    cleanx.look.paragraph(mut v, "note", note, cleanx.look.Words { quiet: true }, look)
+    if refused > 0 {
+        let title = "${amount(refused, "élément restera en place", "éléments resteront en place")}"
+        cleanx.look.panel(mut v, "refused", title, cleanx.look.Panel { variant: .Outlined, ..card(room, refused_h(refused)) }, .None, look) { mut v => draw_refused(a, review, inside(room), look, mut v) }
+    }
+    if count > 0 {
+        v.stack("items", ui.Box { h: .Fill }) { mut v =>
+            cleanx.look.panel(mut v, "card", "", card(room, items_h(s, refused)), .None, look) { mut v => draw_items(a, review, inside(room), look, mut v) }
         }
+    } else {
+        v.stack("items", ui.Box { h: .Fill }) { mut v => cleanx.look.paragraph(mut v, "nothing", "Aucun élément choisi ne peut être effacé.", cleanx.look.Words {}, look) }
     }
-    v.scroll("entries", ui.Box { h: .Fill, gap: 4.0 }) { mut v =>
-        for at in 0..std.num.min(report.entries.len(), MAX_LISTED_ITEMS) {
-            let entry = report.entries[at]
-            v.row_at("entry", at, ui.Box {}) { mut v =>
-                cell(mut v, "text", .Body, "${shown(entry.item.path)} : ${outcome_text(entry)}", .Fill)
+    v.row("actions", ui.Box { h: .Fixed(HEADER_H), gap: GAP, align: .Center }) { mut v =>
+        cleanx.look.button(mut v, "none", "Tout retirer", cleanx.look.Button { variant: .Ghost, size: .Large }, look, .UnmarkAll)
+        v.space()
+        let (label, variant): (str, cleanx.look.ButtonVariant) = if review.mode == .Trash { ("Déplacer vers la corbeille", .Primary) } else { ("Supprimer définitivement…", .Danger) }
+        let sign: Option<cleanx.look.Sign> = if review.mode == .Trash { .Some(.Trash) } else { .None }
+        cleanx.look.button(mut v, "clean", label, cleanx.look.Button { variant, size: .Large, sign, state: button_state(s.can_clean()) }, look, .Clean)
+    }
+}
+
+priv fn draw_refused(a: Analysis, review: Review, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let refused = review.plan.refused()
+    let root = a.tree.path(cleanx.core.ROOT)
+    let listed = std.num.min(refused.len(), MAX_LISTED_ITEMS)
+    v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+        for at in 0..listed {
+            let id = refused[at].id
+            let title = if a.tree.contains(id) { below(root, a.tree.path(id)) } else { "" }
+            let entry = cleanx.look.Entry { title, detail: sentence(refusal_text(refused[at].why)), sign: .Warning, tone: .Warning }
+            let remove = cleanx.look.Action { label: "Retirer", msg: Msg.Mark { id }, variant: .Ghost }
+            cleanx.look.entry(mut v, "refused $at", entry, .Some(remove), width - SCROLL_ROOM, look)
+        }
+        draw_more(refused.len(), listed, look, mut v)
+    }
+}
+
+priv fn draw_items(a: Analysis, review: Review, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let items = review.plan.items()
+    let root = a.tree.path(cleanx.core.ROOT)
+    let listed = std.num.min(items.len(), MAX_LISTED_ITEMS)
+    v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+        for at in 0..listed {
+            let item = items[review.largest_first[at]]
+            let detail = if item.expect.dir { amount(a.tree.file_count(item.id), "fichier", "fichiers") } else { "" }
+            let entry = cleanx.look.Entry {
+                title: below(root, item.path), detail, trailing: cleanx.core.format_bytes(item.size), sign: if item.expect.dir { .Folder } else { .File }
             }
+            let remove = cleanx.look.Action { label: "Retirer", msg: Msg.Mark { id: item.id }, variant: .Ghost }
+            cleanx.look.entry(mut v, "item $at", entry, .Some(remove), width - SCROLL_ROOM, look)
         }
-        draw_more(report.entries.len(), mut v)
+        draw_more(items.len(), listed, look, mut v)
     }
-    v.row("actions", ui.Box { gap: GAP }) { mut v => action(mut v, "close", .Secondary, if marked_ids(s).is_empty() { "Fermer le rapport" } else { "Préparer à nouveau le reste" }, true, .CloseReport) }
+}
+
+priv fn draw_confirmation(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    if s.cleanup is .Asking(question) { cleanx.look.confirm_dialog(mut v, "confirm", question.text, look) { answer => .Answer { answer } } }
+}
+
+priv fn outcome_mark(outcome: cleanx.cleanup.Outcome) -> (cleanx.look.Sign, cleanx.look.Tone) {
+    match outcome {
+        .Trashed { .. } | .Deleted => (.Check, .Success)
+        .PartlyDeleted { .. } | .Changed => (.Warning, .Warning)
+        .Refused { .. } | .Failed { .. } => (.Cross, .Error)
+        .NotAttempted => (.Dash, .Neutral)
+    }
+}
+
+priv fn draw_report(s: State, report: cleanx.cleanup.Report, stale: Stale, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let room = room_of(s)
+    v.stack("result", ui.Box { h: .Fixed(BANNER_H) }) { mut v => cleanx.look.banner(mut v, "banner", report_banner(report), .None, look) }
+    if !stale.folders.is_empty() {
+        let title = "L’analyse n’est plus à jour"
+        let detail = "${amount(stale.folders.len(), "dossier a changé", "dossiers ont changé")} : analysez à nouveau pour voir les vraies tailles."
+        let again = cleanx.look.Action { label: "Analyser à nouveau", msg: Msg.Rescan, sign: .Some(.Retry) }
+        v.stack("stale", ui.Box { h: .Fixed(BANNER_H) }) { mut v => cleanx.look.banner(mut v, "banner", cleanx.look.Banner { variant: .Info, title, detail }, .Some(again), look) }
+    }
+    v.stack("entries", ui.Box { h: .Fill }) { mut v =>
+        let used = if stale.folders.is_empty() { 0.0 } else { BANNER_H + GAP }
+        let height = free_h(s) - BANNER_H - GAP - used
+        cleanx.look.panel(mut v, "card", "", card(room, height), .None, look) { mut v => draw_outcomes(report, stale.root, inside(room), look, mut v) }
+    }
+    v.row("actions", ui.Box { h: .Fixed(HEADER_H), gap: GAP, align: .Center }) { mut v =>
+        v.space()
+        if !marked_ids(s).is_empty() {
+            cleanx.look.button(mut v, "rest", "Réessayer le reste", cleanx.look.Button { size: .Large }, look, .CloseReport { to: .Cleanup })
+        }
+        cleanx.look.button(mut v, "back", "Retour à l’analyse", cleanx.look.Button { variant: .Primary, size: .Large }, look, .CloseReport { to: .Analysis })
+    }
+}
+
+priv fn draw_outcomes(report: cleanx.cleanup.Report, root: [u8], width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let listed = std.num.min(report.entries.len(), MAX_LISTED_ITEMS)
+    v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+        for at in 0..listed {
+            let done = report.entries[at]
+            let (sign, tone) = outcome_mark(done.outcome)
+            let entry = cleanx.look.Entry {
+                title: below(root, done.item.path), detail: sentence(outcome_text(done)), trailing: cleanx.core.format_bytes(done.item.size), sign, tone
+            }
+            cleanx.look.entry(mut v, "entry $at", entry, .None, width - SCROLL_ROOM, look)
+        }
+        draw_more(report.entries.len(), listed, look, mut v)
+    }
 }

@@ -1,7 +1,7 @@
 namespace cleanx.app
 
 priv const SEARCH_PAUSE_MS: i64 = 180
-priv const MAX_NOTICES: u64 = 4
+priv const MAX_NOTICES: u64 = 2
 
 pub fn State.with_analysis(mut s: State, change: |mut Analysis| -> ()) {
     let taken = std.mem.replace(mut s.analysis, .None)
@@ -13,13 +13,19 @@ pub fn State.with_analysis(mut s: State, change: |mut Analysis| -> ()) {
 
 priv fn drop_notice(mut s: State, at: u64) { let _ = s.notices.remove(at) catch { std.NotFound {} => return } }
 
+priv fn dismiss(mut s: State, at: u64) {
+    drop_notice(mut s, at)
+    fit_list(mut s)
+}
+
 priv fn notify(mut s: State, move notice: Notice) {
     if s.notices.contains(notice) { return }
     if s.notices.len() == MAX_NOTICES { drop_notice(mut s, 0) }
     s.notices.push(notice)
+    fit_list(mut s)
 }
 
-pub fn first_orders() -> Vec<Order> { [.ReadSettings, .ReadHistory, .ReadVolumes] }
+pub fn first_orders() -> Vec<Order> { [.ReadMotion, .ReadSettings, .ReadHistory, .ReadVolumes] }
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
     match move msg {
@@ -28,7 +34,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
         .Tick => ()
         .Arrived => { s.arrivals += 1 }
         .Close => close(mut s, mut cmds, mut orders)
-        .DismissNotice { at } => drop_notice(mut s, at)
+        .DismissNotice { at } => dismiss(mut s, at)
         .TypePath { text } => { s.home.path = text }
         .ScanTyped => {
             let path = std.bytes.of_str(std.text.trim(s.home.path))
@@ -49,42 +55,51 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
             s.home.browser = .None
             cmds.focus(browse_id())
         }
-        .Cancel => stop_job(mut s, .Cancel, mut orders)
+        .Cancel => stop_job(mut s, .Cancel, mut cmds, mut orders)
         .Rescan => rescan(mut s, mut cmds, mut orders)
         .Search { text } => search(mut s, text, mut cmds)
         .SearchDue { revision } => s.with_analysis { mut a => a.apply_search(revision) }
         .PickMinimum { size } => s.with_analysis { mut a => a.set_range(size, std.u64.MAX) }
         .PickBucket { at } => s.with_analysis { mut a => a.keep_bucket(at) }
+        .PickExtension { at } => s.with_analysis { mut a => a.keep_extension(at) }
+        .ClearFilter { part } => s.with_analysis { mut a => a.clear_filter(part) }
         .PickSort { sort } => s.with_analysis { mut a => a.set_sort(sort) }
-        .Press { key } => s.with_analysis { mut a => a.press(key) }
-        .Click { id } | .Select { id } => s.with_analysis { mut a => a.select(id) }
-        .Toggle { id } => s.with_analysis { mut a => a.toggle(id) }
+        .Row { at, event } => use_row(mut s, at, event, mut cmds, mut orders)
+        .Map { event } => s.with_analysis { mut a => a.apply_map(event) }
+        .ShowSelected => {
+            s.with_analysis { mut a => a.show_selected() }
+            focus_tree(s, mut cmds)
+        }
+        .Select { id } => s.with_analysis { mut a => a.select(id) }
         .Mark { id } => mark(mut s, id, mut orders)
-        .Wheel { dy } => s.with_analysis { mut a => a.scroll(dy) }
         .ViewFolder { id } => s.with_analysis { mut a => a.view_folder(id) }
         .ShowPanel { panel } => s.with_analysis { mut a => a.panel = panel }
+        .ShowGaps { open } => {
+            s.showing_gaps = open
+            cmds.focus(if open { gaps_close_id() } else { gaps_id() })
+        }
         .UnmarkAll => {
-            s.with_analysis { mut a => a.marked.clear() }
-            withdraw_survey(mut s, mut orders)
+            withdraw(mut s, mut orders)
+            s.with_analysis { mut a => a.unmark_all() }
             s.cleanup = .Empty
         }
-        .PickMode { mode } => {
-            withdraw_survey(mut s, mut orders)
-            edit_review(mut s) { mut review => review.mode = mode }
-        }
+        .PickMode { mode } => pick_mode(mut s, mode, mut orders)
         .Clean => clean(mut s, mut cmds, mut orders)
-        .ConfirmClean => { if s.is_confirming() { launch(mut s, mut cmds, mut orders) } }
-        .CancelClean => {
-            edit_review(mut s) { mut review => review.survey = .None }
-            cmds.focus(clean_id())
+        .Answer { answer } => match answer {
+            .Acknowledge(yes) => acknowledge(mut s, yes)
+            .Confirm => launch(mut s, mut cmds, mut orders)
+            .Cancel => {
+                withdraw(mut s, mut orders)
+                cmds.focus(clean_id())
+            }
         }
-        .CloseReport => {
+        .CloseReport { to } => {
             s.cleanup = .Empty
-            review(mut s, mut orders)
+            go(mut s, to, mut cmds, mut orders)
         }
         .PickSize { mode } => {
-            s.with_analysis { mut a => a.set_mode(mode) }
             save(mut s, cleanx.history.Settings { size_mode: mode, ..s.settings }, mut orders)
+            measure(mut s, mut orders)
         }
         .PickDeletion { mode } => save(mut s, cleanx.history.Settings { delete_mode: mode, ..s.settings }, mut orders)
         .AskClear => {
@@ -103,44 +118,61 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
     }
 }
 
-priv fn resize(mut s: State, w: f32, h: f32) {
-    s.width = w
-    s.height = h
-    let list_h = tree_height(s)
+pub fn focus_tree(s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.analysis is .Some(a) && a.cursor is .Some(at) { cmds.focus(cleanx.look.row_id(tree_id(), at)) }
+}
+
+priv fn use_row(mut s: State, at: u64, event: cleanx.look.RowEvent, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    if event is .Leave { back } {
+        cmds.focus(if back { sort_id() } else { panel_id(s) })
+        return
+    }
+    if event is .Check {
+        withdraw(mut s, mut orders)
+        s.cleanup = .Empty
+    }
+    s.with_analysis { mut a => a.apply_row(at, event) }
+    if !(event is .Scroll { .. }) { focus_tree(s, mut cmds) }
+}
+
+pub fn fit_list(mut s: State) {
+    let list_h = shape_of(s).rows_h
     s.with_analysis { mut a => a.set_list_height(list_h) }
 }
 
-priv fn close(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
-    match s.job {
-        .Idle | .Scanning { stop: .Leave, .. } | .Surveying { stop: .Leave, .. } => cmds.quit()
-        _ => stop_job(mut s, .Leave, mut orders)
-    }
+priv fn resize(mut s: State, w: f32, h: f32) {
+    s.width = w
+    s.height = h
+    fit_list(mut s)
 }
 
-priv fn stop_job(mut s: State, stop: Stop, mut orders: Vec<Order>) {
+priv fn close(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    stop_job(mut s, .Leave, mut cmds, mut orders)
+    if s.job is .Idle { cmds.quit() }
+}
+
+priv fn stop_job(mut s: State, stop: Stop, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
     match move std.mem.replace(mut s.job, .Idle) {
         .Idle => ()
-        .Scanning { ticket, path, counts, stop: before } => {
-            if before == .Keep { orders.push(.StopScan { ticket }) }
-            s.job = .Scanning { ticket, path, counts, stop: stronger(before, stop) }
+        .Scanning(scan) => {
+            orders.push(.StopScan { ticket: scan.ticket })
+            orders.push(.RecordCancelled { path: scan.path.clone(), counts: scan.counts, elapsed_ms: scan.elapsed_ms })
+            abandon(mut s, .ScanCancelled { path: scan.path }, mut cmds, mut orders)
         }
-        .Surveying { ticket, counts, stop: before } => {
-            if before == .Keep { orders.push(.StopScan { ticket }) }
-            s.job = .Surveying { ticket, counts, stop: stronger(before, stop) }
+        .Surveying(second) => {
+            orders.push(.StopScan { ticket: second.ticket })
+            if s.screen == .Cleanup { cmds.focus(clean_id()) }
         }
         .Cleaning { ticket, mode, total, done, stop: before } => {
             if before == .Keep { orders.push(.StopCleaning { ticket }) }
-            s.job = .Cleaning { ticket, mode, total, done, stop: stronger(before, stop) }
+            s.job = .Cleaning { ticket, mode, total, done, stop: if before == .Leave { .Leave } else { stop } }
         }
     }
 }
 
-priv fn stronger(before: Stop, now: Stop) -> Stop { if before == .Leave { .Leave } else { now } }
-
 priv fn save(mut s: State, settings: cleanx.history.Settings, mut orders: Vec<Order>) {
-    if settings == s.settings { return }
+    if !s.settings_read || settings == s.settings { return }
     s.settings = settings
-    s.settings_origin = .Chosen
     orders.push(.SaveSettings { settings })
 }
 
@@ -151,7 +183,8 @@ priv fn search(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) {
 }
 
 priv fn mark(mut s: State, id: cleanx.core.NodeId, mut orders: Vec<Order>) {
-    withdraw_survey(mut s, mut orders)
+    withdraw(mut s, mut orders)
     s.with_analysis { mut a => a.mark(id) }
+    s.cleanup = .Empty
     if s.screen == .Cleanup { review(mut s, mut orders) }
 }

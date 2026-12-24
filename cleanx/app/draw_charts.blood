@@ -1,0 +1,98 @@
+namespace cleanx.app
+
+priv const DETAILS: [Panel; 3] = [.Files, .Extensions, .Sizes]
+priv const WITH_MAP: [Panel; 4] = [.Map, .Files, .Extensions, .Sizes]
+priv const TAB_W: f32 = 104.0
+priv const SCROLL_ROOM: f32 = 10.0
+
+priv fn panel_label(panel: Panel) -> str {
+    match panel {
+        .Map => "Carte"
+        .Files => "Gros fichiers"
+        .Extensions => "Types"
+        .Sizes => "Tailles"
+    }
+}
+
+priv fn draw_trail(a: Analysis, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let trail = a.trail(a.viewed)
+    let names = [if id == cleanx.core.ROOT { shown(last_name(a.tree.path(id))) } else { shown(a.tree.name(id)) } for id in trail]
+    cleanx.look.breadcrumb(mut v, "trail", names, width, look) { at => .ViewFolder { id: trail[at] } }
+}
+
+priv fn draw_map(a: Analysis, size: ui.Size, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    draw_trail(a, size.w, look, mut v)
+    let present = [
+        cleanx.look.LegendEntry { label: c.label(), series: c.series() } for c in CATEGORIES
+        if a.charts.tiles.any({ tile => tile.series == c.series() })
+    ]
+    cleanx.look.legend(mut v, "legend", present, look)
+    let marks = cleanx.look.MapMarks { hovered: a.hovered, selected: a.selected_tile() }
+    let map = ui.Size { w: size.w, h: size.h - LINE_H - LEGEND_H - 2.0 * GAP }
+    cleanx.look.treemap(mut v, "treemap", "Carte du dossier affiché", a.charts.tiles, marks, map, look) { event => .Map { event } }
+}
+
+priv fn draw_files(a: Analysis, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    if a.charts.files.is_empty() { cleanx.look.words(mut v, "none", "Aucun fichier dans ce dossier.", cleanx.look.Words { quiet: true }, look) }
+    v.scroll("files", ui.Box { h: .Fill }) { mut v =>
+        for at in 0..a.charts.files.len() {
+            let id = a.charts.files[at]
+            let row = cleanx.look.Row {
+                title: cleanx.look.display_name(a.tree.name(id)), trailing: cleanx.core.format_bytes(a.tree.size(id, a.mode))
+                sign: .Some(.File), size: .Small, state: if a.selected == id { .Selected } else { .Ready }
+            }
+            cleanx.look.row(mut v, "file $at", row, width - SCROLL_ROOM, look, .Select { id })
+        }
+    }
+}
+
+priv fn draw_types(a: Analysis, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    if a.charts.bars.is_empty() { cleanx.look.words(mut v, "none", "Aucun fichier dans ce dossier.", cleanx.look.Words { quiet: true }, look) }
+    v.scroll("types", ui.Box { h: .Fill }) { mut v =>
+        cleanx.look.bar_ranking(mut v, "bars", a.charts.bars, a.selected_extension(), width - SCROLL_ROOM, look) { at => .PickExtension { at } }
+    }
+}
+
+priv fn draw_sizes(a: Analysis, size: ui.Size, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    cleanx.look.histogram(mut v, "sizes", a.charts.sizes, a.selected_bucket(), size, look) { at => .PickBucket { at } }
+}
+
+priv fn draw_details(a: Analysis, panels: [Panel], open: Panel, size: ui.Size, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let tabs = cleanx.look.Segmented {
+        options: [panel_label(panel) for panel in panels], selected: panels.find_index({ panel => panel == open }) ?? 0, size: .Small
+    }
+    cleanx.look.segmented(mut v, "tabs", tabs, std.f32.min(size.w, TAB_W * panels.len().to_f32()), look) { at => .ShowPanel { panel: panels[at] } }
+    let rest = ui.Size { w: size.w, h: size.h - LINE_H - GAP }
+    match open {
+        .Map => draw_map(a, rest, look, mut v)
+        .Files => draw_files(a, rest.w, look, mut v)
+        .Extensions => draw_types(a, rest.w, look, mut v)
+        .Sizes => draw_sizes(a, rest, look, mut v)
+    }
+}
+
+priv fn card(width: f32, height: f32) -> cleanx.look.Panel { cleanx.look.Panel { width: .Some(width), height: .Some(height), ..CARD } }
+
+priv fn draw_side(a: Analysis, shape: Shape, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let w = shape.side_w
+    let map = ui.Size { w: inside(w), h: inside(shape.map_h) }
+    let open: Panel = if a.panel == .Map { .Files } else { a.panel }
+    let half = std.f32.floor((w - GAP) * 0.5)
+    match shape.kind {
+        .Compact => cleanx.look.panel(mut v, "details", "", card(w, shape.body_h), .None, look) { mut v => draw_details(a, WITH_MAP, a.panel, map, look, mut v) }
+        .Split => {
+            cleanx.look.panel(mut v, "map", "", card(w, shape.map_h), .None, look) { mut v => draw_map(a, map, look, mut v) }
+            let size = ui.Size { w: inside(w), h: inside(shape.details_h) }
+            cleanx.look.panel(mut v, "details", "", card(w, shape.details_h), .None, look) { mut v => draw_details(a, DETAILS, open, size, look, mut v) }
+        }
+        .Wide => {
+            cleanx.look.panel(mut v, "map", "", card(w, shape.map_h), .None, look) { mut v => draw_map(a, map, look, mut v) }
+            let size = ui.Size { w: inside(half), h: inside(shape.details_h) }
+            v.row("both", ui.Box { gap: GAP }) { mut v =>
+                cleanx.look.panel(mut v, "files", "Gros fichiers", card(half, shape.details_h), .None, look) { mut v => draw_files(a, size.w, look, mut v) }
+                let kinds: Panel = if open == .Files { .Extensions } else { open }
+                cleanx.look.panel(mut v, "details", "", card(half, shape.details_h), .None, look) { mut v => draw_details(a, DETAILS[1..], kinds, size, look, mut v) }
+            }
+        }
+    }
+}

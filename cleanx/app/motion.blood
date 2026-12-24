@@ -1,0 +1,14 @@
+namespace cleanx.app
+
+priv const ANSWER_NS: u64 = 1_000_000_000
+
+pub fn desktop_motion() -> ui.MotionPref needs { std.sys.Process } {
+    if !(std.os.target() is .Linux) { return .Full }
+    let ask = std.sys.command("gsettings")
+    for word in ["get", "org.gnome.desktop.interface", "enable-animations"] { std.sys.arg(mut ask, word) }
+    std.sys.timeout(mut ask, ANSWER_NS)
+    let answer = std.sys.Process.run(ask) catch { _ => return .Full }
+    motion_from(answer.stdout)
+}
+
+priv fn motion_from(answer: str) -> ui.MotionPref { if std.text.trim(answer) == "false" { .Reduced } else { .Full } }

@@ -2,30 +2,39 @@ namespace cleanx.app
 
 priv fn go(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
     s.screen = screen
+    s.showing_gaps = false
     if screen == .Cleanup { review(mut s, mut orders) }
-    if screen == .Analysis && s.analysis is .Some(_) && !(s.job is .Scanning { .. }) { cmds.focus(tree_id()) }
+    if screen == .Analysis && !(s.job is .Scanning(_)) { focus_tree(s, mut cmds) }
 }
 
 priv fn marked_ids(s: State) -> Vec<cleanx.core.NodeId> {
     if s.analysis is .Some(a) { a.marked.items() } else { [] }
 }
 
-priv fn review(mut s: State, mut orders: Vec<Order>) {
-    if s.job is .Cleaning { .. } || s.job is .Surveying { .. } || s.cleanup is .Finished { .. } { return }
-    let mode = match s.cleanup {
-        .Ready(before) => before.mode
-        .Waiting { mode, .. } => mode
-        _ => mode_of(s.settings.delete_mode)
-    }
-    prepare(mut s, mode, mut orders)
+priv fn lend(mut s: State, move study: Study, mut orders: Vec<Order>) -> bool {
+    let .Some(analysis) = move std.mem.replace(mut s.analysis, .None) else { return false }
+    let request = take_ticket(mut s)
+    s.lent = .Some(request)
+    orders.push(.Study { request, analysis, study })
+    true
 }
 
-priv fn prepare(mut s: State, mode: cleanx.cleanup.Mode, mut orders: Vec<Order>) {
+priv fn measure(mut s: State, mut orders: Vec<Order>) {
+    if s.job is .Cleaning { .. } { return }
+    let mode = s.settings.size_mode
+    let outdated = if s.analysis is .Some(a) { a.mode != mode } else { false }
+    if outdated { let _ = lend(mut s, .Measure { mode }, mut orders) }
+}
+
+priv fn review(mut s: State, mut orders: Vec<Order>) {
+    if !(s.job is .Idle) || s.cleanup is .Finished { .. } | .Asking(_) { return }
     s.cleanup = .Empty
-    if marked_ids(s).is_empty() { return }
+    let .Some(a) = s.analysis else { return }
+    if a.marked.is_empty() { return }
+    let root = a.tree.path(cleanx.core.ROOT)
     let request = take_ticket(mut s)
-    if s.analysis is .Some(a) { orders.push(.ReadGuard { request, root: a.tree.path(cleanx.core.ROOT) }) }
-    s.cleanup = .Waiting { request, mode }
+    s.cleanup = .Waiting { request, mode: s.cleaning ?? mode_of(s.settings.delete_mode) }
+    orders.push(.ReadGuard { request, root })
 }
 
 priv fn mode_of(mode: cleanx.history.DeleteMode) -> cleanx.cleanup.Mode {
@@ -35,30 +44,65 @@ priv fn mode_of(mode: cleanx.history.DeleteMode) -> cleanx.cleanup.Mode {
     }
 }
 
-pub fn plan_with(mut s: State, guard: cleanx.cleanup.Guard, mode: cleanx.cleanup.Mode) {
-    let ids = marked_ids(s)
-    let planned: Option<cleanx.cleanup.Plan> = .None
-    if s.analysis is .Some(a) { planned = .Some(cleanx.cleanup.plan(a.tree, ids, guard)) }
-    s.cleanup = match move planned {
-        .Some(plan) => .Ready(Review { plan, mode })
-        .None => .Empty
+pub fn State.is_confirming(s: State) -> bool { s.cleanup is .Asking(_) }
+
+priv fn withdraw(mut s: State, mut orders: Vec<Order>) {
+    if s.job is .Surveying(second) {
+        orders.push(.StopScan { ticket: second.ticket })
+        s.job = .Idle
+    }
+    match move std.mem.replace(mut s.cleanup, .Empty) {
+        .Asking(question) => { s.cleanup = .Ready(question.review) }
+        other => { s.cleanup = other }
     }
 }
 
-priv fn edit_review(mut s: State, change: |mut Review| -> ()) {
-    if !(s.cleanup is .Ready(_)) { return }
-    if move std.mem.replace(mut s.cleanup, .Empty) is .Ready(edited) {
-        change(mut edited)
-        s.cleanup = .Ready(edited)
+priv fn pick_mode(mut s: State, mode: cleanx.cleanup.Mode, mut orders: Vec<Order>) {
+    withdraw(mut s, mut orders)
+    s.cleaning = .Some(mode)
+    match move std.mem.replace(mut s.cleanup, .Empty) {
+        .Ready(review) => { s.cleanup = .Ready(Review { mode, ..review }) }
+        other => { s.cleanup = other }
     }
 }
 
-pub fn State.is_confirming(s: State) -> bool {
-    if s.cleanup is .Ready(review) { review.survey is .Some(_) } else { false }
+priv fn acknowledge(mut s: State, yes: bool) {
+    match move std.mem.replace(mut s.cleanup, .Empty) {
+        .Asking(question) => {
+            question.text.erasure = .Permanent { acknowledged: yes }
+            s.cleanup = .Asking(question)
+        }
+        other => { s.cleanup = other }
+    }
+}
+
+priv const LISTED_WHEN_LOW: u64 = 3
+priv const LOW_H: f32 = 680.0
+
+priv fn question(review: Review, survey: Survey, root: [u8], height: f32) -> cleanx.look.Confirmation {
+    let items = review.plan.items()
+    let listed = std.num.min(items.len(), if height < LOW_H { LISTED_WHEN_LOW } else { cleanx.look.MAX_LISTED })
+    let caution: Option<cleanx.look.Banner> = .None
+    if survey.unreadable > 0 {
+        let detail = "${amount(survey.unreadable, "dossier n’a pas pu être relu", "dossiers n’ont pas pu être relus")}."
+        caution = .Some(cleanx.look.Banner { variant: .Warning, title: "Contenu en partie inconnu", detail })
+    } else if !survey.changed.is_empty() {
+        let detail = "Il y avait ${cleanx.core.format_bytes(survey.before.bytes)} dans ${amount(survey.before.files, "fichier", "fichiers")}."
+        caution = .Some(cleanx.look.Banner { variant: .Warning, title: "Le contenu a changé depuis l’analyse", detail })
+    }
+    cleanx.look.Confirmation {
+        erasure: .Permanent { acknowledged: false }
+        items: [cleanx.look.DoomedItem { label: below(root, items[at].path), size: survey.sizes[at] } for at in review.largest_first[..listed]]
+        count: .Some(items.len())
+        reclaimable: if survey.changed.is_empty() { review.plan.reclaimable() } else { survey.now.bytes }
+        refused: review.plan.refused().len()
+        contents: "Contenu actuel : ${amount(survey.now.files, "fichier", "fichiers")}, ${amount(survey.now.folders, "dossier", "dossiers")}."
+        caution
+    }
 }
 
 pub fn State.can_clean(s: State) -> bool {
-    if s.cleanup is .Ready(review) { s.job is .Idle && !review.plan.items().is_empty() } else { false }
+    if s.cleanup is .Ready(review) { s.job is .Idle && s.lent is .None && !review.plan.items().is_empty() } else { false }
 }
 
 priv fn clean(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
@@ -71,38 +115,30 @@ priv fn clean(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
     }
 }
 
-priv fn surveyed(a: Analysis, plan: cleanx.cleanup.Plan) -> Vec<Surveyed> {
-    [Surveyed {
-        path: item.path.clone()
-        is_folder: item.expect.dir
-        before: Tally {
-            bytes: a.tree.size(item.id, .Disk)
-            files: if item.expect.dir { a.tree.file_count(item.id) } else { 1 }
-            folders: if item.expect.dir { a.tree.dir_count(item.id) + 1 } else { 0 }
-        }
-    } for item in plan.items()]
-}
-
 priv fn survey(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
     let ticket = take_ticket(mut s)
-    if s.cleanup is .Ready(review) && s.analysis is .Some(a) {
-        orders.push(.Survey { ticket, items: surveyed(a, review.plan) })
-    }
-    s.job = .Surveying { ticket, counts: cleanx.scan.Counts {}, stop: .Keep }
-    cmds.focus(cancel_id())
+    if s.cleanup is .Ready(review) { orders.push(.Survey { ticket, items: review.seen.clone() }) }
+    s.job = .Surveying(Walk { ticket })
+    cmds.focus(cancel_scan_id())
 }
 
-priv fn withdraw_survey(mut s: State, mut orders: Vec<Order>) {
-    if s.job is .Surveying { .. } { stop_job(mut s, .Cancel, mut orders) }
+priv fn is_acknowledged(text: cleanx.look.Confirmation) -> bool {
+    text.erasure == cleanx.look.Erasure.Permanent { acknowledged: true }
 }
 
 priv fn launch(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
-    if !s.can_clean() { return }
-    if move std.mem.replace(mut s.cleanup, .Empty) is .Ready(accepted) {
-        let Review { plan, mode, .. } = move accepted
-        let ticket = take_ticket(mut s)
-        s.job = .Cleaning { ticket, mode, total: plan.items().len(), done: 0, stop: .Keep }
-        orders.push(.Clean { ticket, plan, mode })
-        cmds.focus(cancel_id())
+    if !(s.job is .Idle) { return }
+    match move std.mem.replace(mut s.cleanup, .Empty) {
+        .Ready(review) if review.mode == .Trash => send_plan(mut s, review, mut cmds, mut orders)
+        .Asking(question) if is_acknowledged(question.text) => send_plan(mut s, question.review, mut cmds, mut orders)
+        other => { s.cleanup = other }
     }
+}
+
+priv fn send_plan(mut s: State, move review: Review, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    let Review { plan, mode, .. } = move review
+    let ticket = take_ticket(mut s)
+    s.job = .Cleaning { ticket, mode, total: plan.items().len(), done: 0, stop: .Keep }
+    orders.push(.Clean { ticket, plan, mode })
+    cmds.focus(cancel_clean_id())
 }
