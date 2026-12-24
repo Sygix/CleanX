@@ -1,0 +1,151 @@
+namespace cleanx.scan
+
+priv struct Sketch {
+    entry: cleanx.core.Entry
+    parent: u64
+    blocked: Option<SourceError> = .None
+    interrupted: Option<i32> = .None
+}
+
+priv fn draw_entry(mut t: std.Tape, at: u64, kind: cleanx.core.Kind) -> cleanx.core.Entry {
+    let shared = !(kind is .Dir) && t.pick(4) == 0
+    let ino = if shared { 1_000_000 + t.pick(3) } else { at }
+    let name: Vec<u8> = [0xFF, 'a' + t.pick(3).to_u8()]
+    name.push_u64_le(at)
+    cleanx.core.Entry {
+        name,
+        kind,
+        disk: if shared { (ino - 999_999) * 4096 } else { t.pick(50) * 512 },
+        apparent: if shared { ino } else { t.pick(9000) },
+        id: cleanx.core.Identity { dev: 7, ino },
+        nlink: if shared { 9 } else { 1 },
+    }
+}
+
+priv fn draw_disk(mut t: std.Tape, most: u64) -> Vec<Sketch> {
+    let sketches: Vec<Sketch> = [Sketch { entry: draw_entry(mut t, 0, .Dir), parent: 0 }]
+    let folders: Vec<u64> = [0]
+    for at in 1..1 + t.pick(most) {
+        let near_the_end = t.pick(2) == 0
+        let parent = if near_the_end { folders[folders.len() - 1] } else { folders[t.pick(folders.len())] }
+        let kind: cleanx.core.Kind = match t.pick(5) {
+            0 | 1 | 2 => .Dir,
+            3 => .File,
+            _ => .Symlink,
+        }
+        let sketch = Sketch { entry: draw_entry(mut t, at, kind), parent }
+        if kind is .Dir {
+            folders.push(at)
+            match t.pick(12) {
+                0 => sketch.blocked = .Some(.Unreadable { errno: std.os.EACCES }),
+                1 => sketch.blocked = .Some(.MountPoint),
+                2 => sketch.interrupted = .Some(std.os.EIO),
+                _ => (),
+            }
+        }
+        sketches.push(sketch)
+    }
+    sketches
+}
+
+priv fn as_memory(sketches: [Sketch]) -> MemoryTree {
+    let tree = MemoryTree.new(sketches[0].entry.clone())
+    for at in 1..sketches.len() {
+        let id = tree.add(sketches[at].parent, sketches[at].entry.clone())
+        if sketches[at].blocked is .Some(reason) { tree.block(id, reason) }
+        if sketches[at].interrupted is .Some(errno) { tree.interrupt(id, errno) }
+    }
+    tree
+}
+
+priv fn as_tree(sketches: [Sketch]) -> cleanx.core.Tree {
+    let b = cleanx.core.Builder.new(b"/fake", sketches[0].entry)
+    let nodes = [cleanx.core.ROOT for _ in sketches]
+    let reached = [false for _ in sketches]
+    reached[0] = true
+    for at in 0..sketches.len() {
+        if !reached[at] || !(sketches[at].entry.kind is .Dir) { continue }
+        if sketches[at].interrupted is .Some(errno) { b.mark(nodes[at], .Unreadable { errno }) }
+        if sketches[at].blocked is .Some(reason) {
+            b.mark(nodes[at], gap(reason))
+            continue
+        }
+        let below = [child for child in at + 1..sketches.len() if sketches[child].parent == at]
+        let first = b.add_dir(nodes[at], [sketches[child].entry.clone() for child in below])
+        for i in 0..below.len() {
+            nodes[below[i]] = cleanx.core.NodeId { ix: first.ix + i.to_u32() }
+            reached[below[i]] = true
+        }
+    }
+    b.finish()
+}
+
+priv fn describe_tree(t: cleanx.core.Tree) -> str {
+    let lines: Vec<str> = []
+    let pending: Vec<cleanx.core.NodeId> = [cleanx.core.ROOT]
+    while pending.try_pop() is .Some(id) {
+        for child in t.children(id) { pending.push(child) }
+        let path = std.bytes.Bytes.new()
+        for c in t.path(id) { path.push_hex(c.to_u64(), 2, .Lower) }
+        lines.push("${path.to_str() ?? ""} ${t.kind(id)} ${t.gap(id)} ${t.identity(id)} ${t.nlink(id)} ${t.size(id, .Disk)} ${t.size(id, .Apparent)}")
+    }
+    lines.sort()
+    std.text.join(lines, "\n")
+}
+
+priv fn describe(outcome: Outcome) -> str {
+    match outcome {
+        .Complete(tree) => "complete\n${describe_tree(tree)}",
+        .Partial(tree) => "partial\n${describe_tree(tree)}",
+        .Cancelled => "cancelled",
+        .Failed(reason) => "failed $reason",
+    }
+}
+
+priv fn expected(sketches: [Sketch]) -> str {
+    let tree = as_tree(sketches)
+    describe(if tree.unreadable().is_empty() { .Complete(tree) } else { .Partial(tree) })
+}
+
+priv layer CancelAt(move progress: std.sync.Shared<Progress>, step: u64): Source needs { Source } {
+    let reads: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+
+    fn read(folder: Folder, mut into: Listing) -> bool {
+        if reads.fetch_add(1, .AcqRel) == step { progress.with { p => p.cancel() } }
+        Source.read(folder, mut into)
+    }
+    ..
+}
+
+priv layer YieldingSource: Source needs { Source } {
+    fn open(parent: Folder, name: [u8]) -> Folder fails { SourceError } {
+        std.tasks.fiber_yield()
+        Source.open(parent, name)?
+    }
+
+    fn read(folder: Folder, mut into: Listing) -> bool {
+        std.tasks.fiber_yield()
+        Source.read(folder, mut into)
+    }
+    ..
+}
+
+priv fn folder_entry(name: str) -> cleanx.core.Entry {
+    cleanx.core.Entry { name: std.bytes.of_str(name), kind: .Dir, disk: 0, apparent: 0, id: cleanx.core.Identity { dev: 7, ino: 1 } }
+}
+
+priv fn blocked_count(sketches: [Sketch], reached: cleanx.core.Tree) -> u64 {
+    let count: u64 = 0
+    for i in 0..reached.len() {
+        let node = cleanx.core.NodeId { ix: i.to_u32() }
+        if reached.kind(node) is .Dir && sketches[reached.identity(node).ino].blocked is .Some(_) { count += 1 }
+    }
+    count
+}
+
+priv fn entry_disk(sketches: [Sketch], id: cleanx.core.Identity) -> u64 {
+    for sketch in sketches {
+        if sketch.entry.id == id { return sketch.entry.disk }
+    }
+    0
+}

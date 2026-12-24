@@ -1,0 +1,196 @@
+namespace cleanx.scan
+
+priv bundle LiveDisk = { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, Source.Live }
+
+priv fn write(path: str, bytes: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, Vec.zeroed_u8(bytes))?
+}
+
+priv fn scan_path(path: str) -> Outcome needs { Source, std.tasks.Tasks } {
+    run(std.bytes.of_str(path), ScanOptions {}, Progress.new())
+}
+
+priv fn refusal(parent: Folder, name: [u8]) -> Option<SourceError> needs { Source } {
+    try {
+        Source.close(Source.open(parent, name)?)
+        .None
+    } catch { reason => .Some(reason) }
+}
+
+priv fn child(t: cleanx.core.Tree, parent: cleanx.core.NodeId, name: [u8]) -> cleanx.core.NodeId fails { NotFound } {
+    for id in t.children(parent) {
+        if t.name(id).eq(name) { return id }
+    }
+    fail NotFound {}
+}
+
+test "links are counted but never followed and shared files count once" {
+    provide { LiveDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("links")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        std.sys.Fs.make_dir_all(tmp.join("outside/deep")?)?
+        write(tmp.join("outside/deep/big")?, 900_000)?
+        std.sys.Fs.make_dir_all(tmp.join("root/a")?)?
+        std.sys.Fs.make_dir_all(tmp.join("root/b")?)?
+        std.os.symlink(tmp.join("outside")?, tmp.join("root/link")?)?
+        write(tmp.join("root/b/shared")?, 40_000)?
+        std.os.link_bytes(tmp.join("root/b/shared")?, tmp.join("root/a/shared")?)?
+        let .Complete(tree) = scan_path(tmp.join("root")?) else { fail NotFound {} }
+        assert tree.len() == 6
+        let link = child(tree, cleanx.core.ROOT, b"link")?
+        assert tree.kind(link) == .Symlink
+        assert tree.size(link, .Apparent) == tmp.join("outside")?.len()
+        let a = child(tree, cleanx.core.ROOT, b"a")?
+        let b = child(tree, cleanx.core.ROOT, b"b")?
+        assert tree.size(child(tree, a, b"shared")?, .Apparent) == 40_000
+        assert tree.size(child(tree, b, b"shared")?, .Apparent) == 0
+        assert tree.nlink(child(tree, b, b"shared")?) == 2
+    }
+}
+
+test "a sparse file keeps its apparent size and the space it really uses" {
+    provide { LiveDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("sparse")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let fd = std.sys.Fs.open(tmp.join("holes")?, std.sys.OpenHow.Truncate)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.os.ftruncate(mut fd, 1 << 33)?
+        let .Complete(tree) = scan_path(tmp.path()) else { fail NotFound {} }
+        let holes = child(tree, cleanx.core.ROOT, b"holes")?
+        assert tree.size(holes, .Apparent) == 1 << 33
+        assert tree.size(holes, .Disk) < 1 << 20
+    }
+}
+
+test "names that are not text keep their bytes" {
+    provide { LiveDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("bytes")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = std.os.DirFd.open_dir(tmp.path())?
+        defer std.os.DirFd.close_quiet(move dir)
+        dir.mkdir_at_bytes(b"\xff\xfe\n", 0o700)?
+        dir.mkdir_at_bytes(b"\xff\xfe\n/\x80", 0o700)?
+        let .Complete(tree) = scan_path(tmp.path()) else { fail NotFound {} }
+        let outer = child(tree, cleanx.core.ROOT, b"\xff\xfe\n")?
+        assert tree.name(child(tree, outer, b"\x80")?).eq(b"\x80")
+    }
+}
+
+test "a folder that cannot be read is marked and the rest is still counted" {
+    provide { LiveDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("denied")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        for name in ["closed", "listed", "open"] {
+            std.sys.Fs.make_dir_all(tmp.join("$name/below")?)?
+            write(tmp.join("$name/file")?, 5000)?
+        }
+        let closed = std.os.DirFd.open_dir(tmp.join("closed")?)?
+        defer std.os.DirFd.close_quiet(move closed)
+        let listed = std.os.DirFd.open_dir(tmp.join("listed")?)?
+        defer std.os.DirFd.close_quiet(move listed)
+        std.os.fchmod(closed.raw_fd(), 0)?
+        std.os.fchmod(listed.raw_fd(), 0o400)?
+        let outcome = scan_path(tmp.path())
+        std.os.fchmod(closed.raw_fd(), 0o700)?
+        std.os.fchmod(listed.raw_fd(), 0o700)?
+        let .Partial(tree) = outcome else { fail NotFound {} }
+        let denied: cleanx.core.Gap = .Unreadable { errno: std.os.EACCES }
+        let listed_node = child(tree, cleanx.core.ROOT, b"listed")?
+        assert tree.gap(child(tree, cleanx.core.ROOT, b"closed")?) == denied
+        assert tree.gap(listed_node) == denied
+        assert tree.gap(child(tree, listed_node, b"below")?) == denied
+        assert tree.unreadable().len() == 3
+        let open = child(tree, cleanx.core.ROOT, b"open")?
+        assert tree.size(child(tree, open, b"file")?, .Apparent) == 5000
+    }
+}
+
+test "a path longer than the system limit is read to its end" {
+    provide { LiveDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("deep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let levels: u64 = 800
+        let dir = std.os.DirFd.open_dir(tmp.path())?
+        defer std.os.DirFd.close_quiet(move dir)
+        for _ in 0..levels {
+            dir.mkdir_at_bytes(b"side", 0o700)?
+            dir.mkdir_at_bytes(b"level-name", 0o700)?
+            let next = dir.open_dir_at_nofollow_bytes(b"level-name")?
+            std.os.DirFd.close_quiet(std.mem.replace(mut dir, move next))
+        }
+        let .Complete(tree) = scan_path(tmp.path()) else { fail NotFound {} }
+        assert tree.dir_count(cleanx.core.ROOT) == 2 * levels
+    }
+}
+
+test "a folder replaced by a link after it was listed is not followed" {
+    provide { LiveDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("swap")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        std.sys.Fs.make_dir_all(tmp.join("outside")?)?
+        std.sys.Fs.make_dir_all(tmp.join("root")?)?
+        std.os.symlink(tmp.join("outside")?, tmp.join("root/folder")?)?
+        let Root { folder: root, .. } = Source.root(std.bytes.of_str(tmp.join("root")?))?
+        defer Source.close(move root)
+        assert refusal(root, b"folder") == .Some(.Unreadable { errno: std.os.ENOTDIR })
+    }
+}
+
+test "a file that disappears after it was listed is left out" {
+    provide { LiveDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("gone")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        write(tmp.join("gone")?, 10)?
+        let dir = std.os.DirFd.open_dir(tmp.path())?
+        defer std.os.DirFd.close_quiet(move dir)
+        let listing = Listing {}
+        assert listing.cursor.read_chunk(dir, mut listing.records, RECORD_BYTES)?
+        let .Some(found) = listing.cursor.next_in_chunk(listing.records)? else { fail NotFound {} }
+        std.sys.Fs.remove(tmp.join("gone")?)?
+        let stat = std.os.zero_statx()
+        record(dir, 0, found, mut stat, mut listing)
+        assert listing.entries.is_empty() && listing.errno is .None && listing.blocked.is_empty()
+    }
+}
+
+test "a root reached through links gives its real path" {
+    provide { LiveDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("resolve")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        std.sys.Fs.make_dir_all(tmp.join("real/root/inside")?)?
+        std.os.symlink("real", tmp.join("parent")?)?
+        std.os.symlink("root", tmp.join("real/last")?)?
+        let real = std.bytes.of_str(tmp.join("real/root")?)
+        for given in ["real/root", "parent/root", "parent/last", "parent/../parent/root/"] {
+            let .Complete(tree) = scan_path("${tmp.path()}/$given") else { fail NotFound {} }
+            assert tree.path(cleanx.core.ROOT) == real
+            assert tree.dir_count(cleanx.core.ROOT) == 1
+        }
+    }
+}
+
+test "a mounted file system below the root is marked and not entered" {
+    provide { LiveDisk } {
+        let Root { folder: root, .. } = Source.root(b"/")?
+        defer Source.close(move root)
+        let listing = Listing {}
+        while Source.read(root, mut listing) {}
+        let mounted = [
+            listing.entries[b.entry].name.clone() for b in listing.blocked if b.reason is .MountPoint
+        ]
+        assert mounted.contains(b"proc")
+        assert refusal(root, b"proc") == .Some(.MountPoint)
+    }
+}
+
+test "a root that is no real folder fails with its reason" {
+    provide { LiveDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("roots")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        write(tmp.join("file")?, 1)?
+        assert scan_path(tmp.join("file")?) is .Failed(.NotAFolder)
+        assert scan_path(tmp.join("missing")?) is .Failed(.NotFound)
+        assert scan_path("") is .Failed(.NotFound)
+        assert scan_path("/proc") is .Failed(.VirtualFileSystem)
+    }
+}

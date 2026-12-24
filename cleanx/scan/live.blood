@@ -1,0 +1,155 @@
+namespace cleanx.scan
+
+priv const HANDLES_LEFT_TO_THE_APP: u64 = 128
+priv const RECORD_BYTES: u64 = 32_768
+priv const PATH_BYTES: u64 = 4096
+priv const STATX_MNT_ID: u32 = 0x1000
+priv const STATX_MASK: u32 = std.os.STATX_LITE | STATX_MNT_ID
+priv const AT_NO_AUTOMOUNT: i32 = 0x800
+priv const STATX_FLAGS: i32 = std.os.AT_SYMLINK_NOFOLLOW | std.os.AT_STATX_DONT_SYNC | AT_NO_AUTOMOUNT
+
+@inline
+priv fn mount_id(stat: std.os.StatxBuf) -> u64 { stat.spare[0] }
+
+@inline
+priv fn kind_of_mode(mode: u16) -> cleanx.core.Kind {
+    match mode & 0xF000 {
+        0x4000 => .Dir,
+        0x8000 => .File,
+        0xA000 => .Symlink,
+        _ => .Other,
+    }
+}
+
+priv fn kind_of_record(dtype: u8) -> cleanx.core.Kind {
+    match dtype {
+        4 => .Dir,
+        8 => .File,
+        10 => .Symlink,
+        _ => .Other,
+    }
+}
+
+priv fn measured(stat: std.os.StatxBuf, move name: Vec<u8>) -> cleanx.core.Entry {
+    cleanx.core.Entry {
+        name,
+        kind: kind_of_mode(stat.mode),
+        disk: stat.blocks * 512,
+        apparent: stat.size,
+        id: cleanx.core.Identity { dev: stat.dev(), ino: stat.ino },
+        nlink: stat.nlink,
+    }
+}
+
+priv fn unmeasured(kind: cleanx.core.Kind, move name: Vec<u8>) -> cleanx.core.Entry {
+    cleanx.core.Entry { name, kind, disk: 0, apparent: 0, id: cleanx.core.Identity { dev: 0, ino: 0 } }
+}
+
+priv fn failure(errno: i32) -> ScanFailure {
+    if errno == std.os.ENOENT { return .NotFound }
+    if errno == std.os.ENOTDIR { return .NotAFolder }
+    if errno == std.os.EACCES || errno == std.os.EPERM { return .Denied }
+    .Unreadable { errno }
+}
+
+priv fn resolved_path(dir: std.os.DirFd) -> Vec<u8> needs { std.os.Libc } fails { std.os.Errno } {
+    let path = Vec.zeroed_u8(PATH_BYTES)
+    let len = std.os.readlinkat(dir, "/proc/self/fd/${dir.raw_fd()}", mut path)?
+    if len >= PATH_BYTES { fail std.os.Errno { code: std.os.ENAMETOOLONG } }
+    path.truncate(len)
+    path
+}
+
+priv fn open_root(path: [u8]) -> Root needs { std.os.Libc } fails { std.os.Errno, ScanFailure } {
+    let dir = std.os.DirFd.open_path_bytes(path, true)?
+    errdefer std.os.DirFd.close_quiet(move dir)
+    if dir.is_linux_kernfs() { fail ScanFailure.VirtualFileSystem }
+    let stat = std.os.zero_statx()
+    dir.statx_self(STATX_MASK, mut stat)?
+    if stat.mask & STATX_MNT_ID == 0 { fail std.os.Errno { code: std.os.ENOSYS } }
+    let resolved = resolved_path(dir)?
+    let entry = measured(stat, resolved.clone())
+    Root { folder: Folder { handle: std.os.DirFd.into_raw(move dir), mount: mount_id(stat) }, path: resolved, entry }
+}
+
+priv fn open_below(parent: std.os.DirFd, mount: u64, name: [u8]) -> Folder needs { std.os.Libc } fails { std.os.Errno, SourceError } {
+    let dir = parent.open_dir_at_nofollow_bytes(name)?
+    errdefer std.os.DirFd.close_quiet(move dir)
+    let stat = std.os.zero_statx()
+    dir.statx_self(STATX_MNT_ID, mut stat)?
+    if mount_id(stat) != mount { fail SourceError.MountPoint }
+    Folder { handle: std.os.DirFd.into_raw(move dir), mount }
+}
+
+priv fn record(
+    dir: std.os.DirFd, mount: u64, found: std.os.RawDirent, mut stat: std.os.StatxBuf, mut into: Listing,
+) needs { std.os.Libc } {
+    let errno = try {
+        dir.statx_in(into.records, found.name_off, found.name_len, STATX_FLAGS, STATX_MASK, mut stat)?
+        0
+    } catch {
+        std.os.Errno { code } => code,
+    }
+    if errno == std.os.ENOENT { return }
+    let name = into.records.view_range(found.name_off, found.name_off + found.name_len).to_vec()
+    let entry = into.entries.len()
+    if errno != 0 {
+        let kind = kind_of_record(found.dtype)
+        if kind is .Dir {
+            into.blocked.push(Blocked { entry, reason: .Unreadable { errno } })
+        } else {
+            into.errno = .Some(errno)
+        }
+        into.entries.push(unmeasured(kind, move name))
+    } else if mount_id(stat) != mount {
+        into.blocked.push(Blocked { entry, reason: .MountPoint })
+        into.entries.push(unmeasured(kind_of_mode(stat.mode), move name))
+    } else {
+        into.entries.push(measured(stat, move name))
+    }
+}
+
+priv fn read_records(dir: std.os.DirFd, mount: u64, mut into: Listing) -> bool needs { std.os.Libc } fails { std.os.Errno } {
+    if !into.cursor.read_chunk(dir, mut into.records, RECORD_BYTES)? { return false }
+    let stat = std.os.zero_statx()
+    while into.cursor.next_in_chunk(into.records)? is .Some(found) {
+        record(dir, mount, found, mut stat, mut into)
+    }
+    true
+}
+
+pub layer Source.Live: Source needs { std.os.Libc } {
+    fn handle_limit() -> u64 { std.os.nofile_soft_limit().saturating_sub(HANDLES_LEFT_TO_THE_APP) }
+
+    fn root(path: [u8]) -> Root fails { ScanFailure } {
+        try { open_root(path)? } catch {
+            std.os.Errno { code } => fail failure(code),
+            refused => fail refused,
+        }
+    }
+
+    fn open(parent: Folder, name: [u8]) -> Folder fails { SourceError } {
+        let dir = std.os.DirFd.from_raw(parent.handle)
+        defer { let _ = std.os.DirFd.into_raw(move dir) }
+        try { open_below(dir, parent.mount, name)? } catch {
+            std.os.Errno { code } => fail SourceError.Unreadable { errno: code },
+            refused => fail refused,
+        }
+    }
+
+    fn read(folder: Folder, mut into: Listing) -> bool {
+        let dir = std.os.DirFd.from_raw(folder.handle)
+        defer { let _ = std.os.DirFd.into_raw(move dir) }
+        try { read_records(dir, folder.mount, mut into)? } catch {
+            std.os.Errno { code } => {
+                into.errno = .Some(code)
+                false
+            },
+        }
+    }
+
+    fn close(move folder: Folder) {
+        let Folder { handle, .. } = move folder
+        std.os.DirFd.close_quiet(std.os.DirFd.from_raw(handle))
+    }
+}

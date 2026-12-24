@@ -1,0 +1,10 @@
+Package {
+    name: "cleanx.scan"
+    caps: [.Env, .Fs, .Scheduler]
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "cleanx.core" }
+        Dep { name: "walk", caps: [.Env, .Fs] }
+    ]
+    test_deps: [Dep { name: "verify" }]
+}

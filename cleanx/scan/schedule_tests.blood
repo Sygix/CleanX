@@ -1,0 +1,108 @@
+namespace cleanx.scan
+
+priv fn scan_yielding(move tree: MemoryTree, workers: u64, progress: Progress) -> Outcome needs { std.tasks.Tasks } {
+    provide { Source.Memory(tree) } {
+        provide { YieldingSource } { attempt(b"/fake", ScanOptions { workers }, progress) }
+    }
+}
+
+test "every schedule of the workers gives the tree that is on the disk" (seed: u64, mut t: std.Tape) {
+    std.tasks.fiber_seed(seed)
+    provide { std.tasks.Tasks.Deterministic } {
+        for _ in 0..12 {
+            let sketches = draw_disk(mut t, 40)
+            let tree = as_memory(sketches)
+            tree.handles = 3 + t.pick(30)
+            tree.entries_per_read = 1 + t.pick(4)
+            let workers = 1 + t.pick(8)
+            assert describe(scan_yielding(tree, workers, Progress.new())) == expected(sketches)
+        }
+    }
+}
+
+test "a cancel at any step stops every worker and closes every folder" (seed: u64, mut t: std.Tape) {
+    std.tasks.fiber_seed(seed)
+    provide { std.tasks.Tasks.Deterministic } {
+        for _ in 0..12 {
+            let sketches = draw_disk(mut t, 30)
+            let readable = as_tree(sketches)
+            let tree = as_memory(sketches)
+            tree.handles = 3 + t.pick(8)
+            tree.entries_per_read = 1_000
+            let folders = readable.dir_count(cleanx.core.ROOT) + 1 - blocked_count(sketches, readable)
+            let step = t.pick(folders)
+            let workers = 1 + t.pick(8)
+            let progress = std.sync.Shared.new(Progress.new())
+            defer std.sync.Shared.release(move progress)
+            provide { Source.Memory(tree) } {
+                provide { CancelAt(progress.share(), step) } {
+                    provide { YieldingSource } {
+                        let stopped = progress.with { p => attempt(b"/fake", ScanOptions { workers }, p) }
+                        assert stopped is .Cancelled
+                    }
+                }
+                let again = attempt(b"/fake", ScanOptions { workers }, Progress.new())
+                assert describe(again) == expected(sketches)
+            }
+        }
+    }
+}
+
+test "a scan cancelled before it starts reads one folder at most" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let tree = MemoryTree.new(folder_entry("/fake"))
+        for i in 0..50 {
+            let _ = tree.add(0, folder_entry("d$i"))
+        }
+        tree.entries_per_read = 5
+        let progress = Progress.new()
+        progress.cancel()
+        assert scan_yielding(tree, 8, progress) is .Cancelled
+        assert progress.counts().folders <= 5
+    }
+}
+
+test "progress ends with every entry, byte and error found" (seed: u64, mut t: std.Tape) {
+    std.tasks.fiber_seed(seed)
+    provide { std.tasks.Tasks.Deterministic } {
+        for _ in 0..20 {
+            let sketches = draw_disk(mut t, 40)
+            let found = as_tree(sketches)
+            let progress = Progress.new()
+            let _ = scan_yielding(as_memory(sketches), 4, progress)
+            let bytes: u64 = 0
+            for i in 1..found.len() {
+                bytes += entry_disk(sketches, found.identity(cleanx.core.NodeId { ix: i.to_u32() }))
+            }
+            assert progress.counts() == Counts {
+                files: found.file_count(cleanx.core.ROOT),
+                folders: found.dir_count(cleanx.core.ROOT),
+                bytes,
+                errors: found.unreadable().len(),
+            }
+        }
+    }
+}
+
+test "a root that cannot be opened fails with its reason" {
+    provide { std.tasks.Tasks.Deterministic } {
+        for reason in [ScanFailure.NotFound, .NotAFolder, .Denied, .VirtualFileSystem, .Unreadable { errno: 5 }] {
+            let tree = MemoryTree.new(folder_entry("/fake"))
+            tree.root_failure = .Some(reason)
+            assert describe(scan_yielding(tree, 8, Progress.new())) == "failed $reason"
+        }
+    }
+}
+
+test "threads give the same tree whatever their number" {
+    provide { std.tasks.PoolTasks } {
+        verify.property(seed: 5, trials: 60) { mut t =>
+            let sketches = draw_disk(mut t, 300)
+            let tree = as_memory(sketches)
+            tree.handles = 3 + t.pick(40)
+            let workers = 1 + t.pick(8)
+            let got = provide { Source.Memory(tree) } { run(b"/fake", ScanOptions { workers }, Progress.new()) }
+            describe(got) == expected(sketches)
+        }
+    }
+}

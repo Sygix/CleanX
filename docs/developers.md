@@ -15,7 +15,7 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.19. Everyth
 |---|---|---|
 | `cleanx.core` | the scanned tree, statistics, formatting; pure | nothing |
 | `cleanx.platform` | volumes, free space, trash; the only package with C calls | nothing |
-| `cleanx.scan` | bounded parallel scan | `core`, `platform`, `walk` |
+| `cleanx.scan` | bounded parallel scan | `core`, `walk` |
 | `cleanx.cleanup` | deletion rules and execution | `core`, `platform` |
 | `cleanx.history` | saved summaries and settings | `core`, `bsqlite` |
 | `cleanx.app` | the window | all of the above, `ui` |
@@ -54,10 +54,14 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 
 ## `cleanx.scan`
 
-- `shareable service Source`: `root(path: [u8]) -> RootInfo` and `list(path: [u8]) -> Listing`, both failing `SourceError { errno }`. `Source.Live` reads the disk, `Source.Memory` serves a fake tree with chosen errors.
-- `run(path: [u8], opts: ScanOptions, progress: Progress) -> Outcome needs { Source, std.tasks.Tasks }`.
-- `Outcome` is `Complete(Tree)`, `Partial(Tree)`, `Cancelled` or `Failed(ScanFailure)`. A folder that cannot be read is marked with a `Gap`; it is never a silent zero. `MountPoint` gaps are expected and do not make a scan partial.
-- `Progress` holds atomics: files, folders, bytes, errors and the cancel flag. The window reads it while the scan runs.
+- `run(path: [u8], opts: ScanOptions, progress: Progress) -> Outcome needs { Source, std.tasks.Tasks }` always returns, whatever happens. `ScanOptions.workers` is 8 by default and at most 8; fewer start when the process may open few files.
+- `path` may be any folder, a mount point included, and may go through links. The scan follows them once: `Tree.path(ROOT)` is the real path of the folder it opened, as `Trash` and `Remover` require.
+- `Outcome` is `Complete(Tree)`, `Partial(Tree)`, `Cancelled` or `Failed(ScanFailure)`. `ScanFailure` is `NotFound`, `NotAFolder`, `Denied`, `VirtualFileSystem` (the root is in `/proc`, `/sys` or alike, where sizes mean nothing) or `Unreadable { errno }`.
+- A folder that cannot be read, or not to its end, is marked `Unreadable` and keeps what was read; it makes the scan `Partial`. That includes a folder that disappeared or became a link after it was listed. A file that disappeared is left out.
+- An entry on another mount is a `MountPoint` gap of size 0, a single file included, and does not make a scan partial. Mounts are compared by `statx` mount id; a Btrfs subvolume that is not mounted by itself is entered.
+- `Progress.new()`, `counts() -> Counts { files, folders, bytes, errors }`, `cancel()` and `is_cancelled()` work from any thread. Use a new one for each scan. `bytes` counts every hard link, so it can exceed the final size. A cancel is seen after at most one block of about 1000 entries.
+- `shareable service Source` gives access to folders through handles, because a path can be longer than the system accepts: `root(path)`, `open(parent, name)`, `read(folder, mut listing) -> bool` (one block at a time, `false` at the end), `close(folder)` and `handle_limit()`. `Source.Live` needs `std.os.Libc` and works on Linux 5.8 or later; elsewhere `run` returns `Failed`. `Source.Memory(tree)` serves a `MemoryTree` with chosen errors.
+- Each worker keeps the folders above its current one open, up to a fixed number, and reopens the others from the root one name at a time without following links.
 
 ## `cleanx.cleanup`
 
@@ -104,6 +108,6 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - States that cannot exist must not compile: prefer an enum to flags.
 - Paths and names are bytes. Convert to text only to show them.
 - Tests that delete anything work only inside `std.r#test.TempDir`.
-- Tests are native. `--engine vm` refuses every system effect, so it only suits `core` and task-order tests.
+- Tests are native. `--engine vm` refuses every system effect, so it only suits `core` and task-order tests. `blood test` picks it by itself for a test that takes `(seed: u64)` and has no system effect: such a test must call `attempt`, not `run`, in `cleanx.scan`.
 - Never compare `st_dev` with the device in `/proc/self/mountinfo`: they differ on Btrfs. Use the mount id from `statx`.
 - To run the window without a screen or a GPU: `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json <binary> --headless-render out.png --frames 20`.

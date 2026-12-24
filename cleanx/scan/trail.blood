@@ -1,0 +1,67 @@
+namespace cleanx.scan
+
+@derive(Copy)
+priv struct Step {
+    parent: u32
+    name_end: u64
+}
+
+priv struct Trail {
+    steps: Vec<Step> = [Step { parent: 0, name_end: 0 }]
+    names: Vec<u8> = []
+}
+
+priv fn add_step(mut t: Trail, parent: u32, name: [u8]) -> u32 {
+    let step = t.steps.len().to_u32()
+    t.names.push_bytes(name)
+    t.steps.push(Step { parent, name_end: t.names.len() })
+    step
+}
+
+priv fn step_name(t: Trail, step: u32) -> [u8] {
+    let at = step.to_u64()
+    t.names.view_range(t.steps[at - 1].name_end, t.steps[at].name_end)
+}
+
+@derive(Copy)
+priv struct Hop {
+    step: u32
+    depth: u32
+    name_end: u64
+}
+
+priv struct Route {
+    hops: Vec<Hop> = []
+    names: Vec<u8> = []
+}
+
+priv fn hop_name(r: Route, at: u64) -> [u8] {
+    let from: u64 = if at == 0 { 0 } else { r.hops[at - 1].name_end }
+    r.names.view_range(from, r.hops[at].name_end)
+}
+
+priv linear struct Held {
+    step: u32
+    folder: Folder
+}
+
+priv fn holds(held: Vec<Option<Held>>, step: u32, depth: u32) -> bool {
+    match held.view_linear()[depth.to_u64() % held.len_linear()] {
+        .Some(h) => h.step == step,
+        .None => false,
+    }
+}
+
+priv fn plan_route(t: Trail, held: Vec<Option<Held>>, target: Job, mut route: Route) {
+    route.hops.clear()
+    route.names.clear()
+    let step = target.step
+    let depth = target.depth
+    loop {
+        route.names.push_bytes(step_name(t, step))
+        route.hops.push(Hop { step, depth, name_end: route.names.len() })
+        step = t.steps[step.to_u64()].parent
+        depth -= 1
+        if depth == 0 || holds(held, step, depth) { return }
+    }
+}

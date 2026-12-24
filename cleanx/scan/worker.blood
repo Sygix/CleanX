@@ -1,0 +1,193 @@
+namespace cleanx.scan
+
+@derive(Copy)
+priv struct Job {
+    node: cleanx.core.NodeId
+    step: u32
+    depth: u32
+}
+
+priv linear struct Crew {
+    queue: std.sync.Channel<Vec<Job>>
+    busy: std.sync.Atomic<u64>
+    idle: std.sync.Atomic<u64>
+    builder: std.sync.Mutex<cleanx.core.Builder>
+    trail: std.sync.Mutex<Trail>
+}
+
+priv linear struct Worker {
+    index: u64
+    stack: Vec<Job> = []
+    held: Vec<Option<Held>>
+    route: Route = Route {}
+    listing: Listing = Listing {}
+}
+
+priv fn hire(index: u64, kept_folders: u64) -> Worker {
+    let held: Vec<Option<Held>> = Vec.new_linear()
+    for _ in 0..kept_folders { held.push_linear(.None) }
+    Worker { index, held }
+}
+
+priv fn dismiss(move w: Worker) needs { Source } {
+    let Worker { held, .. } = move w
+    held.drain_with { move h => release(move h) }
+}
+
+priv fn release(move held: Option<Held>) needs { Source } {
+    match move held {
+        .Some(h) => {
+            let Held { folder, .. } = move h
+            Source.close(move folder)
+        },
+        .None => (),
+    }
+}
+
+priv fn keep(mut w: Worker, step: u32, depth: u32, move folder: Folder) needs { Source } {
+    let at = depth.to_u64() % w.held.len_linear()
+    release(std.mem.replace(mut w.held[at], .Some(Held { step, folder })))
+}
+
+priv fn open_hop(w: Worker, root: Folder, at: u64) -> Folder needs { Source } fails { SourceError } {
+    let above = w.route.hops[at].depth - 1
+    let name = hop_name(w.route, at)
+    if above == 0 { return Source.open(root, name)? }
+    match w.held.view_linear()[above.to_u64() % w.held.len_linear()] {
+        .Some(h) => Source.open(h.folder, name)?,
+        .None => fail SourceError.Unreadable { errno: std.os.ENOENT },
+    }
+}
+
+priv fn reach(mut w: Worker, crew: Crew, root: Folder, job: Job) -> Folder needs { Source } fails { SourceError } {
+    crew.trail.with { t => plan_route(t, w.held, job, mut w.route) }
+    let at = w.route.hops.len() - 1
+    while at > 0 {
+        let hop = w.route.hops[at]
+        let folder = open_hop(w, root, at)?
+        keep(mut w, hop.step, hop.depth, move folder)
+        at -= 1
+    }
+    open_hop(w, root, 0)?
+}
+
+priv fn share(mut w: Worker, crew: Crew, spare: u64) {
+    let idle = crew.idle.load(.Relaxed)
+    if idle == 0 || spare == 0 { return }
+    let batch = (spare + idle - 1) / idle
+    let from: u64 = 0
+    while from < spare {
+        let to = std.num.min(from + batch, spare)
+        let _ = crew.busy.fetch_add(1, .AcqRel)
+        let _ = crew.queue.send(w.stack.view_of()[from..to].to_vec())
+        from = to
+    }
+    w.stack = w.stack.view_of()[spare..].to_vec()
+}
+
+priv fn count_new(l: Listing, entries_seen: u64, blocked_seen: u64) -> Counts {
+    let found = Counts {}
+    for i in entries_seen..l.entries.len() {
+        if l.entries[i].kind is .Dir { found.folders += 1 } else { found.files += 1 }
+        found.bytes = found.bytes.saturating_add(l.entries[i].disk)
+    }
+    for i in blocked_seen..l.blocked.len() {
+        if l.blocked[i].reason is .Unreadable { .. } { found.errors += 1 }
+    }
+    found
+}
+
+priv fn gap(reason: SourceError) -> cleanx.core.Gap {
+    match reason {
+        .Unreadable { errno } => .Unreadable { errno },
+        .MountPoint => .MountPoint,
+    }
+}
+
+priv fn mark(crew: Crew, progress: Progress, worker: u64, node: cleanx.core.NodeId, reason: SourceError) {
+    crew.builder.with { mut b => b.mark(node, gap(reason)) }
+    if reason is .Unreadable { .. } { add_counts(progress, worker, Counts { errors: 1 }) }
+}
+
+priv fn read_all(mut w: Worker, crew: Crew, progress: Progress, folder: Folder) -> bool needs { Source } {
+    w.listing.clear()
+    loop {
+        let entries_seen = w.listing.entries.len()
+        let blocked_seen = w.listing.blocked.len()
+        let more = Source.read(folder, mut w.listing)
+        add_counts(progress, w.index, count_new(w.listing, entries_seen, blocked_seen))
+        if progress.is_cancelled() { return false }
+        if !more { return true }
+        let spare = w.stack.len()
+        share(mut w, crew, spare)
+    }
+}
+
+priv fn store(mut w: Worker, crew: Crew, progress: Progress, job: Job) -> bool {
+    let above = w.stack.len()
+    crew.trail.with { mut t =>
+        let next_blocked: u64 = 0
+        for i in 0..w.listing.entries.len() {
+            if next_blocked < w.listing.blocked.len() && w.listing.blocked[next_blocked].entry == i {
+                next_blocked += 1
+                continue
+            }
+            if !(w.listing.entries[i].kind is .Dir) { continue }
+            let step = add_step(mut t, job.step, w.listing.entries[i].name)
+            w.stack.push(Job { node: cleanx.core.NodeId { ix: i.to_u32() }, step, depth: job.depth + 1 })
+        }
+    }
+    let first = crew.builder.with { mut b =>
+        let first = b.add_dir(job.node, std.mem.take(mut w.listing.entries)).ix
+        for blocked in w.listing.blocked {
+            b.mark(cleanx.core.NodeId { ix: first + blocked.entry.to_u32() }, gap(blocked.reason))
+        }
+        first
+    }
+    for i in above..w.stack.len() { w.stack[i].node.ix += first }
+    if w.listing.errno is .Some(errno) { mark(crew, progress, w.index, job.node, .Unreadable { errno }) }
+    w.stack.len() > above
+}
+
+priv fn visit(mut w: Worker, crew: Crew, progress: Progress, root: Folder, job: Job) needs { Source } {
+    if job.depth == 0 {
+        if read_all(mut w, crew, progress, root) { let _ = store(mut w, crew, progress, job) }
+        return
+    }
+    let reached: Result<Folder, SourceError> = try reach(mut w, crew, root, job)
+    match move reached {
+        .Ok(folder) => {
+            if read_all(mut w, crew, progress, folder) && store(mut w, crew, progress, job) {
+                keep(mut w, job.step, job.depth, move folder)
+            } else {
+                Source.close(move folder)
+            }
+        },
+        .Err(reason) => mark(crew, progress, w.index, job.node, reason),
+    }
+}
+
+priv fn next_batch(crew: Crew) -> Option<Vec<Job>> {
+    let _ = crew.idle.fetch_add(1, .AcqRel)
+    let batch: Option<Vec<Job>> = try { .Some(crew.queue.recv()?) } catch { std.sync.ChannelClosed {} => .None }
+    let _ = crew.idle.fetch_sub(1, .AcqRel)
+    batch
+}
+
+priv fn work(crew: Crew, progress: Progress, root: Folder, index: u64, kept_folders: u64) needs { Source } {
+    let w = hire(index, kept_folders)
+    defer dismiss(move w)
+    while next_batch(crew) is .Some(batch) {
+        w.stack = batch
+        while w.stack.try_pop() is .Some(job) {
+            visit(mut w, crew, progress, root, job)
+            if progress.is_cancelled() {
+                crew.queue.close()
+                return
+            }
+            let spare = w.stack.len() / 2
+            share(mut w, crew, spare)
+        }
+        if crew.busy.fetch_sub(1, .AcqRel) == 1 { crew.queue.close() }
+    }
+}

@@ -1,0 +1,78 @@
+namespace cleanx.scan
+
+priv const MEMORY_MOUNT: u64 = 1
+
+priv struct MemoryNode {
+    entry: cleanx.core.Entry
+    children: Vec<u64> = []
+    blocked: Option<SourceError> = .None
+    read_errno: Option<i32> = .None
+}
+
+pub struct MemoryTree {
+    priv nodes: Vec<MemoryNode>
+    pub root_failure: Option<ScanFailure> = .None
+    pub handles: u64 = 256
+    pub entries_per_read: u64 = 3
+}
+
+pub fn MemoryTree.new(move root: cleanx.core.Entry) -> MemoryTree {
+    MemoryTree { nodes: [MemoryNode { entry: root }] }
+}
+
+pub fn MemoryTree.add(mut t: MemoryTree, parent: u64, move entry: cleanx.core.Entry) -> u64 {
+    let id = t.nodes.len()
+    t.nodes.push(MemoryNode { entry })
+    t.nodes[parent].children.push(id)
+    id
+}
+
+pub fn MemoryTree.block(mut t: MemoryTree, folder: u64, reason: SourceError) { t.nodes[folder].blocked = .Some(reason) }
+
+pub fn MemoryTree.interrupt(mut t: MemoryTree, folder: u64, errno: i32) { t.nodes[folder].read_errno = .Some(errno) }
+
+priv fn child_named(t: MemoryTree, parent: u64, name: [u8]) -> Option<u64> {
+    for child in t.nodes[parent].children {
+        if t.nodes[child].entry.name.view_of().eq(name) { return .Some(child) }
+    }
+    .None
+}
+
+pub layer Source.Memory(move tree: MemoryTree): Source {
+    let opened: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+
+    fn handle_limit() -> u64 { tree.handles }
+
+    fn root(path: [u8]) -> Root fails { ScanFailure } {
+        if tree.root_failure is .Some(reason) { fail reason }
+        let _ = opened.fetch_add(1, .AcqRel)
+        Root { folder: Folder { handle: 0, mount: MEMORY_MOUNT }, path: path.to_vec(), entry: tree.nodes[0].entry.clone() }
+    }
+
+    fn open(parent: Folder, name: [u8]) -> Folder fails { SourceError } {
+        let .Some(id) = child_named(tree, parent.handle.to_u64(), name) else {
+            fail SourceError.Unreadable { errno: std.os.ENOENT }
+        }
+        if tree.nodes[id].blocked is .Some(reason) { fail reason }
+        if opened.fetch_add(1, .AcqRel) >= tree.handles {
+            let _ = opened.fetch_sub(1, .AcqRel)
+            fail SourceError.Unreadable { errno: std.os.EMFILE }
+        }
+        Folder { handle: id.to_i32(), mount: MEMORY_MOUNT }
+    }
+
+    fn read(folder: Folder, mut into: Listing) -> bool {
+        let node = tree.nodes[folder.handle.to_u64()]
+        let from = into.entries.len()
+        let to = std.num.min(from + tree.entries_per_read, node.children.len())
+        for i in from..to { into.entries.push(tree.nodes[node.children[i]].entry.clone()) }
+        if to < node.children.len() { return true }
+        into.errno = node.read_errno
+        false
+    }
+
+    fn close(move folder: Folder) {
+        let Folder { .. } = move folder
+        let _ = opened.fetch_sub(1, .AcqRel)
+    }
+}
