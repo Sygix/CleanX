@@ -18,6 +18,20 @@ pub fn Tree.restrict(mut t: Tree, id: NodeId) { let _ = t.restricted.insert(id) 
 
 pub fn Tree.is_restricted(t: Tree, id: NodeId) -> bool { t.restricted.contains(id) }
 
+pub fn Tree.holders_of_locked(t: Tree) -> Set<NodeId> {
+    let locked = t.restricted.items()
+    for id in t.unreadable() { locked.push(id) }
+    let holders: Set<NodeId> = Set.new()
+    for id in locked {
+        let above = t.parent(id)
+        while above is .Some(folder) {
+            if !holders.insert(folder) { break }
+            above = t.parent(folder)
+        }
+    }
+    holders
+}
+
 pub fn Tree.graft(mut t: Tree, parts: Vec<Graft>) {
     forget_sums(mut t)
     for part in parts {

@@ -1,16 +1,59 @@
 namespace cleanx.look
 
-pub struct LegendEntry { pub label: str, pub series: Series }
+pub struct LegendEntry { pub label: str, pub series: Series, pub size: u64, pub kept: bool = false }
 
-fn draw_legend<Msg>(mut v: ui.View<Msg>, entries: [LegendEntry], look: Look) {
-    v.row("legend", ui.Box { w: .Fill, h: .Fixed { pt: CAPTION_H }, gap: SPACE_L, align: .Center }) { mut v =>
-        for i in 0..entries.len() {
-            v.row_ix(i, ui.Box { w: .Hug, h: .Hug, gap: SPACE_XS + HAIRLINE, align: .Center }) { mut v =>
-                let swatch = v.style(ui.Style { bg: .Some(look.fill(entries[i].series)), radius: RADIUS_MARK })
-                v.rect("swatch", ui.Box { w: .Fixed { pt: SPACE_S }, h: .Fixed { pt: SPACE_S }, style: swatch })
-                v.decorative()
-                write(mut v, "label", entries[i].label, SMALL, look.quiet)
+priv const LEGEND_SIZE: Size = .Small
+priv const LEGEND_PAD: f32 = 6.0
+
+priv fn LegendEntry.width<Msg>(entry: LegendEntry, mut v: ui.View<Msg>) -> f32 {
+    let words = v.measure_text(entry.label, LEGEND_SIZE.label()) + v.measure_text(cleanx.core.format_bytes(entry.size), SMALL)
+    std.f32.ceil(words) + 2.0 * LEGEND_PAD + 3.0 * SPACE_S
+}
+
+fn legend_lines<Msg>(mut v: ui.View<Msg>, entries: [LegendEntry], width: f32) -> Vec<Vec<u64>> {
+    let lines: Vec<Vec<u64>> = []
+    let used: f32 = 0.0
+    for at in 0..entries.len() {
+        let wide = entries[at].width(mut v)
+        if lines.is_empty() || used + wide > width {
+            lines.push([])
+            used = 0.0
+        }
+        lines[lines.len() - 1].push(at)
+        used += wide + SPACE_XS
+    }
+    lines
+}
+
+pub fn legend_height<Msg>(mut v: ui.View<Msg>, entries: [LegendEntry], width: f32) -> f32 {
+    legend_lines(mut v, entries, width).len().to_f32() * LEGEND_SIZE.control_h()
+}
+
+priv fn legend_entry<Msg>(mut v: ui.View<Msg>, at: u64, entry: LegendEntry, look: Look, move pick: Msg) {
+    let size = cleanx.core.format_bytes(entry.size)
+    v.stack_ix(at, ui.Box { w: .Hug, h: .Fixed { pt: LEGEND_SIZE.control_h() } }) { mut v =>
+        let ground = v.style(row_ground(entry.kept, look, v.scope_id().child("hit")))
+        v.button_box("hit", "${entry.label}, $size", .Fill, .Fill, ground, move pick)
+        v.describe(if entry.kept { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        v.row("face", ui.Box { w: .Hug, h: .Fill, gap: SPACE_S, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(LEGEND_PAD, 0.0) }) }) { mut v =>
+            let swatch = v.style(ui.Style { bg: .Some(look.fill(entry.series)), radius: RADIUS_MARK })
+            v.rect("swatch", ui.Box { w: .Fixed { pt: SPACE_S }, h: .Fixed { pt: SPACE_S }, style: swatch })
+            write(mut v, "label", entry.label, LEGEND_SIZE.label(), look.text)
+            write(mut v, "size", size, SMALL, look.quiet)
+        }
+        v.decorative()
+    }
+}
+
+pub fn legend<Msg>(mut v: ui.View<Msg>, key: str, entries: [LegendEntry], width: f32, look: Look, pick: u64 -> Msg) {
+    let lines = legend_lines(mut v, entries, width)
+    v.col(key, ui.Box { w: .Fixed { pt: width }, h: .Hug }) { mut v =>
+        for i in 0..lines.len() {
+            v.row_ix(i, ui.Box { w: .Hug, h: .Hug, gap: SPACE_XS }) { mut v =>
+                for at in lines[i] { legend_entry(mut v, at, entries[at], look, pick(at)) }
             }
         }
     }
 }
+
+pub fn legend_id(parent: ui.Id, key: str, line: u64, at: u64) -> ui.Id { parent.child(key).index(line).index(at).child("hit") }

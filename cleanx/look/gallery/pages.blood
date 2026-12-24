@@ -51,7 +51,7 @@ fn draw_inputs(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
 }
 
 fn draw_display(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
-    cleanx.look.section(mut v, "badges", "Badge et Spinner", look) { mut v => draw_badges(mut v, look) }
+    cleanx.look.section(mut v, "spinners", "Spinner", look) { mut v => draw_spinners(mut v, look) }
     v.row("banners", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
         v.col("left", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
             cleanx.look.banner(mut v, "info", cleanx.look.Banner { variant: .Info, title: "Analyse d’hier", detail: "Les tailles ont pu changer depuis." }, .Some(cleanx.look.Action { label: "Relancer", msg: Msg.Nothing, sign: .Some(.Retry) }), look)
@@ -101,7 +101,7 @@ fn draw_rows(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
 }
 
 fn draw_charts(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
-    cleanx.look.section(mut v, "map", "Plus gros fichiers", look) { mut v => draw_map(mut v, g, look) }
+    cleanx.look.section(mut v, "map", "Treemap et Legend", look) { mut v => draw_map(mut v, g, look) }
 }
 
 priv const FLOWS: [cleanx.look.Flow; 4] = [.Running, .Draining, .Still, .Stopping]

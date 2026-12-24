@@ -1,0 +1,36 @@
+namespace cleanx.app
+
+priv const MAX_LISTED_GAPS: u64 = 200
+priv const GAPS_H: f32 = 300.0
+
+priv fn draw_gaps(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let .Some(a) = s.analysis else { return }
+    if !s.showing_gaps { return }
+    let title = amount(a.unreadable.len(), "dossier verrouillé", "dossiers verrouillés")
+    let dialog = cleanx.look.Dialog { title, sign: .Lock, size: .Large }
+    cleanx.look.dialog(mut v, "gaps", dialog, look, .ShowGaps { open: false }) { mut v => draw_gap_list(s, a, look, mut v) }
+}
+
+priv fn gap_reason(gap: cleanx.core.Gap) -> str {
+    match gap {
+        .Unreadable { errno: 13 } => "Accès refusé"
+        .Unreadable { errno } => "Erreur $errno"
+        .None | .MountPoint => ""
+    }
+}
+
+priv fn draw_gap_list(s: State, a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let explain = "Leur contenu n’est pas compté et ne peut pas être nettoyé."
+    cleanx.look.paragraph(mut v, "explain", explain, cleanx.look.Words { quiet: true }, look)
+    let listed = std.num.min(a.unreadable.len(), MAX_LISTED_GAPS)
+    let room = std.f32.min(GAPS_H, listed.to_f32() * cleanx.look.ENTRY_H + (if a.unreadable.len() > listed { LINE_H } else { 0.0 }))
+    v.scroll("paths", ui.Box { h: .Fixed(room) }) { mut v =>
+        for at in 0..listed {
+            let id = a.unreadable[at]
+            let entry = cleanx.look.Entry { title: place_name(s.personal, a.tree.path(id)), detail: gap_reason(a.tree.gap(id)), sign: .Folder }
+            cleanx.look.entry(mut v, "gap $at", entry, cleanx.look.dialog_room(.Large) - SCROLL_ROOM, look)
+        }
+        draw_more(a.unreadable.len(), listed, look, mut v)
+    }
+    v.row("actions", ui.Box { justify: .End }) { mut v => cleanx.look.button(mut v, "close", "Fermer", cleanx.look.Button {}, look, .ShowGaps { open: false }) }
+}

@@ -8,12 +8,12 @@ fn draw_meter(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage
 
 fn items(turned: bool) -> Vec<cleanx.look.MapItem> {
     let sizes: [u64; 4] = if turned { [10, 20, 30, 400] } else { [400, 30, 20, 10] }
-    [cleanx.look.MapItem { label: "fichier", size, series: .First } for size in sizes]
+    [cleanx.look.MapItem { key: i, label: "fichier", size: sizes[i], series: .First } for i in 0..sizes.len()]
 }
 
 fn draw_map(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
     let shown = items(s.level > 0.5)
-    cleanx.look.treemap(mut v, "map", "Carte", shown, s.marks, [], ui.Size { w: 600.0, h: 400.0 }, s.look) { e => .Map(e) }
+    cleanx.look.treemap(mut v, "map", "Carte", shown, [], s.marks, cleanx.look.Zoom {}, ui.Size { w: 600.0, h: 400.0 }, s.look) { e => .Map(e) }
 }
 
 fn fill_width(shell: ui.Window) -> f32 {
@@ -55,7 +55,7 @@ test "a tile can be opened where it is going before it gets there" {
     ui.dispatch_with(mut w, mut s, .Level(1.0), draw_map, cleanx.look.stage_tests.note)
     cleanx.look.stage_tests.show(mut w, s, draw_map)
     assert w.wants_frame()
-    let goal = cleanx.look.tiles(items(true), 600.0, 372.0)[3]
+    let goal = cleanx.look.tiles(items(true), 600.0, 400.0)[3]
     w.input_with(mut s, .Down { x: goal.x + goal.w * 0.5, y: goal.y + goal.h * 0.5 }, draw_map, cleanx.look.stage_tests.note)
     assert s.sent[s.sent.len() - 1] == .Map(.Open(3))
 }

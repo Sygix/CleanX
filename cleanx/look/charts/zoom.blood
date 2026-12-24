@@ -1,0 +1,39 @@
+namespace cleanx.look
+
+@derive(Copy, Eq, Show)
+pub struct Zoom { pub depth: u64 = 0, pub from: Option<cleanx.core.Rect> = .None }
+
+@derive(Copy, Eq, Show)
+struct Lens { seen: cleanx.core.Rect, onto: cleanx.core.Rect }
+
+priv fn between(from: cleanx.core.Rect, to: cleanx.core.Rect, way: f32) -> cleanx.core.Rect {
+    cleanx.core.Rect {
+        x: from.x + (to.x - from.x) * way
+        y: from.y + (to.y - from.y) * way
+        w: from.w + (to.w - from.w) * way
+        h: from.h + (to.h - from.h) * way
+    }
+}
+
+fn Lens.apply(lens: Lens, r: cleanx.core.Rect) -> cleanx.core.Rect {
+    let across = lens.onto.w / lens.seen.w
+    let down = lens.onto.h / lens.seen.h
+    cleanx.core.Rect {
+        x: lens.onto.x + (r.x - lens.seen.x) * across
+        y: lens.onto.y + (r.y - lens.seen.y) * down
+        w: r.w * across
+        h: r.h * down
+    }
+}
+
+fn Zoom.lens<Msg>(zoom: Zoom, mut v: ui.View<Msg>, whole: cleanx.core.Rect, left: Option<cleanx.core.Rect>) -> Option<Lens> {
+    let depth = zoom.depth.to_f32()
+    let away = depth - v.spring("depth", depth, ZOOM)
+    if away == 0.0 { return .None }
+    let part = if away > 0.0 { zoom.from } else { left }
+    let .Some(tile) = part else { return .None }
+    if !(tile.w > 1.0 && tile.h > 1.0) { return .None }
+    let way = ui.clamp01(1.0 - away.abs())
+    let window = between(tile, whole, way)
+    .Some(if away > 0.0 { Lens { seen: whole, onto: window } } else { Lens { seen: window, onto: whole } })
+}

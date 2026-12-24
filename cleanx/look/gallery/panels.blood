@@ -39,7 +39,7 @@ priv fn draw_surfaces(mut v: ui.View<Msg>, look: cleanx.look.Look) {
 
 priv fn draw_series(mut v: ui.View<Msg>, look: cleanx.look.Look) {
     v.row("categories", line(10.0)) { mut v =>
-        let entries = legend()
+        let entries = legend(.None)
         for entry in entries { swatch(mut v, entry.label, look.fill(entry.series), look) }
     }
 }
@@ -70,7 +70,7 @@ priv fn draw_fields(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
 priv fn draw_choices(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     v.row("segmented", line(GAP)) { mut v =>
         for i in 0..SIZES.len() {
-            let control = cleanx.look.Segmented { options: ["Arbre", "Carte", "Types"], selected: g.segment, size: SIZES[i] }
+            let control = cleanx.look.Segmented { options: ["Arbre", "Carte", "Types"], selected: g.segment, size: SIZES[i], works: if i == 1 { .Some(cleanx.look.Work { at: 1, vessel: cleanx.look.Vessel { level: 0.6, flow: .Still, size: .Small } }) } else { .None } }
             cleanx.look.segmented(mut v, "size $i", control, look) { at => .Segment(at) }
         }
     }
@@ -82,18 +82,8 @@ priv fn draw_choices(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     }
 }
 
-priv fn draw_badges(mut v: ui.View<Msg>, look: cleanx.look.Look) {
-    v.row("tones", line(12.0)) { mut v =>
-        cleanx.look.badge(mut v, "neutral", cleanx.look.Badge { label: "Local" }, look)
-        cleanx.look.badge(mut v, "accent", cleanx.look.Badge { label: "Nouveau", tone: .Accent }, look)
-        cleanx.look.badge(mut v, "info", cleanx.look.Badge { label: "Réseau", tone: .Info, sign: .Some(.Info) }, look)
-        cleanx.look.badge(mut v, "success", cleanx.look.Badge { label: "Terminé", tone: .Success, sign: .Some(.Check) }, look)
-        cleanx.look.badge(mut v, "warning", cleanx.look.Badge { label: "Presque plein", tone: .Warning, sign: .Some(.Warning) }, look)
-        cleanx.look.badge(mut v, "error", cleanx.look.Badge { label: "Illisible", tone: .Error, sign: .Some(.Cross) }, look)
-        for i in 1..SIZES.len() { cleanx.look.badge(mut v, "size $i", cleanx.look.Badge { label: "Local", size: SIZES[i] }, look) }
-        v.space()
-        for i in 0..SIZES.len() { cleanx.look.spinner(mut v, "spin $i", SIZES[i], look.accent_ink) }
-    }
+priv fn draw_spinners(mut v: ui.View<Msg>, look: cleanx.look.Look) {
+    v.row("sizes", line(GAP)) { mut v => for i in 0..SIZES.len() { cleanx.look.spinner(mut v, "spin $i", SIZES[i], look.accent_ink) } }
 }
 
 priv fn draw_meters(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
@@ -116,12 +106,15 @@ priv fn draw_failure(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
 
 priv fn draw_tree(mut v: ui.View<Msg>, list: [cleanx.look.TreeRow], look: cleanx.look.Look) {
     v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        cleanx.look.tree_head(mut v, "head", cleanx.core.Sort {}, ROOM, look) { _ => .Nothing }
         for i in 0..list.len() { cleanx.look.tree_row(mut v, i, list[i], ROOM, look) { event => .Row { at: i, event } } }
     }
 }
 
 priv fn draw_map(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
-    cleanx.look.treemap(mut v, "treemap", "Carte des plus gros fichiers", if g.played { g.items } else { g.subfolder }, g.marks, legend(), ui.Size { w: ROOM, h: 330.0 }, look) { e => .Map(e) }
+    let states = [cleanx.look.TileState { ticked: at == 1, dimmed: g.kept is .Some(_) && at % 3 != 0 } for at in 0..g.items.len()]
+    cleanx.look.treemap(mut v, "treemap", "Carte des plus gros fichiers", if g.played { g.items } else { g.subfolder }, states, g.marks, cleanx.look.Zoom {}, ui.Size { w: ROOM, h: 330.0 }, look) { e => .Map(e) }
+    cleanx.look.legend(mut v, "legend", legend(g.kept), ROOM, look) { at => .Keep(at) }
 }
 
 priv fn draw_bar(mut v: ui.View<Msg>, look: cleanx.look.Look) {

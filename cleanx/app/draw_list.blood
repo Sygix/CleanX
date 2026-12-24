@@ -1,49 +1,79 @@
 namespace cleanx.app
 
-priv fn sort_button(key: cleanx.core.SortKey, sort: cleanx.core.Sort) -> cleanx.look.Button {
-    let sign: Option<cleanx.look.Sign> = if sort.key != key { .None } else if sort.descending { .Some(.Open) } else { .Some(.Up) }
-    cleanx.look.Button { variant: .Ghost, size: .Small, sign }
-}
+priv const SLIDE_W: f32 = 24.0
 
-priv fn draw_list_head(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    v.row("head", ui.Box { h: .Fixed(TOOLS_H), gap: cleanx.look.SPACE_S, align: .Center }) { mut v =>
+priv fn draw_listings(a: Analysis, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    v.row("listings", ui.Box { w: .Fixed(width), h: .Fixed(TOOLS_H), gap: SMALL_GAP, align: .Center }) { mut v =>
         let listings = [Listing.Contents, Listing.Files { category: .None }]
         let tabs = cleanx.look.Segmented { options: ["Contenu", "Plus gros fichiers"], selected: if a.place.listing is .Contents { 0 } else { 1 } }
         cleanx.look.segmented(mut v, "listing", tabs, look) { at => .ShowListing { listing: listings[at] } }
-        if a.place.listing is .Files { category: .Some(kept) } {
-            cleanx.look.chip(mut v, "category", kept.label(), look, .KeepCategory { category: kept })
-        }
+        if kept_category(a) is .Some(kept) { cleanx.look.chip(mut v, "category", kept.label(), look, .KeepCategory { category: kept }) }
         v.space()
-        cleanx.look.button(mut v, "name", "Nom", sort_button(.Name, a.place.sort), look, .SortBy { key: .Name })
-        cleanx.look.button(mut v, "size", "Taille", sort_button(.Size, a.place.sort), look, .SortBy { key: .Size })
+        draw_amount(a, look, mut v)
+        v.rect("end", ui.Box { w: .Fixed(1.0), h: .Fixed(1.0) })
+        v.decorative()
     }
 }
 
-priv fn row_note(a: Analysis, id: cleanx.core.NodeId) -> str {
+priv fn kept_category(a: Analysis) -> Option<Category> { if a.place.listing is .Files { category } { category } else { .None } }
+
+priv fn draw_amount(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let quiet = cleanx.look.Words { variant: .Small, quiet: true }
+    if a.is_searching() {
+        cleanx.look.words(mut v, "found", amount(a.found, "résultat", "résultats"), quiet, look)
+        return
+    }
+    let folder = a.place.folder
+    if folder == cleanx.core.ROOT && a.tree.is_growing() { return }
+    let size = a.tree.size(folder, a.mode)
+    if kept_category(a) is .Some(kept) {
+        size = if a.charts.shares.find_index({ share => share.category == kept }) is .Some(at) { a.charts.shares[at].size } else { 0 }
+    } else if folder != cleanx.core.ROOT {
+        cleanx.look.words(mut v, "part", "${cleanx.look.percent(size, a.tree.size(cleanx.core.ROOT, a.mode))} du total", quiet, look)
+    }
+    cleanx.look.words(mut v, "size", cleanx.core.format_bytes(size), cleanx.look.Words { variant: .Title }, look)
+}
+
+priv fn rebuilds_itself(a: Analysis, id: cleanx.core.NodeId, personal: Option<Vec<u8>>) -> bool {
+    if a.is_folder(id) && a.tree.name(id).eq(b"node_modules") { return true }
+    let .Some(above) = a.tree.parent(id) else { return false }
+    if !a.tree.name(above).eq(b".cache") && above != cleanx.core.ROOT { return false }
+    if personal is .Some(home) { place_name(.Some(home.clone()), a.tree.path(above)) == ".cache" } else { false }
+}
+
+priv fn row_note(a: Analysis, id: cleanx.core.NodeId, personal: Option<Vec<u8>>) -> str {
     match a.barrier(id) {
-        .Locked | .Measured => return "verrouillé"
-        .Protected => return "protégé"
-        .OtherDisk => return "autre disque"
+        .Locked | .Measured => return "Verrouillé"
+        .HoldsLocked => return "Accès partiel"
+        .Protected => return "Protégé par CleanX"
+        .OtherDisk => return "Autre disque"
         .None => ()
     }
-    if a.tree.is_awaited(id) { return "en cours" }
+    if rebuilds_itself(a, id, personal) { return "Se recrée tout seul" }
     let above = a.tree.parent(id) ?? id
     if above == a.place.folder { "" } else { below(a.tree.path(a.place.folder), a.tree.path(above)) }
 }
 
-priv fn row_at(a: Analysis, id: cleanx.core.NodeId) -> cleanx.look.TreeRow {
-    let size = a.tree.size(id, a.mode)
-    let whole = a.tree.size(a.place.folder, a.mode)
+priv fn row_mark(a: Analysis, id: cleanx.core.NodeId) -> cleanx.look.RowMark {
+    if a.barrier(id) != .None { return .Locked }
+    if a.tree.is_awaited(id) { return .Reading }
+    if a.can_mark(id) { .Box(a.check_of(id)) } else { .Plain }
+}
+
+priv fn row_at(a: Analysis, id: cleanx.core.NodeId, personal: Option<Vec<u8>>) -> cleanx.look.TreeRow {
+    let known = a.barrier(id) != .Locked && !is_unknown(a.tree, id)
+    let size = if known { a.tree.size(id, a.mode) } else { 0 }
     cleanx.look.TreeRow {
+        key: id.at()
         name: cleanx.look.display_name(a.tree.name(id))
         kind: a.tree.kind(id)
         leads: a.is_folder(id)
-        check: a.check_of(id)
-        size: if a.barrier(id) == .Locked { .None } else { .Some(size) }
-        share: if whole == 0 { 0.0 } else { (size.to_f64() / whole.to_f64()).to_f32() }
+        mark: row_mark(a, id)
+        size: if known { .Some(size) } else { .None }
+        bar: if a.longest == 0 { 0.0 } else { (size.to_f64() / a.longest.to_f64()).to_f32() }
+        series: category_at(a, id).series()
         selected: a.selected == .Some(id)
-        checkable: a.can_mark(id)
-        note: row_note(a, id)
+        note: row_note(a, id, personal)
         lit: a.is_lit(id)
     }
 }
@@ -59,17 +89,19 @@ priv fn draw_no_rows(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     cleanx.look.empty_state(mut v, "nothing", cleanx.look.EmptyState { sign: .Folder, title, detail: "" }, .None, look)
 }
 
-priv fn draw_list(a: Analysis, shape: Shape, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    draw_list_head(a, look, mut v)
+priv fn draw_list(s: State, a: Analysis, shape: Shape, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    draw_listings(a, shape.rows_w, look, mut v)
+    cleanx.look.tree_head(mut v, "head", a.place.sort, shape.rows_w, look) { key => .SortBy { key } }
     if a.rows.is_empty() {
         draw_no_rows(a, look, mut v)
         return
     }
-    v.row("list", ui.Box { h: .Fixed(shape.rows_h), gap: cleanx.look.SPACE_XS }) { mut v =>
+    let slide = cleanx.look.slide(mut v, "depth", a.trail(a.place.folder).len(), SLIDE_W)
+    v.row("list", ui.Box { h: .Fixed(shape.rows_h), gap: cleanx.look.SPACE_XS, style: slide }) { mut v =>
         let seen = a.list.shown()
         v.list("rows", ui.Box { w: .Fixed(shape.rows_w), h: .Fixed(shape.rows_h) }, seen) { mut v =>
             for at in seen.first..seen.end {
-                cleanx.look.tree_row(mut v, at, row_at(a, a.rows[at]), shape.rows_w, look) { event => .Row { at, event } }
+                cleanx.look.tree_row(mut v, at, row_at(a, a.rows[at], s.personal), shape.rows_w, look) { event => .Row { at, event } }
             }
         }
         let offset = a.list.offset().to_f32() / ui.engine.units(1.0).to_f32()

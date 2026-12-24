@@ -53,7 +53,7 @@ priv fn item_row(item: Item, pick: cleanx.look.Pick) -> cleanx.look.PickRow {
 
 priv fn draw_head(title: str, detail: str, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     v.col("head", ui.Box { h: .Fixed(if detail == "" { BARE_HEAD_H } else { HEAD_H }) }) { mut v =>
-        cleanx.look.headline(mut v, "title", title, look)
+        cleanx.look.rolling(mut v, "title", title, cleanx.look.Words { variant: .Display }, look)
         if detail != "" { cleanx.look.words(mut v, "detail", detail, cleanx.look.Words { quiet: true }, look) }
     }
 }
@@ -134,7 +134,7 @@ priv fn draw_sweep(s: State, sweep: Sweep, look: cleanx.look.Look, mut v: ui.Vie
     let way = if sweep.mode == .Trash { "Vers la corbeille" } else { "Suppression définitive" }
     let detail = if s.stalled { STALLED } else if sweep.stop == .Keep { way } else { "Arrêt après l’élément en cours" }
     let title = "${cleanx.core.format_count(sweep.done)} sur ${cleanx.core.format_count(sweep.items.len())}"
-    let work = cleanx.look.WorkProgress { title, detail, level: left_part(sweep), state: scan_state(sweep.stop) }
+    let work = cleanx.look.WorkProgress { title, detail, level: left_part(sweep), state: work_state(sweep.stop) }
     cleanx.look.work_progress(mut v, "work", work, look, .Cancel)
     v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
         let listed: u64 = 0

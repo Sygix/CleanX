@@ -1,0 +1,90 @@
+namespace cleanx.app
+
+priv fn top_of(rig: Rig, id: ui.Id) -> f32 { if scene_of(rig).rect_of(id) is .Some(at) { at.y } else { -1.0 } }
+
+test "the rows stay where they are when a scan ends and the map takes the place of the vessel, while the first row is high enough" {
+    let rig = scanning_rig(3)
+    let before = top_of(rig, row(0))
+    assert before > 0.0 && before < 190.0
+    let .Some(map) = scene_of(rig).rect_of(map_id()) else { assert false; return }
+    finish_scan(mut rig)
+    assert top_of(rig, row(0)) == before
+    let .Some(after) = scene_of(rig).rect_of(map_id()) else { assert false; return }
+    assert after.x == map.x && after.w == map.w && after.y < map.y
+}
+
+test "at the smallest size eight rows are shown whole with the bottom bar open" {
+    let rig = provide { Quiet } { opened(wide_disk(100)) }
+    send(mut rig, .Changed { info: ui.WindowInfo { w: 900.0, h: 600.0 } })
+    let all = shape_of(rig.state).rows_h
+    send(mut rig, .Row { at: 0, event: .Check })
+    let open = shape_of(rig.state)
+    assert open.rows_h == all - FOOTER_H - GAP && open.rows_h >= 8.0 * cleanx.look.ROW_H
+    let .Some(list) = scene_of(rig).rect_of(rows_id()) else { assert false; return }
+    assert list.h == open.rows_h
+    send(mut rig, .UnmarkAll)
+    assert marked_ids(rig.state).is_empty() && shape_of(rig.state).rows_h == all && rig.state.focus == .List
+}
+
+test "the map dims what a search or a kind leaves out, and marks what is ticked" {
+    let rig = provide { Quiet } { opened(small_disk()) }
+    send(mut rig, .Mark { id: node_at(rig.state, "/data/films") })
+    let .Some(a) = rig.state.analysis else { assert false; return }
+    assert tile_states(a) == [cleanx.look.TileState { ticked: true }, cleanx.look.TileState {}]
+    send(mut rig, .Search { text: "notes" })
+    let revision = if rig.state.analysis is .Some(now) { now.revision } else { 0 }
+    send(mut rig, .SearchDue { revision })
+    let .Some(b) = rig.state.analysis else { assert false; return }
+    assert tile_states(b) == [cleanx.look.TileState { ticked: true, dimmed: true }, cleanx.look.TileState {}]
+    send(mut rig, .ClearSearch)
+    send(mut rig, .KeepCategory { category: .Videos })
+    let .Some(c) = rig.state.analysis else { assert false; return }
+    assert tile_states(c) == [cleanx.look.TileState { ticked: true }, cleanx.look.TileState { dimmed: true }]
+}
+
+test "the map zooms out of the tile that was opened, and only of that one" {
+    let rig = provide { Quiet } { opened(small_disk()) }
+    let size = ui.Size { w: 400.0, h: 300.0 }
+    let .Some(a) = rig.state.analysis else { assert false; return }
+    let sizes: Vec<u64> = [item.size for item in a.charts.tiles]
+    let tile = cleanx.core.treemap(sizes, size.w, size.h)[0]
+    assert zoom_of(a, size) == cleanx.look.Zoom { depth: 1 }
+    send(mut rig, .Map { event: .Open(0) })
+    let .Some(b) = rig.state.analysis else { assert false; return }
+    assert zoom_of(b, size) == cleanx.look.Zoom { depth: 2, from: .Some(tile) }
+    send(mut rig, .OpenFolder { id: cleanx.core.ROOT })
+    let .Some(c) = rig.state.analysis else { assert false; return }
+    assert zoom_of(c, size) == cleanx.look.Zoom { depth: 1 } && c.selected_tile() == .Some(0)
+}
+
+test "a folder that nobody has looked into yet has no size and no tile" {
+    let rig = scanning_rig(1)
+    let .Some(a) = rig.state.growing else { assert false; return }
+    let unread = row_at(a, cleanx.core.NodeId { ix: 1 }, .None)
+    assert unread.size is .None && unread.mark == .Reading
+    assert a.charts.tiles.len() == 1 && a.charts.tiles[0].label == "note.txt"
+}
+
+test "only the contents of the personal cache and node_modules are said to come back by themselves" {
+    let disk = cleanx.scan.MemoryTree.new(entry_of("", true, 0, 1))
+    let caches = disk.add(0, entry_of(".cache", true, 0, 2))
+    let _ = disk.add(caches, entry_of("pip", true, 10, 3))
+    let _ = disk.add(0, entry_of("node_modules", true, 10, 4))
+    let _ = disk.add(0, entry_of("photos", true, 10, 5))
+    let rig = provide { Quiet } { opened(disk) }
+    let .Some(a) = rig.state.analysis else { assert false; return }
+    let home: Option<Vec<u8>> = .Some(b"/data".to_vec())
+    assert rebuilds_itself(a, node_at(rig.state, "/data/.cache/pip"), home) && rebuilds_itself(a, node_at(rig.state, "/data/node_modules"), home)
+    for path in ["/data/.cache", "/data/photos"] { assert !rebuilds_itself(a, node_at(rig.state, path), home) }
+    assert !rebuilds_itself(a, node_at(rig.state, "/data/.cache/pip"), .Some(b"/home/me".to_vec()))
+}
+
+test "a scan left behind is shown beside the name of its screen" {
+    let rig = scanning_rig(3)
+    assert work_elsewhere(rig.state) is .None
+    send(mut rig, .Go { screen: .Home })
+    let .Some(work) = work_elsewhere(rig.state) else { assert false; return }
+    assert work.at == 1 && work.vessel.level > 0.5
+    finish_scan(mut rig)
+    assert work_elsewhere(rig.state) is .None
+}

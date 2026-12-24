@@ -1,0 +1,76 @@
+namespace cleanx.look
+
+@derive(Copy, Eq, Show)
+enum Side { Left, Right, Up, Down }
+
+priv fn overlap(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
+    std.f32.min(a1, b1) - std.f32.max(a0, b0)
+}
+
+priv fn gap_and_contact(from: cleanx.core.Rect, to: cleanx.core.Rect, side: Side) -> (f32, f32) {
+    let across = overlap(from.y, from.y + from.h, to.y, to.y + to.h)
+    let along = overlap(from.x, from.x + from.w, to.x, to.x + to.w)
+    match side {
+        .Left => (from.x - to.x - to.w, across)
+        .Right => (to.x - from.x - from.w, across)
+        .Up => (from.y - to.y - to.h, along)
+        .Down => (to.y - from.y - from.h, along)
+    }
+}
+
+fn neighbour(rects: [cleanx.core.Rect], from: u64, side: Side) -> Option<u64> {
+    let best: Option<u64> = .None
+    let best_gap = std.f32.INFINITY
+    let best_contact: f32 = 0.0
+    for i in 0..rects.len() {
+        if i == from || !(rects[i].w > 0.0 && rects[i].h > 0.0) { continue }
+        let (gap, contact) = gap_and_contact(rects[from], rects[i], side)
+        if gap < -0.5 || contact <= 0.5 { continue }
+        if gap < best_gap - 0.5 || (gap < best_gap + 0.5 && contact > best_contact) {
+            best = .Some(i)
+            best_gap = gap
+            best_contact = contact
+        }
+    }
+    best
+}
+
+fn by_size(items: [MapItem], from: u64, larger: bool) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..items.len() {
+        if i == from || items[i].size == 0 { continue }
+        let before = items[i].size > items[from].size || (items[i].size == items[from].size && i < from)
+        if before != larger { continue }
+        if best is .Some(b) {
+            let closer = if larger { items[i].size < items[b].size || (items[i].size == items[b].size && i > b) } else { items[i].size > items[b].size }
+            if !closer { continue }
+        }
+        best = .Some(i)
+    }
+    best
+}
+
+fn largest(items: [MapItem]) -> u64 {
+    let best: u64 = 0
+    for i in 0..items.len() {
+        if items[i].size > items[best].size { best = i }
+    }
+    best
+}
+
+fn key_target(items: [MapItem], rects: [cleanx.core.Rect], from: Option<u64>, key: ui.KeyIn) -> Option<u64> {
+    let side: Side = match key {
+        .Left => .Left
+        .Right => .Right
+        .Up => .Up
+        .Down => .Down
+        .PageUp | .PageDown => {
+            let .Some(at) = from else { return .Some(largest(items)) }
+            return by_size(items, at, key is .PageUp)
+        }
+        .Home => return .Some(largest(items))
+        _ => return .None
+    }
+    let .Some(at) = from else { return .Some(largest(items)) }
+    neighbour(rects, at, side)
+}

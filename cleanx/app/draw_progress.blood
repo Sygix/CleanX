@@ -1,0 +1,36 @@
+namespace cleanx.app
+
+priv const SLOW_DISK: str = "Un disque ne répond plus. Si cela dure, fermez CleanX."
+priv const FULLEST: f32 = 0.96
+
+priv fn part_of(done: u64, whole: u64) -> f32 { if whole == 0 { 0.0 } else { FULLEST * ui.clamp01((done.to_f64() / whole.to_f64()).to_f32()) } }
+
+priv fn scan_level(scan: Walk) -> f32 {
+    if scan.expected is .Some(whole) { return part_of(scan.counts.bytes, whole) }
+    if scan.stages is .Some(stages) { part_of(stages.done, stages.total) } else { 0.0 }
+}
+
+priv fn scan_reach(scan: Walk) -> str {
+    let part = if scan.expected is .Some(whole) {
+        "sur ${cleanx.core.format_bytes(whole)}"
+    } else if scan.stages is .Some(stages) {
+        "${amount(stages.done, "dossier", "dossiers")} sur ${cleanx.core.format_count(stages.total)}"
+    } else {
+        "Lecture des premiers dossiers"
+    }
+    let locked = scan.counts.errors
+    if locked == 0 { part } else { "$part, ${amount(locked, "verrouillé", "verrouillés")}" }
+}
+
+priv fn found_words(bytes: u64) -> str { "${cleanx.core.format_bytes(bytes)} trouvés" }
+
+priv fn scan_facts(s: State, scan: Walk) -> cleanx.look.ScanProgress {
+    let hint = if s.stalled { SLOW_DISK } else if s.growing is .None { "Rien n’est modifié." } else { "Vous pouvez déjà explorer. Rien n’est modifié." }
+    cleanx.look.ScanProgress { title: found_words(scan.counts.bytes), detail: scan_reach(scan), hint, level: scan_level(scan) }
+}
+
+priv fn unlock_progress(s: State, unlock: Unlock, path: [u8]) -> cleanx.look.ScanProgress {
+    let reading = "Lecture de « ${short_text(place_name(s.personal, path))} »"
+    if !unlock.granted { return cleanx.look.ScanProgress { title: "Autorisation", detail: reading, hint: unlock_facts(unlock), level: 0.0 } }
+    cleanx.look.ScanProgress { title: found_words(unlock.counts.bytes), detail: reading, hint: amount(unlock.counts.files, "fichier", "fichiers"), level: 0.0 }
+}

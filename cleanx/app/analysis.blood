@@ -23,12 +23,15 @@ pub fn Place.is_wide(p: Place) -> bool { p.listing != .Contents || !p.wanted.is_
 pub enum Lit { Nothing, Row(cleanx.core.NodeId), Tile(cleanx.core.NodeId), Rest }
 
 @derive(Copy, Eq, Show)
-pub enum Barrier { None, Protected, Locked, Measured, OtherDisk }
+pub enum Barrier { None, Protected, Locked, Measured, HoldsLocked, OtherDisk }
 
 @derive(Copy, Eq, Show)
 pub struct Share { pub category: Category, pub size: u64 }
 
+pub struct Opened { pub sizes: Vec<u64>, pub at: u64 }
+
 pub struct Charts {
+    pub opened: Option<Opened> = .None
     pub tiles: Vec<cleanx.look.MapItem> = []
     pub tile_ids: Vec<cleanx.core.NodeId> = []
     pub shares: Vec<Share> = []
@@ -36,7 +39,6 @@ pub struct Charts {
 
 pub struct Analysis {
     pub tree: cleanx.core.Tree
-    pub duration_ms: u64 = 0
     pub mode: cleanx.core.SizeMode
     pub unreadable: Vec<cleanx.core.NodeId>
     pub place: Place
@@ -47,12 +49,14 @@ pub struct Analysis {
     pub text: str = ""
     pub rows: Vec<cleanx.core.NodeId> = []
     pub found: u64 = 0
+    pub longest: u64 = 0
     pub cursor: Option<u64> = .None
     pub list: ui.VList
     pub charts: Charts = Charts {}
     priv tally: cleanx.core.Tally
     priv guard: Option<cleanx.cleanup.Guard> = .None
     priv holders: Set<cleanx.core.NodeId> = Set.new<cleanx.core.NodeId>()
+    priv holds_locked: Set<cleanx.core.NodeId>
     priv pointed: Option<u64> = .None
     priv held: bool = false
     priv revision: u64 = 0
@@ -67,8 +71,9 @@ priv fn list_of(rows: u64, height: f32) -> ui.VList {
 
 pub fn Analysis.new(move tree: cleanx.core.Tree, mode: cleanx.core.SizeMode, move place: Place) -> Analysis {
     let unreadable = tree.unreadable()
+    let holds_locked = tree.holders_of_locked()
     let tally = tally_of(tree, mode)
-    let a = Analysis { tree, mode, unreadable, place, tally, list: list_of(0, START_H) }
+    let a = Analysis { tree, mode, unreadable, holds_locked, place, tally, list: list_of(0, START_H) }
     refresh_rows(mut a)
     refresh_charts(mut a)
     a
@@ -115,6 +120,7 @@ pub fn Analysis.barrier(a: Analysis, id: cleanx.core.NodeId) -> Barrier {
     }
     if gap != .None { return gap }
     if a.tree.is_restricted(id) { return .Measured }
+    if a.holds_locked.contains(id) && !a.tree.is_growing() { return .HoldsLocked }
     let .Some(guard) = a.guard else { return .None }
     match cleanx.cleanup.obstacle(a.tree, id, guard) {
         .None => .None
@@ -152,6 +158,7 @@ priv fn find_rows(a: Analysis) -> cleanx.core.Largest {
 
 priv fn rebuild_list(mut a: Analysis, offset: i64) {
     a.cursor = if a.selected is .Some(id) { row_of(a, id) } else { .None }
+    a.longest = a.rows.fold(0u64) { most, id => std.num.max(most, a.tree.size(id, a.mode)) }
     a.list = list_of(a.rows.len(), a.list_h)
     let _ = a.list.scroll_to(offset)
 }
@@ -173,6 +180,13 @@ priv fn start_rows(mut a: Analysis) {
 
 priv fn category_at(a: Analysis, id: cleanx.core.NodeId) -> Category { CATEGORIES[a.tally.group(id)] }
 
+priv fn is_unknown(tree: cleanx.core.Tree, id: cleanx.core.NodeId) -> bool { tree.is_awaited(id) && tree.file_count(id) == 0 }
+
+priv fn opened_tile(charts: Charts, folder: cleanx.core.NodeId) -> Option<Opened> {
+    let .Some(at) = charts.tile_ids.find_index({ id => id == folder }) else { return .None }
+    .Some(Opened { sizes: [tile.size for tile in charts.tiles], at })
+}
+
 priv fn refresh_charts(mut a: Analysis) {
     let folder = a.place.folder
     let all: u64 = 0
@@ -180,18 +194,18 @@ priv fn refresh_charts(mut a: Analysis) {
     let largest: Vec<cleanx.core.NodeId> = []
     for child in a.tree.children(folder) {
         let size = a.tree.size(child, a.mode)
-        if size == 0 { continue }
+        if size == 0 || is_unknown(a.tree, child) { continue }
         all = all.saturating_add(size)
         count += 1
         largest.insert_top_k(child, MAPPED) { x, y => a.tree.size(x, a.mode) > a.tree.size(y, a.mode) }
     }
     let tiles = [
-        cleanx.look.MapItem { label: cleanx.look.display_name(a.tree.name(id)), size: a.tree.size(id, a.mode), series: category_at(a, id).series() }
+        cleanx.look.MapItem { key: id.at() + 1, label: cleanx.look.display_name(a.tree.name(id)), size: a.tree.size(id, a.mode), series: category_at(a, id).series() }
         for id in largest
     ]
     let mapped = tiles.fold(0u64) { sum, tile => sum.saturating_add(tile.size) }
     if all > mapped {
-        tiles.push(cleanx.look.MapItem { label: amount(count - largest.len(), "autre élément", "autres éléments"), size: all - mapped, series: .Rest })
+        tiles.push(cleanx.look.MapItem { key: 0, label: amount(count - largest.len(), "autre élément", "autres éléments"), size: all - mapped, series: .Rest })
     }
     let shares = [Share { category: CATEGORIES[at], size: a.tally.total(a.tree, folder, at) } for at in 0..CATEGORIES.len()]
     shares.retain { share => share.size > 0 }
@@ -241,8 +255,10 @@ pub fn Analysis.open(mut a: Analysis, folder: cleanx.core.NodeId) {
     a.text = ""
     a.revision += 1
     a.lit = .Nothing
+    let opened = opened_tile(a.charts, folder)
     start_rows(mut a)
     refresh_charts(mut a)
+    a.charts.opened = opened
 }
 
 pub fn Analysis.select(mut a: Analysis, id: cleanx.core.NodeId) {
@@ -294,6 +310,11 @@ pub fn Analysis.set_mode(mut a: Analysis, mode: cleanx.core.SizeMode) {
     if a.mode == mode { return }
     a.mode = mode
     refresh_all(mut a)
+}
+
+priv fn refresh_locks(mut a: Analysis) {
+    a.unreadable = a.tree.unreadable()
+    a.holds_locked = a.tree.holders_of_locked()
 }
 
 priv fn refresh_all(mut a: Analysis) {
@@ -353,8 +374,8 @@ pub fn Analysis.settle(mut a: Analysis) {
     rebuild_list(mut a, a.list.offset())
 }
 
-pub fn Analysis.stages(a: Analysis) -> Option<cleanx.look.Stages> {
-    let stages = cleanx.look.Stages { done: 0, total: 0 }
+pub fn Analysis.stages(a: Analysis) -> Option<Stages> {
+    let stages = Stages { done: 0, total: 0 }
     for child in a.tree.children(cleanx.core.ROOT) {
         if !a.is_folder(child) { continue }
         stages.total += 1
@@ -386,6 +407,11 @@ pub fn Analysis.mark(mut a: Analysis, id: cleanx.core.NodeId) {
         }
         let _ = a.marked.insert(id)
     }
+    refresh_marks(mut a)
+}
+
+pub fn Analysis.unmark_all(mut a: Analysis) {
+    a.marked = Set.new<cleanx.core.NodeId>()
     refresh_marks(mut a)
 }
 
@@ -475,6 +501,6 @@ pub fn Analysis.forget(mut a: Analysis, gone: Vec<cleanx.cleanup.Gone>) {
     let tree = a.tree
     a.marked.retain { id => tree.contains(id) }
     refresh_marks(mut a)
-    a.unreadable = a.tree.unreadable()
+    refresh_locks(mut a)
     refresh_all(mut a)
 }

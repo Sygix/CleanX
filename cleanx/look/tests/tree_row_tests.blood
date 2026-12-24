@@ -66,7 +66,7 @@ test "the keyboard moves, opens, goes back up, checks and leaves" {
 
 test "a row tells a screen reader what it is and its state" {
     let s = cleanx.look.stage_tests.stage()
-    s.row.check = .Indeterminate
+    s.row.mark = .Box(.Indeterminate)
     s.row.selected = true
     let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 600.0, 100.0)
     cleanx.look.stage_tests.show(mut w, s, draw_row)
@@ -93,7 +93,43 @@ test "a row in a narrow list keeps its columns apart and its name inside" {
         let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 900.0, 100.0)
         for line in cleanx.look.stage_tests.painted(mut w, s, draw_row) {
             assert line.width <= line.rect.w
-            assert line.rect.x >= plan.size || line.rect.x + line.width < plan.share
+            assert line.rect.x >= plan.size || line.rect.x + line.width < plan.bar
         }
     }
+}
+
+test "a row that cannot be ticked shows no box, ignores Space and says why" {
+    for mark in [cleanx.look.RowMark.Locked, .Reading, .Plain] {
+        let s = cleanx.look.stage_tests.stage()
+        s.row.mark = mark
+        s.row.note = "Protégé par CleanX"
+        let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 600.0, 100.0)
+        cleanx.look.stage_tests.show(mut w, s, draw_row)
+        assert cleanx.look.stage_tests.spoken(w, row()).contains("Protégé par CleanX")
+        w.input_with(mut s, .Focus { id: row() }, draw_row, cleanx.look.stage_tests.note)
+        w.input_with(mut s, .Key { key: .Space }, draw_row, cleanx.look.stage_tests.note)
+        w.input_with(mut s, .Down { x: cleanx.look.plan_row(600.0).check + 8.0, y: 15.0 }, draw_row, cleanx.look.stage_tests.note)
+        assert s.sent == [cleanx.look.stage_tests.Sent.Row { at: 5, event: .Select }]
+    }
+}
+
+fn draw_moved(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    let at: u64 = if s.level > 0.5 { 3 } else { 0 }
+    v.col("list", ui.Box.fill()) { mut v => cleanx.look.tree_row(mut v, at, s.row, s.width, s.look) { event => .Row { at, event } } }
+}
+
+priv fn name_after_sorting(motion: ui.MotionPref) -> f32 {
+    let s = cleanx.look.stage_tests.stage()
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 600.0, 400.0)
+    w.prefer(motion)
+    cleanx.look.stage_tests.show(mut w, s, draw_moved)
+    ui.dispatch_with(mut w, mut s, .Level(1.0), draw_moved, cleanx.look.stage_tests.note)
+    for line in cleanx.look.stage_tests.painted(mut w, s, draw_moved) { if line.text == "Vidéos" { return line.rect.y } }
+    1000.0
+}
+
+test "a row leaves from its old rank when the list is sorted, or is at its place at once with reduced motion" {
+    let rest = name_after_sorting(.Reduced)
+    assert rest >= 0.0 && rest < cleanx.look.ROW_H
+    assert name_after_sorting(.Full) < rest - 2.0 * cleanx.look.ROW_H
 }

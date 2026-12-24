@@ -180,7 +180,7 @@ test "the level rises with the folders that are finished" {
     for done in 0u64..3 {
         see(mut rig, done + 1)
         let .Scanning(scan) = rig.state.job else { assert false; return }
-        assert scan.stages == .Some(cleanx.look.Stages { done, total: 3 })
+        assert scan.stages == .Some(Stages { done, total: 3 })
     }
 }
 

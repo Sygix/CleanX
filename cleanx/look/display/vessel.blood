@@ -7,7 +7,7 @@ pub enum Flow { Still, Running, Draining, Stopping }
 pub struct Vessel { pub level: f32, pub flow: Flow = .Running, pub size: Size = .Medium }
 
 fn Vessel.side(vessel: Vessel) -> f32 {
-    match vessel.size { .Small => 48.0, .Medium => 96.0, .Large => 160.0 }
+    match vessel.size { .Small => 20.0, .Medium => 96.0, .Large => 160.0 }
 }
 
 priv const SETTLED: f32 = 0.7

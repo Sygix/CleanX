@@ -1,33 +1,56 @@
 namespace cleanx.app
 
 priv const SCROLL_ROOM: f32 = 10.0
-priv const SHARES_IN_ROW: u64 = 3
 
 priv fn part(width: f32, height: f32) -> ui.Box { ui.Box { w: .Fixed(width), h: .Fixed(height), gap: GAP } }
 
-priv fn draw_shares(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    let kept: Option<Category> = if a.place.listing is .Files { category } { category } else { .None }
-    v.col("shares", ui.Box { h: .Fixed(SHARES_H), gap: cleanx.look.SPACE_XS }) { mut v =>
-        for line in 0..CATEGORIES.len() / SHARES_IN_ROW {
-            v.row_ix(line, ui.Box { h: .Hug, gap: cleanx.look.SPACE_XS }) { mut v =>
-                for at in line * SHARES_IN_ROW..std.num.min((line + 1) * SHARES_IN_ROW, a.charts.shares.len()) {
-                    let share = a.charts.shares[at]
-                    let label = "${share.category.label()} ${cleanx.core.format_bytes(share.size)}"
-                    let variant: cleanx.look.ButtonVariant = if kept == .Some(share.category) { .Secondary } else { .Ghost }
-                    cleanx.look.button(mut v, "share $at", label, cleanx.look.Button { variant, size: .Small }, look, .KeepCategory { category: share.category })
-                }
-            }
+priv fn holders_of_rows(a: Analysis) -> Set<cleanx.core.NodeId> {
+    let holders: Set<cleanx.core.NodeId> = Set.new<cleanx.core.NodeId>()
+    for row in a.rows { if way_down(a.tree, a.place.folder, row) is .Some(shown) { let _ = holders.insert(shown) } }
+    holders
+}
+
+priv fn holds_category(a: Analysis, id: cleanx.core.NodeId, category: Category) -> bool {
+    if a.is_folder(id) { a.tally.total(a.tree, id, place_of(category)) > 0 } else { category_at(a, id) == category }
+}
+
+priv fn tile_states(a: Analysis) -> Vec<cleanx.look.TileState> {
+    let kept = kept_category(a)
+    let matching = if a.is_searching() { holders_of_rows(a) } else { Set.new<cleanx.core.NodeId>() }
+    let states: Vec<cleanx.look.TileState> = []
+    for id in a.charts.tile_ids {
+        let dimmed = if a.is_searching() {
+            !matching.contains(id)
+        } else if kept is .Some(category) {
+            !holds_category(a, id, category)
+        } else {
+            false
         }
+        states.push(cleanx.look.TileState { ticked: a.check_of(id) == .Checked, dimmed })
     }
+    states
+}
+
+priv fn zoom_of(a: Analysis, size: ui.Size) -> cleanx.look.Zoom {
+    let from: Option<cleanx.core.Rect> = if a.charts.opened is .Some(opened) { .Some(cleanx.core.treemap(opened.sizes, size.w, size.h)[opened.at]) } else { .None }
+    cleanx.look.Zoom { depth: a.trail(a.place.folder).len(), from }
 }
 
 priv fn draw_map(a: Analysis, size: ui.Size, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    let present = [
-        cleanx.look.LegendEntry { label: c.label(), series: c.series() } for c in CATEGORIES
-        if a.charts.shares.any({ share => share.category == c })
+    if a.charts.tiles.is_empty() {
+        let text = if a.tree.is_growing() { "La carte se remplit pendant l’analyse." } else { "Rien à afficher sur la carte." }
+        v.col("nothing", ui.Box { h: .Fixed(size.h), align: .Center, justify: .Center }) { mut v => cleanx.look.words(mut v, "text", text, cleanx.look.Words { quiet: true }, look) }
+        return
+    }
+    let kept = kept_category(a)
+    let kinds = [
+        cleanx.look.LegendEntry { label: share.category.label(), series: share.category.series(), size: share.size, kept: kept == .Some(share.category) }
+        for share in a.charts.shares
     ]
+    let map = ui.Size { w: size.w, h: size.h - cleanx.look.legend_height(mut v, kinds, size.w) - SMALL_GAP }
     let marks = cleanx.look.MapMarks { hovered: a.lit_tile(), selected: a.selected_tile() }
-    let map = ui.Size { w: size.w, h: size.h - SHARES_H - GAP }
-    cleanx.look.treemap(mut v, "treemap", "Carte du dossier affiché", a.charts.tiles, marks, present, map, look) { event => .Map { event } }
-    draw_shares(a, look, mut v)
+    v.col("map", ui.Box { h: .Hug, gap: SMALL_GAP }) { mut v =>
+        cleanx.look.treemap(mut v, "treemap", "Carte du dossier affiché", a.charts.tiles, tile_states(a), marks, zoom_of(a, map), map, look) { event => .Map { event } }
+        cleanx.look.legend(mut v, "legend", kinds, size.w, look) { at => .KeepCategory { category: a.charts.shares[at].category } }
+    }
 }

@@ -40,7 +40,7 @@ priv fn scanned_with_vault() -> Rig needs { std.tasks.Tasks, std.sys.Clock, std.
     rig
 }
 
-priv fn line_title(s: State) -> str { if s.analysis is .Some(a) { access_line(s, a).banner.title } else { "" } }
+priv fn line_title(s: State) -> str { if s.analysis is .Some(a) { access_line(s, a).title } else { "" } }
 
 priv fn stops(rig: Rig, wanted: u64) -> bool {
     rig.orders.any({ order => if order is .StopScan { ticket } { ticket == wanted } else { false } })
@@ -207,5 +207,32 @@ test "the reply of a stopped reading does not end the next one" {
         send(mut rig, .Authorize)
         tell(mut rig, .Unlocked { ticket: old, found: .Failed(.Broken) })
         assert old != 0 && reading_ticket(rig.state) > old && rig.state.access.end == .None
+    }
+}
+
+test "a folder that holds a locked one has no box, before and after the reading" {
+    provide { Quiet } {
+        let disk = small_disk()
+        let holder = disk.add(0, entry_of("tiroir", true, 0, 5))
+        let vault = disk.add(holder, entry_of("coffre", true, 0, 6))
+        let _ = disk.add(holder, entry_of("libre", false, 10, 8))
+        disk.block(vault, .Unreadable { errno: std.os.EACCES })
+        let behind = cleanx.scan.MemoryTree.new(entry_of("", true, 0, 90))
+        let same = behind.add(behind.add(behind.add(0, entry_of("data", true, 0, 1)), entry_of("tiroir", true, 0, 5)), entry_of("coffre", true, 0, 6))
+        let _ = behind.add(same, entry_of("or", false, 700, 7))
+        let fake = cleanx.access.FakeAdministrator { tree: behind }
+        let rig = Rig { state: State.new(.Some(b"/home/me")) }
+        scan_of(mut rig, b"/data")
+        settle_with(mut rig, fake, disk)
+        let drawer = node_at(rig.state, "/data/tiroir")
+        let free = node_at(rig.state, "/data/tiroir/libre")
+        for barrier in [Barrier.Locked, .Measured] {
+            let .Some(a) = rig.state.analysis else { assert false; return }
+            assert a.barrier(node_at(rig.state, "/data/tiroir/coffre")) == barrier
+            assert a.barrier(drawer) == .HoldsLocked && !a.can_mark(drawer) && a.can_mark(free)
+            send(mut rig, .AskAccess)
+            send(mut rig, .Authorize)
+            settle_with(mut rig, fake, disk)
+        }
     }
 }

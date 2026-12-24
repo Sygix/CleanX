@@ -180,13 +180,12 @@ priv fn look_at_scan(ticket: u64, move place: Place, mode: cleanx.core.SizeMode,
     .Glimpsed { ticket, seen, took_ms: std.sys.Clock.now().saturating_sub(start) / 1_000_000 }
 }
 
-priv fn analysis_of(own: OwnFolders, move tree: cleanx.core.Tree, mode: cleanx.core.SizeMode, duration_ms: u64) -> Analysis
+priv fn analysis_of(own: OwnFolders, move tree: cleanx.core.Tree, mode: cleanx.core.SizeMode) -> Analysis
     needs { cleanx.platform.Mounts, cleanx.platform.Places }
 {
     let guard = (try read_guard(own, tree.path(cleanx.core.ROOT))).ok()
     let a = Analysis.new(tree, mode, Place {})
     a.guard = guard
-    a.duration_ms = duration_ms
     a
 }
 
@@ -198,7 +197,7 @@ priv fn timed_scan(own: OwnFolders, ticket: u64, move path: Vec<u8>, mode: clean
     let outcome = cleanx.scan.run(path, cleanx.scan.ScanOptions {}, progress)
     let duration_ms = std.sys.Clock.now().saturating_sub(start) / 1_000_000
     let found: Found = match move outcome {
-        .Complete(tree) | .Partial(tree) => .Tree(analysis_of(own, tree, mode, duration_ms))
+        .Complete(tree) | .Partial(tree) => .Tree(analysis_of(own, tree, mode))
         .Cancelled => .Cancelled
         .Failed(why) => .Failed(why)
     }

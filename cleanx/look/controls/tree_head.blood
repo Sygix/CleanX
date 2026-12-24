@@ -1,0 +1,49 @@
+namespace cleanx.look
+
+pub const TREE_HEAD_H: f32 = 28.0
+
+priv const ARROW: f32 = 12.0
+
+priv fn turning_arrow<Msg>(mut v: ui.View<Msg>, x: f32, descending: bool, look: Look) {
+    let way = v.spring("way", if descending { 1.0 } else { -1.0 }, TILES)
+    v.canvas_static("arrow", ui.Size { w: x + ARROW, h: TREE_HEAD_H }) { mut c =>
+        let middle = TREE_HEAD_H * 0.5
+        let style = ui.canvas.StrokeStyle { width: 1.4, ink: look.text, caps: ui.CAP_ROUND }
+        let tip = ui.canvas.Pt.new(x + ARROW * 0.5, middle + 2.0 * way)
+        c.line(ui.canvas.Pt.new(x + ARROW * 0.5 - 3.5, middle - 2.0 * way), tip, style)
+        c.line(tip, ui.canvas.Pt.new(x + ARROW * 0.5 + 3.5, middle - 2.0 * way), style)
+    }
+}
+
+priv struct Heading { label: str, key: cleanx.core.SortKey, w: f32, at_end: bool }
+
+priv fn heading<Msg>(mut v: ui.View<Msg>, key: str, h: Heading, sort: cleanx.core.Sort, look: Look, move pick: Msg) {
+    let chosen = sort.key == h.key
+    let font = Size.Small.label()
+    let label_w = std.f32.ceil(v.measure_text(h.label, font)) + 1.0
+    v.stack(key, ui.Box { w: .Fixed { pt: h.w }, h: .Fixed { pt: TREE_HEAD_H } }) { mut v =>
+        let id = v.scope_id().child("hit")
+        let order = if !chosen { "" } else if sort.descending { ", décroissant" } else { ", croissant" }
+        v.button_box("hit", "Trier par ${h.label}$order", .Fill, .Fill, v.style(row_ground(false, look, id)), move pick)
+        v.stack("face", ui.Box.fill()) { mut v =>
+            let x = if h.at_end { h.w - EDGE - label_w } else { EDGE }
+            let ink = if chosen || v.is_hovered(id) { look.text } else { look.quiet }
+            let at = ui.Rect.new(x, (TREE_HEAD_H - SMALL_LINE_H) * 0.5, label_w, SMALL_LINE_H)
+            paint_line(mut v, h.label, at, if h.at_end { right(font) } else { font }, ink)
+            if chosen { turning_arrow(mut v, if h.at_end { x - ARROW - SPACE_XS } else { x + label_w + SPACE_XS }, sort.descending, look) }
+        }
+        v.decorative()
+    }
+}
+
+pub fn tree_head<Msg>(mut v: ui.View<Msg>, key: str, sort: cleanx.core.Sort, width: f32, look: Look, pick: cleanx.core.SortKey -> Msg) {
+    let plan = plan_row(width)
+    v.row(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: TREE_HEAD_H } }) { mut v =>
+        v.rect("before", ui.Box { w: .Fixed { pt: plan.name - EDGE }, h: .Fill })
+        v.decorative()
+        let name_w = std.f32.min(plan.name_w + EDGE, 160.0)
+        heading(mut v, "name", Heading { label: "Nom", key: .Name, w: name_w, at_end: false }, sort, look, pick(.Name))
+        v.space()
+        heading(mut v, "size", Heading { label: "Taille", key: .Size, w: width - plan.size, at_end: true }, sort, look, pick(.Size))
+    }
+}

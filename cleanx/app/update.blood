@@ -87,6 +87,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
         }
         .PointAway => s.explore { mut a => a.unpoint() }
         .Mark { id } => mark(mut s, id, mut orders)
+        .UnmarkAll => unmark_all(mut s, mut cmds, mut orders)
         .OpenFolder { id } => {
             s.focus = .Elsewhere
             s.explore { mut a => a.open(id) }
@@ -173,6 +174,7 @@ priv fn use_row(mut s: State, at: u64, event: cleanx.look.RowEvent, mut cmds: ui
         s.cleanup = .Empty
     }
     s.explore { mut a => a.apply_row(at, event) }
+    if event is .Check { fit_list(mut s) }
     if !(event is .Scroll { .. } | .Point | .Unpoint | .Check) { focus_list(mut s, mut cmds) }
 }
 
@@ -234,6 +236,14 @@ priv fn search(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) {
     cmds.after(std.time.millis(SEARCH_PAUSE_MS), .SearchDue { revision })
 }
 
+priv fn unmark_all(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    withdraw(mut s, mut orders)
+    s.cleanup = .Empty
+    s.with_analysis { mut a => a.unmark_all() }
+    fit_list(mut s)
+    focus_list(mut s, mut cmds)
+}
+
 priv fn mark(mut s: State, id: cleanx.core.NodeId, mut orders: Vec<Order>) {
     withdraw(mut s, mut orders)
     s.barred.retain { one => one.id != id }
@@ -243,5 +253,6 @@ priv fn mark(mut s: State, id: cleanx.core.NodeId, mut orders: Vec<Order>) {
         return
     }
     s.with_analysis { mut a => a.mark(id) }
+    fit_list(mut s)
     if s.screen == .Cleanup { review(mut s, mut orders) } else { s.cleanup = .Empty }
 }

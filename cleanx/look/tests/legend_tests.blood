@@ -1,0 +1,37 @@
+namespace cleanx.look.legend_tests
+
+const NAMES: [str; 6] = ["Vidéos", "Archives", "Images", "Logiciels", "Documents", "Autres"]
+
+fn entries() -> Vec<cleanx.look.LegendEntry> {
+    [cleanx.look.LegendEntry { label: NAMES[at], series: .First, size: 999_000_000_000 - at, kept: at == 1 } for at in 0..NAMES.len()]
+}
+
+fn draw_legend(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    let all = entries()
+    v.stack("root", ui.Box.fill()) { mut v => cleanx.look.legend(mut v, "legend", all, s.width, s.look) { at => .Bar(at) } }
+}
+
+test "every kind and its size stays inside a narrow legend, and can be picked" {
+    for width in [200.0f32, 360.0, 900.0] {
+        let s = cleanx.look.stage_tests.stage()
+        s.width = width
+        let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 1000.0, 300.0)
+        let lines = cleanx.look.stage_tests.painted(mut w, s, draw_legend)
+        for name in NAMES { assert cleanx.look.stage_tests.says(lines, name) }
+        for line in lines { assert line.rect.x + line.width <= width }
+        let first = cleanx.look.legend_id(ui.key("root"), "legend", 0, 0)
+        w.input_with(mut s, .Activate { id: first }, draw_legend, cleanx.look.stage_tests.note)
+        assert s.sent == [cleanx.look.stage_tests.Sent.Bar(0)]
+    }
+}
+
+test "the kind that filters the list is told apart" {
+    let s = cleanx.look.stage_tests.stage()
+    s.width = 900.0
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 1000.0, 300.0)
+    cleanx.look.stage_tests.show(mut w, s, draw_legend)
+    for at in 0u64..3 {
+        let .Some(node) = w.a11y.node(cleanx.look.legend_id(ui.key("root"), "legend", 0, at)) else { assert false; return }
+        assert ((node.flags & ui.SELECTED) != 0) == (at == 1)
+    }
+}

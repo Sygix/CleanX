@@ -2,7 +2,7 @@ namespace cleanx.app
 
 pub fn Analysis.complete(mut a: Analysis, move reading: cleanx.access.Reading) -> cleanx.access.Added {
     let added = reading.add_to(mut a.tree)
-    a.unreadable = a.tree.unreadable()
+    refresh_locks(mut a)
     refresh_marks(mut a)
     refresh_all(mut a)
     added
@@ -28,7 +28,7 @@ priv fn unlocked_root(own: OwnFolders, ticket: u64, move path: Vec<u8>, mode: cl
     let reading = cleanx.access.read_locked([cleanx.access.locked_root(path)], progress) catch { why => return .Failed(why) }
     let duration_ms = std.sys.Clock.now().saturating_sub(start) / 1_000_000
     let found: Found = match move (try reading.into_tree()) {
-        .Ok(tree) => .Tree(analysis_of(own, tree, mode, duration_ms))
+        .Ok(tree) => .Tree(analysis_of(own, tree, mode))
         .Err(why) => .Failed(why)
     }
     .Root(ScanRun { ticket, path, started_at, duration_ms, counts: progress.counts(), found })
@@ -78,7 +78,7 @@ priv fn authorize(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) 
         .Root { path } => {
             s.job = .Unlocking(Unlock { ticket, root: .Some(path.clone()), count: 1 })
             orders.push(.Unlock { ticket, locks: .Root { path }, mode })
-            cmds.focus(opening_stop_id())
+            cmds.focus(cancel_scan_id())
         }
     }
 }

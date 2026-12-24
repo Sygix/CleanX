@@ -1,0 +1,36 @@
+namespace cleanx.look.tree_head_tests
+
+fn draw_both(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    v.col("list", ui.Box.fill()) { mut v =>
+        cleanx.look.tree_head(mut v, "head", cleanx.core.Sort {}, s.width, s.look) { key => .Bar(if key == .Name { 0 } else { 1 }) }
+        cleanx.look.tree_row(mut v, 0, s.row, s.width, s.look) { event => .Row { at: 0, event } }
+    }
+}
+
+priv fn line_of(lines: [cleanx.look.stage_tests.Line], text: str) -> ui.Rect {
+    for line in lines { if line.text == text { return line.rect } }
+    ui.Rect.new(-1.0, 0.0, 0.0, 0.0)
+}
+
+test "the headings stand exactly over the names and the sizes they sort" {
+    for width in [340.0f32, 460.0, 900.0] {
+        let s = cleanx.look.stage_tests.stage()
+        s.width = width
+        let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 1000.0, 100.0)
+        let lines = cleanx.look.stage_tests.painted(mut w, s, draw_both)
+        let size = line_of(lines, "4,1\u{a0}Ko")
+        let over_size = line_of(lines, "Taille")
+        assert line_of(lines, "Nom").x == line_of(lines, "Vidéos").x && line_of(lines, "Nom").x > 0.0
+        assert over_size.x + over_size.w == size.x + size.w
+    }
+}
+
+test "each heading sorts by its own column" {
+    let s = cleanx.look.stage_tests.stage()
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 1000.0, 100.0)
+    cleanx.look.stage_tests.show(mut w, s, draw_both)
+    let head = ui.key("list").child("head")
+    for key in ["name", "size"] { w.input_with(mut s, .Activate { id: cleanx.look.control_id(head, key) }, draw_both, cleanx.look.stage_tests.note) }
+    assert s.sent == [cleanx.look.stage_tests.Sent.Bar(0), .Bar(1)]
+    assert cleanx.look.stage_tests.spoken(w, cleanx.look.control_id(head, "size")) == "Trier par Taille, décroissant"
+}

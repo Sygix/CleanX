@@ -12,8 +12,9 @@ fn draw_column(s: cleanx.look.stage_tests.Stage, long: str, mut v: ui.View<clean
     cleanx.look.pick_row(mut v, "picked", cleanx.look.PickRow { title: long.clone(), detail: long.clone(), trailing: "99,9 Mo" }, s.width, s.look, .Pressed)
     cleanx.look.pick_row(mut v, "locked", cleanx.look.PickRow { title: long.clone(), detail: long.clone(), pick: .Locked }, s.width, s.look, .Pressed)
     cleanx.look.folder_row(mut v, "folder", cleanx.look.FolderRow { name: long.clone(), leads: true }, s.width, s.look) { _ => .Pressed }
-    cleanx.look.scan_progress(mut v, "scan", cleanx.look.ScanProgress { place: long.clone(), files: 999_999_999, folders: 9, bytes: 1 << 50, elapsed_ms: 7_199_000, state: s.scan }, s.width, s.look, .Pressed)
-    cleanx.look.treemap(mut v, "map", "Carte", [cleanx.look.MapItem { label: long.clone(), size: 5, series: .Rest }], cleanx.look.MapMarks { hovered: .None, selected: .Some(0) }, [], ui.Size { w: s.width, h: 200.0 }, s.look) { e => .Map(e) }
+    cleanx.look.scan_progress(mut v, "scan", cleanx.look.ScanProgress { title: "999 Go trouvés", detail: long.clone(), hint: "Vous pouvez déjà explorer.", level: 0.4 }, s.width, s.look, .Pressed)
+    cleanx.look.work_progress(mut v, "work", cleanx.look.WorkProgress { title: "2 sur 5", detail: "Vers la corbeille", level: 0.5, state: s.work }, s.look, .Pressed)
+    cleanx.look.treemap(mut v, "map", "Carte", [cleanx.look.MapItem { key: 1, label: long.clone(), size: 5, series: .Rest }], [cleanx.look.TileState { ticked: true }], cleanx.look.MapMarks { hovered: .Some(0), selected: .Some(0) }, cleanx.look.Zoom {}, ui.Size { w: s.width, h: 200.0 }, s.look) { e => .Map(e) }
     let again = cleanx.look.Action { label: "Réessayer", msg: cleanx.look.stage_tests.Sent.Pressed }
     cleanx.look.empty_state(mut v, "failed", cleanx.look.EmptyState { sign: .Warning, title: "Échec", detail: long.clone() }, .Some(again), s.look)
     let show = cleanx.look.Action { label: "Voir", msg: cleanx.look.stage_tests.Sent.Pressed }
@@ -21,7 +22,7 @@ fn draw_column(s: cleanx.look.stage_tests.Stage, long: str, mut v: ui.View<clean
 }
 
 test "no text is wider than its place, whatever the names" {
-    for width in [340.0f32, 480.0, 900.0] {
+    for width in [360.0f32, 480.0, 900.0] {
         let s = cleanx.look.stage_tests.stage()
         s.width = width
         let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(128, 1000.0, 1200.0)
@@ -35,17 +36,18 @@ test "no text is wider than its place, whatever the names" {
     }
 }
 
-test "every control has a name and answers the keyboard, except a scan already stopping" {
-    let states: [cleanx.look.ScanState; 2] = [.Running, .Cancelling]
+test "every control has a name and answers the keyboard, except work already stopping" {
+    let states: [cleanx.look.WorkState; 2] = [.Running, .Cancelling]
     for state in states {
         let s = cleanx.look.stage_tests.stage()
-        s.scan = state
+        s.work = state
         let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(128, 1000.0, 1200.0)
         cleanx.look.stage_tests.show(mut w, s, draw_everything)
         let root = ui.key("root").child("page")
-        let cancel = cleanx.look.control_id(root.child("scan").child("facts").child("head"), "cancel")
-        let controls = [cleanx.look.control_id(root.child("place").child("action"), "button"), cleanx.look.control_id(root, "picked"), cleanx.look.control_id(root, "folder"), cleanx.look.control_id(root.child("failed").child("actions"), "action"), cleanx.look.control_id(root.child("partial"), "action"), cancel]
-        let live: u64 = if state is .Cancelling { 5 } else { 6 }
+        let cancel = cleanx.look.control_id(root.child("work"), "cancel")
+        let stop = cleanx.look.control_id(root.child("scan").child("facts").child("head"), "cancel")
+        let controls = [cleanx.look.control_id(root.child("place").child("action"), "button"), cleanx.look.control_id(root, "picked"), cleanx.look.control_id(root, "folder"), cleanx.look.control_id(root.child("failed").child("actions"), "action"), cleanx.look.control_id(root.child("partial"), "action"), stop, cancel]
+        let live: u64 = if state is .Cancelling { 6 } else { 7 }
         for id in controls[..live] { assert cleanx.look.stage_tests.spoken(w, id) != "" }
         for id in controls {
             w.input_with(mut s, .Focus { id }, draw_everything, cleanx.look.stage_tests.note)

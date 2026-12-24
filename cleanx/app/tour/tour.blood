@@ -132,12 +132,13 @@ priv fn Trip.reach_analysis(mut t: Trip, stop: Stop)
     match stop {
         .Tree => {
             t.mark(CHOSEN[..3])
+            t.mark(["Images"])
         }
         .Filtered => {
             t.mark(CHOSEN[..1])
             t.send(.KeepCategory { category: .Videos })
         }
-        .Partial => t.send(.OpenFolder { id: t.find("Projets") })
+        .Partial => t.send(.OpenFolder { id: t.find("Projets/moteur-3d") })
         .Asked | .Denied => t.send(.AskAccess)
         .Reading | .Opening | .Read => {
             t.mark(CHOSEN[..1])

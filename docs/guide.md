@@ -12,7 +12,7 @@ Each disk appears once. Small partitions that only start the system, and second 
 
 A scan stays on the disk it started from. Other disks mounted inside the folder are skipped, so nothing is counted twice.
 
-**Résultat incomplet** means some folders could not be read, usually because they belong to another user. **Voir la liste** names them. Their contents are missing from the sizes, and CleanX refuses to clean them.
+**Dossiers verrouillés n’ont pas été lus** means some folders could not be read, usually because they belong to another user. **Voir la liste** names them. Their contents are missing from the sizes, and CleanX refuses to clean them.
 
 ## Explore
 
@@ -20,12 +20,13 @@ A scan stays on the disk it started from. Other disks mounted inside the folder 
 
 - Click a folder in the list or in the map to open it; the path above leads back. Click a file to select it in both.
 - **Contenu** lists what is in the folder, **Plus gros fichiers** the largest files in it and below. Click **Nom** or **Taille** to sort, again to reverse.
-- Click a type under the map to list its largest files. Click it again, or its cross above the list, to see every type.
+- The colours under the map are kinds of files, with their sizes. Click one to list its largest files; the map dims the rest. Click it again, or its cross above the list, to see every type.
 - The search field looks at the names in this folder and below.
-- What cannot be cleaned has no box, and says why: **protégé**, **verrouillé** or **autre disque**.
+- What cannot be cleaned has a lock instead of a box, and says why: **Protégé par CleanX**, **Verrouillé**, **Accès partiel** (a locked folder is inside) or **Autre disque**.
 - Some folders belong to the system or to someone else. **Autoriser…** asks your system for an administrator’s password, then CleanX reads their names and sizes, and nothing more. It never sees the password, and these folders cannot be cleaned.
+- **Se recrée tout seul** marks caches and `node_modules`: programs make them again when they need them. Nothing is ticked in advance.
 
-You can explore while the scan is still running. Sizes then count what was found so far, and **en cours** marks the folders that are not finished. The boxes appear at the end. If you cancel, this partial view is not kept.
+You can explore while the scan is still running. Sizes then count what was found so far, and three dots mark the folders that are not finished. The boxes appear at the end. On another screen, a small vessel beside **Analyse** shows how far the scan is. If you cancel, this partial view is not kept.
 
 By default sizes are **the space really used on the disk**. In **Réglages** you can show the size of the contents instead. The two differ for sparse files, such as virtual disks, and for very small files.
 

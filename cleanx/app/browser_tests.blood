@@ -180,7 +180,7 @@ test "a path or a search typed quickly keeps its order" {
         assert rig.state.home.browser is .Some(browser) && browser.text == "/usr/share/doc/git"
         let found = provide { Quiet } { opened(small_disk()) }
         let other = scene_of(found)
-        type_quickly(mut other, mut found, cleanx.look.field_id(screen_id(.Analysis).child("tools"), "search"), burst)
+        type_quickly(mut other, mut found, cleanx.look.field_id(screen_id(.Analysis).child("place").child("tools"), "search"), burst)
         assert found.state.analysis is .Some(a) && a.text == "/usr/share/doc/git"
     }
 }

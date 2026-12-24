@@ -1,8 +1,14 @@
 namespace cleanx.look
 
 priv const UNDERLINE: f32 = 2.0
+priv const WORK_W: f32 = 26.0
 
-pub struct Segmented { pub options: Vec<str>, pub selected: u64, pub size: Size = .Medium, pub enabled: bool = true }
+pub struct Segmented { pub options: Vec<str>, pub selected: u64, pub size: Size = .Medium, pub enabled: bool = true, pub works: Option<Work> = .None }
+
+@derive(Copy, Eq, Show)
+pub struct Work { pub at: u64, pub vessel: Vessel }
+
+fn Segmented.work_at(control: Segmented, i: u64) -> Option<Vessel> { if control.works is .Some(work) && work.at == i { .Some(work.vessel) } else { .None } }
 
 priv fn segment<Msg>(mut v: ui.View<Msg>, control: Segmented, i: u64, width: f32, look: Look, pick: u64 -> Msg) {
     let chosen = i == control.selected
@@ -10,7 +16,7 @@ priv fn segment<Msg>(mut v: ui.View<Msg>, control: Segmented, i: u64, width: f32
         let id = v.scope_id().child("hit")
         let bare = v.style(ui.Style { font: HIDDEN, bg: .Some(ui.Color.clear()), radius: RADIUS_CONTROL, pad: ui.Insets.zero(), focus_for: id })
         if control.enabled {
-            v.button_box("hit", control.options[i], .Fill, .Fill, bare, pick(i))
+            v.button_box("hit", "${control.options[i]}${if control.work_at(i) is .Some(_) { ", en cours" } else { "" }}", .Fill, .Fill, bare, pick(i))
             v.describe(if chosen { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
             if i > 0 { v.on_key(.Left, ui.Mods {}, pick(i - 1)) }
             if i + 1 < control.options.len() { v.on_key(.Right, ui.Mods {}, pick(i + 1)) }
@@ -20,7 +26,12 @@ priv fn segment<Msg>(mut v: ui.View<Msg>, control: Segmented, i: u64, width: f32
         v.stack("face", ui.Box.fill()) { mut v =>
             let ink = v.spring("ink", if chosen || v.is_hovered(id) { 1.0 } else { 0.0 }, HOVER)
             let middle = (control.size.control_h() - LINE_H) * 0.5
-            paint_line(mut v, control.options[i], ui.Rect.new(0.0, middle, width, LINE_H), centered(control.size.label()), ui.Color.mix_srgb(look.quiet, look.text, ink))
+            let before = if control.work_at(i) is .Some(_) { WORK_W } else { 0.0 }
+            paint_line(mut v, control.options[i], ui.Rect.new(before, middle, width - before, LINE_H), centered(control.size.label()), ui.Color.mix_srgb(look.quiet, look.text, ink))
+            if control.work_at(i) is .Some(inside) {
+                let pad = ui.Insets { left: control.size.pad_x(), top: (control.size.control_h() - inside.side()) * 0.5, right: 0.0, bottom: 0.0 }
+                v.stack("work", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { pad }) }) { mut v => vessel(mut v, "vessel", inside, look) }
+            }
         }
         v.decorative()
     }
@@ -28,7 +39,10 @@ priv fn segment<Msg>(mut v: ui.View<Msg>, control: Segmented, i: u64, width: f32
 
 pub fn segmented<Msg>(mut v: ui.View<Msg>, key: str, control: Segmented, look: Look, pick: u64 -> Msg) {
     let height = control.size.control_h()
-    let widths = [std.f32.ceil(v.measure_text(option, control.size.label())) + 2.0 * control.size.pad_x() for option in control.options]
+    let widths = [
+        std.f32.ceil(v.measure_text(control.options[i], control.size.label())) + 2.0 * control.size.pad_x() + (if control.work_at(i) is .Some(_) { WORK_W } else { 0.0 })
+        for i in 0..control.options.len()
+    ]
     v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: height }, style: v.style(ui.Style { opacity: if control.enabled { 1.0 } else { FAINT } }) }) { mut v =>
         if control.selected < widths.len() {
             let left: f32 = 0.0

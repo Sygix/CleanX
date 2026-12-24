@@ -1,146 +1,92 @@
 namespace cleanx.app
 
-priv const SEARCH_W: f32 = 280.0
-priv const TOTAL_W: f32 = 130.0
-priv const AGAIN_W: f32 = 210.0
-priv const CHOICE_W: f32 = 400.0
-priv const MAX_LISTED_GAPS: u64 = 200
-priv const GAPS_H: f32 = 300.0
+priv const SEARCH_W: f32 = 240.0
 
 priv fn draw_analysis(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    if s.job is .Scanning(scan) {
-        if s.growing is .Some(a) {
-            draw_scan_strip(s, scan, look, mut v)
-            draw_place(a, shape_of(s), look, mut v)
-        } else {
-            draw_job(s, look, mut v)
-        }
-        return
-    }
-    if draw_opening(s, look, mut v) { return }
-    let .Some(a) = s.analysis else {
-        if s.lent is .Some(_) {
-            draw_middle(look, cleanx.look.EmptyState { sign: .Retry, title: "Mise à jour des résultats", detail: "Encore un instant." }, .None, mut v)
-        } else {
-            let start = cleanx.look.Action { label: "Choisir un dossier", msg: Msg.Go { screen: .Home }, variant: .Primary }
-            draw_middle(look, cleanx.look.EmptyState { sign: .Search, title: "Aucune analyse ouverte", detail: "Analysez un disque ou un dossier pour voir ce qui prend de la place." }, .Some(start), mut v)
-        }
-        return
-    }
     let shape = shape_of(s)
-    draw_summary(s, a, shape.room, look, mut v)
-    draw_access_line(s, look, mut v)
-    draw_place(a, shape, look, mut v)
-}
-
-priv fn draw_scan_strip(s: State, scan: Walk, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    v.col("job", ui.Box { h: .Fixed(SCAN_H) }) { mut v => cleanx.look.scan_progress(mut v, "scan", scan_facts(scan, .Small), room_of(s), look, .Cancel) }
-}
-
-priv fn draw_place(a: Analysis, shape: Shape, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    draw_tools(a, shape.room, look, mut v)
-    v.row("body", ui.Box { h: .Fixed(shape.body_h), gap: COLUMN_GAP, align: .Start }) { mut v =>
-        v.col("files", part(shape.list_w, shape.body_h)) { mut v => draw_list(a, shape, look, mut v) }
-        let map = ui.Size { w: shape.side_w, h: shape.body_h }
-        v.col("map", part(shape.side_w, shape.body_h)) { mut v => draw_map(a, map, look, mut v) }
+    if s.job is .Scanning(scan) {
+        if s.growing is .Some(a) { draw_place(s, a, shape, look, mut v) } else { draw_beginning(s, scan.path, scan_facts(s, scan), shape, look, mut v) }
+        return
     }
-    draw_choice(a, shape.room, look, mut v)
+    if s.job is .Unlocking(unlock) && unlock.root is .Some(path) {
+        draw_beginning(s, path, unlock_progress(s, unlock, path), shape, look, mut v)
+        return
+    }
+    let .Some(a) = s.analysis else {
+        draw_no_analysis(s, look, mut v)
+        return
+    }
+    draw_place(s, a, shape, look, mut v)
+    if !a.marked.is_empty() { draw_marked(a, look, mut v) }
 }
 
-priv fn draw_summary(s: State, a: Analysis, room: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    v.row("summary", ui.Box { h: .Fixed(SUMMARY_H), gap: GAP, align: .Center }) { mut v =>
-        let root = cleanx.core.ROOT
-        v.row("total", ui.Box { w: .Fixed(TOTAL_W), h: .Hug }) { mut v =>
-            cleanx.look.words(mut v, "size", cleanx.core.format_bytes(a.tree.size(root, a.mode)), cleanx.look.Words { variant: .Display }, look)
+priv fn draw_no_analysis(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    if s.lent is .Some(_) {
+        draw_middle(look, cleanx.look.EmptyState { sign: .Retry, title: "Mise à jour des résultats", detail: "Encore un instant." }, .None, mut v)
+        return
+    }
+    let (label, msg): (str, Msg) = if s.personal is .Some(_) { ("Analyser mon dossier personnel", .ScanPersonal) } else { ("Choisir un dossier", .Go { screen: .Home }) }
+    let nothing = cleanx.look.EmptyState { sign: .Search, title: "Rien d’analysé pour l’instant", detail: "Une analyse montre ce qui prend de la place. Elle ne modifie rien." }
+    draw_middle(look, nothing, .Some(cleanx.look.Action { label, msg, variant: .Primary }), mut v)
+}
+
+priv fn draw_beginning(s: State, path: [u8], progress: cleanx.look.ScanProgress, shape: Shape, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    v.col("place", ui.Box { h: .Hug, gap: SMALL_GAP }) { mut v =>
+        v.row("tools", ui.Box { h: .Fixed(TOOLS_H), align: .Center }) { mut v =>
+            cleanx.look.fitted_words(mut v, "name", place_name(s.personal, path), cleanx.look.Words { variant: .Strong }, shape.room, look)
         }
-        let width = room - TOTAL_W - AGAIN_W - 3.0 * GAP
-        v.col("about", ui.Box { w: .Fixed(width), h: .Hug }) { mut v =>
-            cleanx.look.fitted_words(mut v, "path", shown(a.tree.path(root)), cleanx.look.Words { variant: .Strong }, width, look)
-            let files = amount(a.tree.file_count(root), "fichier", "fichiers")
-            let folders = amount(a.tree.dir_count(root), "dossier", "dossiers")
-            let mode = if a.mode == .Disk { "place occupée sur le disque" } else { "taille des fichiers" }
-            let facts = "$files · $folders · ${cleanx.core.format_duration_ms(a.duration_ms)} · $mode"
-            cleanx.look.fitted_words(mut v, "facts", facts, cleanx.look.Words { variant: .Small, quiet: true }, width, look)
+        v.row("body", ui.Box { h: .Fixed(shape.body_h), gap: COLUMN_GAP, align: .Start }) { mut v =>
+            v.rect("files", part(shape.list_w, shape.body_h))
+            v.decorative()
+            v.col("side", part(shape.side_w, shape.body_h)) { mut v => cleanx.look.scan_progress(mut v, "scan", progress, shape.side_w, look, .Cancel) }
         }
-        v.space()
-        cleanx.look.button(mut v, "again", "Analyser à nouveau", cleanx.look.Button { sign: .Some(.Retry), state: button_state(s.can_scan()) }, look, .Rescan)
     }
 }
 
-priv fn draw_tools(a: Analysis, room: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    v.row("tools", ui.Box { h: .Fixed(TOOLS_H), gap: GAP, align: .Center }) { mut v =>
+priv fn draw_place(s: State, a: Analysis, shape: Shape, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    v.col("place", ui.Box { h: .Hug, gap: SMALL_GAP }) { mut v =>
+        draw_tools(s, a, shape.room, look, mut v)
+        v.row("body", ui.Box { h: .Fixed(shape.body_h), gap: COLUMN_GAP, align: .Start }) { mut v =>
+            v.col("files", ui.Box { w: .Fixed(shape.list_w), h: .Fixed(shape.body_h) }) { mut v => draw_list(s, a, shape, look, mut v) }
+            v.col("side", part(shape.side_w, shape.body_h)) { mut v => draw_side(s, a, shape, look, mut v) }
+        }
+    }
+}
+
+priv fn draw_tools(s: State, a: Analysis, room: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    v.row("tools", ui.Box { h: .Fixed(TOOLS_H), gap: SMALL_GAP, align: .Center }) { mut v =>
         let trail = a.trail(a.place.folder)
-        let names = [if id == cleanx.core.ROOT { shown(last_name(a.tree.path(id))) } else { shown(a.tree.name(id)) } for id in trail]
-        cleanx.look.breadcrumb(mut v, "trail", names, room - SEARCH_W - 2.0 * GAP, look) { at => .OpenFolder { id: trail[at] } }
+        let names = [if id == cleanx.core.ROOT { place_name(s.personal, a.tree.path(id)) } else { shown(a.tree.name(id)) } for id in trail]
+        cleanx.look.breadcrumb(mut v, "trail", names, room - SEARCH_W - TOOLS_H - 3.0 * SMALL_GAP, look) { at => .OpenFolder { id: trail[at] } }
         v.space()
         let search = cleanx.look.Field { label: "Rechercher ici", value: a.text.clone(), variant: .Search }
         cleanx.look.field(mut v, "search", search, SEARCH_W, look) { text => .Search { text: text.clone() } }
-    }
-}
-
-priv fn list_facts(a: Analysis) -> str {
-    let size = cleanx.core.format_bytes(a.tree.size(a.place.folder, a.mode))
-    if a.found > a.rows.len() { return "${amount(a.rows.len(), "élément", "éléments")} sur ${cleanx.core.format_count(a.found)}, les plus gros" }
-    if a.place.is_wide() { return amount(a.rows.len(), "élément", "éléments") }
-    let sofar = if a.tree.is_awaited(a.place.folder) { " pour l’instant" } else { "" }
-    "${amount(a.rows.len(), "élément", "éléments")} · $size$sofar"
-}
-
-priv fn draw_facts(a: Analysis, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    let hint = if a.tree.is_growing() { "Vous pouvez déjà explorer. Les cases à cocher arrivent à la fin de l’analyse." } else { "Cochez ce que vous voulez nettoyer." }
-    v.col("facts", ui.Box { w: .Fixed(width), h: .Hug }) { mut v =>
-        cleanx.look.fitted_words(mut v, "count", list_facts(a), cleanx.look.Words { variant: .Strong }, width, look)
-        cleanx.look.fitted_words(mut v, "hint", hint, cleanx.look.Words { variant: .Small, quiet: true }, width, look)
-    }
-}
-
-priv fn draw_choice(a: Analysis, room: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    if a.marked.is_empty() {
-        v.row("choice", ui.Box { h: .Fixed(FOOTER_H), align: .Center }) { mut v => draw_facts(a, room, look, mut v) }
-        return
-    }
-    cleanx.look.action_bar(mut v, "choice", FOOTER_H, look) { mut v => draw_marked(a, room - CHOICE_W, look, mut v) }
-}
-
-priv fn draw_marked(a: Analysis, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    draw_facts(a, width, look, mut v)
-    v.space()
-    v.col("marked", ui.Box { w: .Hug, h: .Hug }) { mut v =>
-        cleanx.look.words(mut v, "count", amount(a.marked.len(), "élément choisi", "éléments choisis"), cleanx.look.Words { variant: .Strong }, look)
-        cleanx.look.words(mut v, "bytes", "${cleanx.core.format_bytes(a.recoverable)} récupérables", cleanx.look.Words { variant: .Small, quiet: true }, look)
-    }
-    cleanx.look.button(mut v, "review", "Vérifier et nettoyer", cleanx.look.Button { variant: .Primary }, look, .Go { screen: .Cleanup })
-}
-
-priv fn draw_gaps(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    draw_access_question(s, look, mut v)
-    let .Some(a) = s.analysis else { return }
-    if !s.showing_gaps { return }
-    let title = amount(a.unreadable.len(), "dossier illisible", "dossiers illisibles")
-    let dialog = cleanx.look.Dialog { title, sign: .Warning, tone: .Warning, size: .Large }
-    cleanx.look.dialog(mut v, "gaps", dialog, look, .ShowGaps { open: false }) { mut v => draw_gap_list(a, look, mut v) }
-}
-
-priv fn gap_reason(gap: cleanx.core.Gap) -> str {
-    match gap {
-        .Unreadable { errno: 13 } => "Accès refusé"
-        .Unreadable { errno } => "Erreur $errno"
-        .None | .MountPoint => ""
-    }
-}
-
-priv fn draw_gap_list(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    let explain = "Leur contenu n’est pas compté et ne peut pas être nettoyé."
-    cleanx.look.paragraph(mut v, "explain", explain, cleanx.look.Words { quiet: true }, look)
-    let listed = std.num.min(a.unreadable.len(), MAX_LISTED_GAPS)
-    let room = std.f32.min(GAPS_H, listed.to_f32() * cleanx.look.ENTRY_H + (if a.unreadable.len() > listed { LINE_H } else { 0.0 }))
-    v.scroll("paths", ui.Box { h: .Fixed(room) }) { mut v =>
-        for at in 0..listed {
-            let id = a.unreadable[at]
-            let entry = cleanx.look.Entry { title: shown(a.tree.path(id)), detail: gap_reason(a.tree.gap(id)), sign: .Folder, tone: .Warning }
-            cleanx.look.entry(mut v, "gap $at", entry, cleanx.look.dialog_room(.Large) - SCROLL_ROOM, look)
+        if s.can_scan() {
+            cleanx.look.icon_button(mut v, "again", "Analyser à nouveau", .Retry, look, .Rescan)
+        } else {
+            v.rect("again", ui.Box { w: .Fixed(TOOLS_H), h: .Fixed(TOOLS_H) })
+            v.decorative()
         }
-        draw_more(a.unreadable.len(), listed, look, mut v)
     }
-    v.row("actions", ui.Box { justify: .End }) { mut v => cleanx.look.button(mut v, "close", "Fermer", cleanx.look.Button {}, look, .ShowGaps { open: false }) }
+}
+
+priv fn draw_side(s: State, a: Analysis, shape: Shape, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let height = shape.body_h
+    if s.job is .Scanning(scan) {
+        cleanx.look.scan_progress(mut v, "scan", scan_facts(s, scan), shape.side_w, look, .Cancel)
+        height -= cleanx.look.SCAN_PROGRESS_H + GAP
+    } else if s.shows_access() {
+        height -= draw_access_line(access_line(s, a), shape.side_w, look, mut v) + GAP
+    }
+    draw_map(a, ui.Size { w: shape.side_w, h: height }, look, mut v)
+}
+
+priv fn draw_marked(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    cleanx.look.action_bar(mut v, "choice", FOOTER_H, look) { mut v =>
+        let chosen = "${amount(a.marked.len(), "élément", "éléments")} · ${cleanx.core.format_bytes(a.recoverable)}"
+        cleanx.look.rolling(mut v, "chosen", chosen, cleanx.look.Words { variant: .Figure }, look)
+        v.space()
+        cleanx.look.button(mut v, "none", "Tout décocher", cleanx.look.Button { variant: .Ghost }, look, .UnmarkAll)
+        cleanx.look.button(mut v, "review", "Vérifier et nettoyer", cleanx.look.Button { variant: .Primary }, look, .Go { screen: .Cleanup })
+    }
 }

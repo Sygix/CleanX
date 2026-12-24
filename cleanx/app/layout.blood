@@ -2,17 +2,17 @@ namespace cleanx.app
 
 pub const HEADER_H: f32 = 40.0
 pub const BANNER_H: f32 = 42.0
-pub const SUMMARY_H: f32 = 56.0
-pub const SCAN_H: f32 = 104.0
 pub const TOOLS_H: f32 = 34.0
 pub const LINE_H: f32 = 28.0
-pub const SHARES_H: f32 = 60.0
 pub const FOOTER_H: f32 = 56.0
 pub const GAP: f32 = cleanx.look.SPACE_L
+pub const SMALL_GAP: f32 = cleanx.look.SPACE_S
 priv const PAGE_PAD: f32 = cleanx.look.SPACE_XL
 pub const COLUMN_GAP: f32 = cleanx.look.SPACE_XXL
 priv const MIN_BODY_H: f32 = 240.0
 priv const LIST_PART: f32 = 0.56
+priv const WIDE_FROM_W: f32 = 1400.0
+priv const WIDE_LIST_PART: f32 = 0.46
 
 @derive(Copy, Eq, Show)
 pub struct Shape {
@@ -26,18 +26,22 @@ pub struct Shape {
 
 pub fn room_of(s: State) -> f32 { s.width - 2.0 * PAGE_PAD }
 
+priv fn has_marks(s: State) -> bool {
+    if s.growing is .Some(_) || s.job is .Scanning(_) { return false }
+    if s.analysis is .Some(a) { !a.marked.is_empty() } else { false }
+}
+
 pub fn shape_of(s: State) -> Shape {
     let room = room_of(s)
-    let growing = s.growing is .Some(_)
-    let taken = 2.0 * PAGE_PAD + HEADER_H + (if growing { SCAN_H } else { SUMMARY_H }) + TOOLS_H + FOOTER_H + 4.0 * GAP
+    let taken = 2.0 * PAGE_PAD + HEADER_H + GAP + TOOLS_H + SMALL_GAP
     taken += (s.notices.len() + if s.responsive { 0 } else { 1 }).to_f32() * (BANNER_H + GAP)
-    if !growing && s.shows_access() { taken += BANNER_H + GAP }
+    if has_marks(s) { taken += FOOTER_H + GAP }
     let body_h = std.f32.max(s.height - taken, MIN_BODY_H)
-    let list_w = std.f32.floor((room - COLUMN_GAP) * LIST_PART)
+    let list_w = std.f32.floor((room - COLUMN_GAP) * (if s.width < WIDE_FROM_W { LIST_PART } else { WIDE_LIST_PART }))
     Shape {
         room, body_h, list_w
         side_w: room - COLUMN_GAP - list_w
         rows_w: list_w - cleanx.look.SCROLL_MARK_W - cleanx.look.SPACE_XS
-        rows_h: body_h - TOOLS_H - GAP
+        rows_h: body_h - TOOLS_H - cleanx.look.TREE_HEAD_H
     }
 }

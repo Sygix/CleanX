@@ -42,7 +42,7 @@ priv fn draw_start(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     v.col("words", ui.Box { h: .Hug, gap: GAP }) { mut v =>
         if space is .Some(known) {
             let free = "${cleanx.core.format_bytes(known.available)} libres sur ${cleanx.core.format_bytes(known.total)}"
-            cleanx.look.headline(mut v, "free", free, look)
+            cleanx.look.rolling(mut v, "free", free, cleanx.look.Words { variant: .Display }, look)
         } else {
             cleanx.look.words(mut v, "free", disk_words(s), cleanx.look.Words { variant: .Title, quiet: true }, look)
         }

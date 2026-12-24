@@ -44,6 +44,7 @@ pub enum Msg {
     Answer(cleanx.look.Answer)
     Typed(str)
     Segment(u64)
+    Keep(u64)
     Checked
     Nothing
 }
@@ -53,7 +54,8 @@ struct Gallery {
     played: bool = false
     items: Vec<cleanx.look.MapItem>
     subfolder: Vec<cleanx.look.MapItem>
-    marks: cleanx.look.MapMarks = cleanx.look.MapMarks { hovered: .None, selected: .Some(2) }
+    marks: cleanx.look.MapMarks = cleanx.look.MapMarks { hovered: .Some(9), selected: .Some(2) }
+    kept: Option<u64> = .None
     row: u64 = 3
     typed: str = "vacances"
     segment: u64 = 0
@@ -127,6 +129,7 @@ fn update(mut g: Gallery, move msg: Msg) {
         }
         .Typed(text) => g.typed = text
         .Segment(at) => g.segment = at
+        .Keep(at) => g.kept = if g.kept == .Some(at) { .None } else { .Some(at) }
         .Checked => g.checked = !g.checked
         .Nothing => ()
     }

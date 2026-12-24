@@ -6,11 +6,13 @@ const ROLL: ui.motion.Token = ui.motion.SNAP
 const TICK: ui.motion.Token = ui.motion.LEAD
 const FOLD: ui.motion.Token = ui.motion.SNAP
 const TILES: ui.motion.Token = ui.motion.SETTLE
+const ZOOM: ui.motion.Token = ui.motion.GLIDE
 const LIQUID_BODY: ui.motion.Token = ui.motion.SETTLE
 const LIQUID_EDGE: ui.motion.Token = ui.motion.LEAD
 const SURFACE: ui.motion.Spring = ui.motion.SWIFT.enter
 
 const RISE: f32 = 8.0
+const BAR_RISE: f32 = 80.0
 const PAGE_RISE: f32 = 12.0
 const POP: f32 = 0.15
 const SWAY_FAST: f32 = 2.6
@@ -32,4 +34,11 @@ pub fn entering_style<Msg>(mut v: ui.View<Msg>, top: f32) -> ui.StyleId {
 
 fn arriving(style: ui.Style) -> ui.Style {
     ui.Style { fade_enter: true, enter_dy: RISE, transition: .Curve(SURFACE), ..style }
+}
+
+pub fn slide<Msg>(mut v: ui.View<Msg>, key: str, depth: u64, reach: f32) -> ui.StyleId {
+    let to = depth.to_f32()
+    let away = std.f32.clamp(to - v.spring(key, to, ZOOM), -1.0, 1.0)
+    let left = if away == 0.0 { 0.0 } else { away * reach }
+    v.style(ui.Style { pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0 }, opacity: 1.0 - away.abs() * 0.5 })
 }

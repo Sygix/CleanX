@@ -1,6 +1,13 @@
 namespace cleanx.app
 
-priv struct AccessLine { banner: cleanx.look.Banner, asks: bool = false, lists: bool = false }
+@derive(Copy, Eq, Show)
+priv enum AccessStep { Locked, Reading, Read, Failed }
+
+priv struct AccessLine { step: AccessStep, title: str, detail: str, asks: bool = false, lists: bool = false }
+
+priv const LOCK_SIDE: f32 = 16.0
+priv const SEE_W: f32 = 104.0
+priv const ALLOW_W: f32 = 122.0
 
 priv fn unlock_facts(unlock: Unlock) -> str {
     if !unlock.granted { return "Votre système demande le mot de passe d’un administrateur." }
@@ -16,50 +23,62 @@ priv fn access_line(s: State, a: Analysis) -> AccessLine {
     let lists = !a.unreadable.is_empty()
     let asks = s.can_ask_access()
     if s.job is .Unlocking(unlock) {
-        return AccessLine { banner: cleanx.look.Banner { variant: .Info, title: "Lecture des dossiers verrouillés", detail: unlock_facts(unlock) } }
+        return AccessLine { step: .Reading, title: "Lecture des dossiers verrouillés", detail: unlock_facts(unlock) }
     }
     if s.access.end is .Failed(why) {
-        return AccessLine { banner: cleanx.look.Banner { variant: .Warning, title: locked_words(locked), detail: access_error_text(why) }, asks, lists }
+        return AccessLine { step: .Failed, title: locked_words(locked), detail: access_error_text(why), asks, lists }
     }
     if s.access.end is .Read(added) {
         let unread = amount(a.unreadable.len(), "dossier est resté illisible", "dossiers sont restés illisibles")
         let read = amount(added.read, "dossier verrouillé est maintenant compté", "dossiers verrouillés sont maintenant comptés")
         let title = if added.read == 0 { unread } else if lists { "$read, $unread" } else { read }
-        let variant: cleanx.look.BannerVariant = if lists { .Warning } else { .Info }
         let detail = if added.read == 0 { "Leur place n’est pas comptée." } else { "CleanX ne peut pas les nettoyer." }
-        return AccessLine { banner: cleanx.look.Banner { variant, title, detail }, asks, lists }
+        return AccessLine { step: .Read, title, detail, asks, lists }
     }
     if locked > 0 {
         let detail = if s.access.impossible { access_error_text(.NoPolkit) } else { "Leur place n’est pas comptée." }
-        return AccessLine { banner: cleanx.look.Banner { variant: .Info, title: locked_words(locked), detail }, asks, lists }
+        return AccessLine { step: .Locked, title: locked_words(locked), detail, asks, lists }
     }
     let title = amount(a.unreadable.len(), "dossier n’a pas pu être lu", "dossiers n’ont pas pu être lus")
-    AccessLine { banner: cleanx.look.Banner { variant: .Warning, title, detail: "Leur place n’est pas comptée." }, lists }
+    AccessLine { step: .Locked, title, detail: "Leur place n’est pas comptée.", lists }
 }
 
-priv fn draw_access_line(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    let .Some(a) = s.analysis else { return }
-    if !s.shows_access() { return }
-    let line = access_line(s, a)
-    v.row("access", ui.Box { h: .Fixed(BANNER_H), gap: cleanx.look.SPACE_S, align: .Center }) { mut v =>
-        cleanx.look.banner(mut v, "banner", line.banner, .None, look)
-        if line.lists { cleanx.look.button(mut v, "see", "Voir la liste", cleanx.look.Button { variant: .Ghost }, look, .ShowGaps { open: true }) }
-        if line.asks { cleanx.look.button(mut v, "allow", "Autoriser…", cleanx.look.Button { sign: .Some(.Lock) }, look, .AskAccess) }
-        if s.job is .Unlocking(_) { cleanx.look.button(mut v, "cancel", "Arrêter", cleanx.look.Button {}, look, .Cancel) }
-    }
+priv fn AccessLine.actions_w(line: AccessLine) -> f32 {
+    if line.step == .Reading { return SEE_W }
+    (if line.lists { SEE_W } else { 0.0 }) + (if line.asks { ALLOW_W } else { 0.0 })
 }
 
-priv fn draw_opening(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) -> bool {
-    let .Unlocking(unlock) = s.job else { return false }
-    let .Some(path) = unlock.root else { return false }
-    v.col("opening", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        v.col("middle", ui.Box { w: .Fixed(std.f32.min(room_of(s), PROGRESS_W)), h: .Hug }) { mut v =>
-            let title = "Lecture de « ${short_text(place_name(s.personal, path))} »"
-            let work = cleanx.look.WorkProgress { title, detail: unlock_facts(unlock), level: 0.5, flow: .Running }
-            cleanx.look.work_progress(mut v, "access", work, look, .Cancel)
+priv fn draw_access_actions(line: AccessLine, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    v.space()
+    if line.lists { cleanx.look.button(mut v, "see", "Voir la liste", cleanx.look.Button { variant: .Ghost, size: .Small }, look, .ShowGaps { open: true }) }
+    if line.asks { cleanx.look.button(mut v, "allow", "Autoriser…", cleanx.look.Button { size: .Small }, look, .AskAccess) }
+    if line.step == .Reading { cleanx.look.button(mut v, "cancel", "Arrêter", cleanx.look.Button { size: .Small }, look, .Cancel) }
+}
+
+priv fn draw_access_line(line: AccessLine, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) -> f32 {
+    let title = cleanx.look.Words { quiet: line.step == .Read }
+    let quiet = cleanx.look.Words { variant: .Small, quiet: true }
+    let words_w = width - LOCK_SIDE - SMALL_GAP
+    let title_h = cleanx.look.paragraph_height(mut v, line.title, title, words_w)
+    let beside_w = width - line.actions_w() - SMALL_GAP
+    let beside = cleanx.look.paragraph_height(mut v, line.detail, quiet, beside_w) <= LINE_H
+    let detail_h = cleanx.look.paragraph_height(mut v, line.detail, quiet, width)
+    let last_h = if line.actions_w() == 0.0 { 0.0 } else { LINE_H }
+    let foot_h = if beside { std.f32.max(last_h, detail_h) } else { last_h }
+    let height = title_h + foot_h + (if beside { 0.0 } else { detail_h })
+    v.col("access", ui.Box { h: .Fixed(height) }) { mut v =>
+        v.row("title", ui.Box { h: .Fixed(title_h), gap: SMALL_GAP }) { mut v =>
+            let (sign, ink): (cleanx.look.Sign, ui.Color) = if line.step == .Failed { (.Warning, look.ember) } else { (.Lock, look.quiet) }
+            cleanx.look.sign(mut v, "sign", sign, LOCK_SIDE, ink)
+            cleanx.look.paragraph(mut v, "words", line.title, title, look)
+        }
+        if !beside { cleanx.look.paragraph(mut v, "detail", line.detail, quiet, look) }
+        v.row("actions", ui.Box { h: .Fixed(foot_h), gap: SMALL_GAP, align: .Center }) { mut v =>
+            if beside { cleanx.look.fitted_words(mut v, "detail", line.detail, quiet, beside_w - SMALL_GAP, look) }
+            draw_access_actions(line, look, mut v)
         }
     }
-    true
+    height
 }
 
 priv fn draw_access_question(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {

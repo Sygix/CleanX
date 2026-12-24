@@ -1,17 +1,17 @@
 namespace cleanx.app
 
-priv const PROGRESS_W: f32 = 860.0
-
 priv fn button_state(ready: bool) -> cleanx.look.ButtonState { if ready { .Ready } else { .Disabled } }
 
-priv fn elsewhere(s: State) -> Option<str> {
-    match s.job {
-        .Idle => .None
-        .Scanning(_) => if s.screen == .Analysis { .None } else { .Some("Analyse en cours") }
-        .Unlocking(_) => if s.screen == .Analysis { .None } else { .Some("Lecture en cours") }
-        .Surveying(_) => if s.screen == .Cleanup { .None } else { .Some("Vérification en cours") }
-        .Cleaning(_) => if s.screen == .Cleanup { .None } else { .Some("Nettoyage en cours") }
+priv fn work_elsewhere(s: State) -> Option<cleanx.look.Work> {
+    let (screen, level, flow): (Screen, f32, cleanx.look.Flow) = match s.job {
+        .Idle => return .None
+        .Scanning(scan) => (.Analysis, scan_level(scan), .Running)
+        .Unlocking(_) => (.Analysis, 0.0, .Running)
+        .Surveying(_) => (.Cleanup, 1.0, .Still)
+        .Cleaning(sweep) => (.Cleanup, left_part(sweep), .Draining)
     }
+    if s.screen == screen { return .None }
+    .Some(cleanx.look.Work { at: place_in_nav(screen), vessel: cleanx.look.Vessel { level, flow, size: .Small } })
 }
 
 priv fn draw_header(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
@@ -25,10 +25,7 @@ priv fn draw_bar(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     cleanx.look.app_icon(mut v, "icon", 32.0, look)
     cleanx.look.words(mut v, "name", "CleanX", cleanx.look.Words { variant: .Figure }, look)
     v.space()
-    if elsewhere(s) is .Some(label) {
-        cleanx.look.badge(mut v, "job", cleanx.look.Badge { label, tone: .Accent, size: .Medium }, look)
-    }
-    let nav = cleanx.look.Segmented { options: ["Accueil", "Analyse", "Nettoyage", "Réglages"], selected: SCREENS.find_index({ x => x == s.screen }) ?? 0 }
+    let nav = cleanx.look.Segmented { options: ["Accueil", "Analyse", "Nettoyage", "Réglages"], selected: place_in_nav(s.screen), works: work_elsewhere(s) }
     cleanx.look.segmented(mut v, "nav", nav, look) { at => .Go { screen: SCREENS[at] } }
     if s.frame.own { draw_frame_buttons(s.frame, look, mut v) }
 }
@@ -55,6 +52,8 @@ priv fn draw_frame_buttons(frame: Frame, look: cleanx.look.Look, mut v: ui.View<
 
 priv const SCREENS: [Screen; 4] = [.Home, .Analysis, .Cleanup, .Settings]
 
+priv fn place_in_nav(screen: Screen) -> u64 { SCREENS.find_index({ x => x == screen }) ?? 0 }
+
 priv fn draw_notices(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     for at in 0..s.notices.len() {
         v.stack_at("notice", at, ui.Box { h: .Fixed(BANNER_H) }) { mut v =>
@@ -72,34 +71,9 @@ priv fn draw_middle(look: cleanx.look.Look, state: cleanx.look.EmptyState, actio
     v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => cleanx.look.empty_state(mut v, "state", state, action, look) }
 }
 
-priv fn scan_state(stop: Stop) -> cleanx.look.ScanState { if stop == .Keep { .Running } else { .Cancelling } }
+priv fn work_state(stop: Stop) -> cleanx.look.WorkState { if stop == .Keep { .Running } else { .Cancelling } }
 
 priv const STALLED: str = "Des disques ne répondent plus et bloquent CleanX. Si cela dure, fermez-le puis rouvrez-le."
-
-priv fn job_hint(s: State) -> str {
-    if s.stalled { return STALLED }
-    let .Scanning(scan) = s.job else { return "" }
-    if scan.counts.errors == 0 { return "Rien n’est modifié pendant l’analyse." }
-    "${amount(scan.counts.errors, "dossier illisible", "dossiers illisibles")} pour l’instant."
-}
-
-priv fn scan_facts(scan: Walk, size: cleanx.look.Size) -> cleanx.look.ScanProgress {
-    cleanx.look.ScanProgress {
-        place: shown(scan.path), files: scan.counts.files, folders: scan.counts.folders, bytes: scan.counts.bytes
-        elapsed_ms: scan.elapsed_ms, expected: scan.expected, stages: scan.stages, size
-    }
-}
-
-priv fn draw_job(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    let width = std.f32.min(room_of(s), PROGRESS_W)
-    v.col("job", ui.Box { h: .Fill, gap: GAP, align: .Center, justify: .Center }) { mut v =>
-        if s.job is .Scanning(scan) {
-            cleanx.look.scan_progress(mut v, "scan", scan_facts(scan, .Large), width, look, .Cancel)
-        }
-        let hint = job_hint(s)
-        if hint != "" { cleanx.look.words(mut v, "hint", hint, cleanx.look.Words { quiet: true }, look) }
-    }
-}
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let look = cleanx.look.Look.new()
@@ -121,7 +95,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if s.is_pointed() { v.on_input { move e => if e.kind is .Move { .Send(.PointAway) } else { .Pass } } }
         match s.screen {
             .Home => draw_browser(s, look, mut v)
-            .Analysis => draw_gaps(s, look, mut v)
+            .Analysis => {
+                draw_access_question(s, look, mut v)
+                draw_gaps(s, look, mut v)
+            }
             .Cleanup => draw_confirmation(s, look, mut v)
             .Settings => draw_forget(s, look, mut v)
         }

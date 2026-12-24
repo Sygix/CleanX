@@ -1,11 +1,16 @@
 namespace cleanx.look
 
+@derive(Copy, Eq, Show)
+pub enum WorkState { Running, Cancelling }
+
+fn WorkState.button(state: WorkState) -> ButtonState { match state { .Running => .Ready, .Cancelling => .Busy } }
+
 pub struct WorkProgress {
     pub title: str
     pub detail: str
     pub level: f32
     pub flow: Flow = .Draining
-    pub state: ScanState = .Running
+    pub state: WorkState = .Running
 }
 
 pub fn work_progress<Msg>(mut v: ui.View<Msg>, key: str, work: WorkProgress, look: Look, move stop: Msg) {
@@ -13,7 +18,7 @@ pub fn work_progress<Msg>(mut v: ui.View<Msg>, key: str, work: WorkProgress, loo
     v.row(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_XL, align: .Center }) { mut v =>
         vessel(mut v, "vessel", Vessel { level: work.level, flow }, look)
         v.col("facts", ui.Box { w: .Fill, h: .Hug, gap: SPACE_XS }) { mut v =>
-            figure(mut v, "title", work.title, .Rolling, DISPLAY, look.text)
+            figure(mut v, "title", work.title, DISPLAY, look.text)
             write(mut v, "detail", work.detail, BODY, look.quiet)
         }
         button(mut v, "cancel", "Arrêter", Button { state: work.state.button() }, look, move stop)

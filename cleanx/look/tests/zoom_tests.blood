@@ -1,0 +1,45 @@
+namespace cleanx.look.zoom_tests
+
+priv const MS: u64 = 1_000_000
+
+const PART: cleanx.core.Rect = cleanx.core.Rect { x: 300.0, y: 100.0, w: 150.0, h: 200.0 }
+
+fn items() -> Vec<cleanx.look.MapItem> { [cleanx.look.MapItem { key: 7, label: "film.mkv", size: 10, series: .First }] }
+
+fn draw_map(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    let one = items()
+    let zoom = cleanx.look.Zoom { depth: if s.level > 0.5 { 2 } else { 1 }, from: .Some(PART) }
+    cleanx.look.treemap(mut v, "map", "Carte", one, [], s.marks, zoom, ui.Size { w: 600.0, h: 400.0 }, s.look) { e => .Map(e) }
+}
+
+priv fn tile_width(motion: ui.MotionPref) -> (f32, f32, bool) {
+    let s = cleanx.look.stage_tests.stage()
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(16, 600.0, 400.0)
+    w.prefer(motion)
+    let shell = ui.Window.headless(.Dark)
+    let widths: Vec<f32> = []
+    for at in [1u64, 2, 40, 2000, 2010] {
+        if at == 2 { ui.dispatch_with(mut w, mut s, .Level(1.0), draw_map, cleanx.look.stage_tests.note) }
+        w.input_with(mut s, .Tick { now_ns: at * MS }, draw_map, cleanx.look.stage_tests.note)
+        let _ = w.step_with(s, mut shell, ui.OutlineText {}, draw_map)
+        widths.push(std.simd.f32x4.to_array(shell.core.fb.quads[0].rect)[2])
+    }
+    (widths[2], widths[4], w.wants_frame())
+}
+
+test "an opened folder grows from its tile until it fills the map, then rests" {
+    let (soon, late, moving) = tile_width(.Full)
+    assert soon > PART.w - 3.0 && soon < 500.0
+    assert late > 590.0 && !moving
+}
+
+test "with reduced motion an opened folder fills the map at once" {
+    let (soon, late, moving) = tile_width(.Reduced)
+    assert soon == late && late > 590.0 && !moving
+}
+
+test "a lens puts the part that is looked at over the whole map" {
+    let whole = cleanx.core.Rect { w: 600.0, h: 400.0 }
+    assert cleanx.look.Lens { seen: whole, onto: PART }.apply(whole) == PART
+    assert cleanx.look.Lens { seen: PART, onto: whole }.apply(PART) == whole
+}

@@ -110,3 +110,17 @@ test "a restricted folder stays marked when its tree is added and is forgotten w
     assert tree.remove(closed, .Deleted)
     assert !tree.is_restricted(closed)
 }
+
+test "the folders above a locked one are known, whether it was read with permission or not" {
+    let main = Builder.new(b"/data", dir("data"))
+    let first = main.add_dir(ROOT, [dir("open"), dir("holder")]).ix
+    let closed = main.add_dir(NodeId { ix: first + 1 }, [dir("closed"), file("free", 10, 5)])
+    main.mark(closed, .Unreadable { errno: 13 })
+    let tree = main.finish()
+    let above = tree.holders_of_locked()
+    assert above.len() == 2 && above.contains(ROOT) && above.contains(NodeId { ix: first + 1 })
+    let inner = Builder.new(b"/data/holder/closed", dir("closed")).finish()
+    inner.restrict(ROOT)
+    tree.graft([Graft { at: closed, found: inner }])
+    assert tree.unreadable().is_empty() && tree.holders_of_locked().len() == 2
+}

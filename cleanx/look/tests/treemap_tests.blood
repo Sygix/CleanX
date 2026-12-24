@@ -2,24 +2,24 @@ namespace cleanx.look.treemap_tests
 
 fn items(count: u64) -> Vec<cleanx.look.MapItem> {
     let out: Vec<cleanx.look.MapItem> = []
-    for i in 0..count { out.push(cleanx.look.MapItem { label: "fichier-numéro-$i.mkv", size: (count - i) * (count - i) * 1000, series: .First }) }
+    for i in 0..count { out.push(cleanx.look.MapItem { key: i, label: "fichier-numéro-$i.mkv", size: (count - i) * (count - i) * 1000, series: .First }) }
     out
 }
 
 fn draw_map(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
     let few = items(30)
-    cleanx.look.treemap(mut v, "map", "Carte", few, s.marks, [], ui.Size { w: 600.0, h: 400.0 }, s.look) { e => .Map(e) }
+    cleanx.look.treemap(mut v, "map", "Carte", few, [], s.marks, cleanx.look.Zoom {}, ui.Size { w: 600.0, h: 400.0 }, s.look) { e => .Map(e) }
 }
 
 fn draw_crowd(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
     let many = items(5000)
-    cleanx.look.treemap(mut v, "map", "Carte", many, s.marks, [], ui.Size { w: 600.0, h: 400.0 }, s.look) { e => .Map(e) }
+    cleanx.look.treemap(mut v, "map", "Carte", many, [], s.marks, cleanx.look.Zoom {}, ui.Size { w: 600.0, h: 400.0 }, s.look) { e => .Map(e) }
 }
 
-fn hit_id() -> ui.Id { ui.key("map").child("map").child("tiles") }
+fn hit_id() -> ui.Id { ui.key("map").child("tiles") }
 
 test "clicking a tile opens the item drawn there and moving over it hovers it" {
-    let rects = cleanx.look.tiles(items(30), 600.0, 368.0)
+    let rects = cleanx.look.tiles(items(30), 600.0, 400.0)
     for i in [0u64, 7, 29] {
         let s = cleanx.look.stage_tests.stage()
         let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(16, 600.0, 400.0)
@@ -65,11 +65,11 @@ test "stepping down by size reaches every item even when sizes are equal" {
 }
 
 test "an arrow moves to a tile on that side and right then left can be undone from the edge" {
-    let rects = cleanx.look.tiles(items(30), 600.0, 368.0)
+    let rects = cleanx.look.tiles(items(30), 600.0, 400.0)
     for i in 0..rects.len() {
         if cleanx.look.neighbour(rects, i, .Right) is .Some(n) { assert rects[n].x >= rects[i].x + rects[i].w - 0.5 } else { assert rects[i].x + rects[i].w > 599.0 }
         if cleanx.look.neighbour(rects, i, .Left) is .Some(n) { assert rects[n].x + rects[n].w <= rects[i].x + 0.5 } else { assert rects[i].x < 1.0 }
-        if cleanx.look.neighbour(rects, i, .Down) is .Some(n) { assert rects[n].y >= rects[i].y + rects[i].h - 0.5 } else { assert rects[i].y + rects[i].h > 367.0 }
+        if cleanx.look.neighbour(rects, i, .Down) is .Some(n) { assert rects[n].y >= rects[i].y + rects[i].h - 0.5 } else { assert rects[i].y + rects[i].h > 399.0 }
         if cleanx.look.neighbour(rects, i, .Up) is .Some(n) { assert rects[n].y + rects[n].h <= rects[i].y + 0.5 } else { assert rects[i].y < 1.0 }
     }
 }
@@ -78,10 +78,9 @@ test "every label stays inside its own tile" {
     let s = cleanx.look.stage_tests.stage()
     let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(16, 600.0, 400.0)
     let lines = cleanx.look.stage_tests.painted(mut w, s, draw_map)
-    let rects = cleanx.look.tiles(items(30), 600.0, 368.0)
+    let rects = cleanx.look.tiles(items(30), 600.0, 400.0)
     let inside: u64 = 0
     for line in lines {
-        if line.rect.y >= 368.0 { continue }
         let .Some(tile) = cleanx.look.tile_at(rects, line.rect.x, line.rect.y) else { assert false; return }
         assert line.rect.x + line.width <= rects[tile].x + rects[tile].w
         assert line.rect.y + line.rect.h <= rects[tile].y + rects[tile].h
@@ -103,10 +102,10 @@ priv fn has_caption(marks: cleanx.look.MapMarks) -> bool {
     let s = cleanx.look.stage_tests.stage()
     s.marks = marks
     let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(16, 600.0, 400.0)
-    cleanx.look.stage_tests.painted(mut w, s, draw_map).any({ line => line.rect.y >= 368.0 })
+    cleanx.look.stage_tests.painted(mut w, s, draw_map).any({ line => line.text.contains("%") })
 }
 
-test "the tile under the pointer is named below the map, and a mark left over from a longer list is ignored" {
+test "the tile under the pointer is named with its share, and a mark left over from a longer list is ignored" {
     assert has_caption(cleanx.look.MapMarks { hovered: .Some(3), selected: .None })
     assert !has_caption(cleanx.look.MapMarks { hovered: .Some(999), selected: .Some(30) })
 }

@@ -29,10 +29,7 @@ priv fn paint_wheel<Msg>(mut v: ui.View<Msg>, turn: f32, at: ui.Rect, font: ui.F
     }
 }
 
-@derive(Copy, Eq, Show)
-pub enum Reel { Rolling, Steady }
-
-pub fn figure<Msg>(mut v: ui.View<Msg>, key: str, text: str, reel: Reel, font: ui.Font, color: ui.Color) {
+fn figure<Msg>(mut v: ui.View<Msg>, key: str, text: str, font: ui.Font, color: ui.Color) {
     let width = std.f32.ceil(figure_width(mut v, text, font)) + 1.0
     let height = std.f32.ceil(font.size_pt * 1.4)
     v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
@@ -43,10 +40,7 @@ pub fn figure<Msg>(mut v: ui.View<Msg>, key: str, text: str, reel: Reel, font: u
             let next = std.text.next_grapheme(text, at)
             if is_digit(text, at) {
                 let value = (text.byte(at) - 0x30).to_f32()
-                let turn = match reel {
-                    .Rolling => v.spring("digit ${text.len() - at}", value, ROLL)
-                    .Steady => value
-                }
+                let turn = v.spring("digit ${text.len() - at}", value, ROLL)
                 paint_wheel(mut v, turn, ui.Rect.new(x, 0.0, digit + 1.0, height), font, color)
                 x += digit
             } else {
@@ -60,4 +54,4 @@ pub fn figure<Msg>(mut v: ui.View<Msg>, key: str, text: str, reel: Reel, font: u
     }
 }
 
-pub fn headline<Msg>(mut v: ui.View<Msg>, key: str, text: str, look: Look) { figure(mut v, key, text, .Rolling, DISPLAY, look.text) }
+pub fn rolling<Msg>(mut v: ui.View<Msg>, key: str, text: str, w: Words, look: Look) { figure(mut v, key, text, w.font(), w.ink(look)) }
