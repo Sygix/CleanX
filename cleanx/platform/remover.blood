@@ -21,6 +21,10 @@ priv fn remove_for_good(path: [u8], expect: Expected, mut report: RemoveReport)
     defer std.os.DirFd.close_quiet(move parent)
     refuse_changed(parent, leaf_of(place), expect)?
     refuse_mounts(place.path)?
+    if expect.dir {
+        remove_folder(parent, leaf_of(place), expect, place.path, mut report)?
+        return
+    }
     let aside = set_aside(parent, leaf_of(place))?
     remove_set_aside(parent, place, aside, expect, mut report)?
 }
@@ -47,12 +51,6 @@ priv fn remove_set_aside(parent: std.os.DirFd, place: Place, aside: [u8], expect
     if !(entry_is(parent, aside, expect) ?? false) {
         put_back(parent, aside, parent, leaf_of(place), aside_path)?
         fail .Changed
-    }
-    if expect.dir {
-        if !remove_folder(parent, aside, place.path, mut report) {
-            put_back(parent, aside, parent, leaf_of(place), aside_path)?
-        }
-        return
     }
     let errno = remove_entry(parent, aside, mut report)
     if errno != 0 {

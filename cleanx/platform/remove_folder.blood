@@ -100,17 +100,27 @@ priv fn is_folder_at(dir: std.os.DirFd, name: [u8]) -> bool needs { std.os.Libc 
     try { is_dir(stat_entry(dir, name)?) } catch { std.os.Errno { .. } => false }
 }
 
-priv fn remove_folder(parent: std.os.DirFd, name: [u8], shown: [u8], mut report: RemoveReport) -> bool
+priv fn remove_folder(parent: std.os.DirFd, name: [u8], expect: Expected, shown: [u8], mut report: RemoveReport)
     needs { std.os.Libc }
+    fails { EntryError }
 {
     let emptied = try {
         let mount = mount_id(parent)?
         let (dir, folder) = enter(parent, name, mount, shown.to_vec())?
+        if folder.id != expect {
+            std.os.DirFd.close_quiet(move dir)
+            fail EntryError.Changed
+        }
         empty_folder(move dir, move folder, mount, mut report)
     } catch {
-        std.os.Errno { code } => return remove_or_report(parent, name, shown, .Some(code), mut report)
+        std.os.Errno { code } => {
+            refuse_changed(parent, name, expect)?
+            let _ = remove_or_report(parent, name, shown, .Some(code), mut report)
+            return
+        }
+        _ => ?
     }
-    emptied && remove_or_report(parent, name, shown, .None, mut report)
+    if emptied { let _ = remove_or_report(parent, name, shown, .None, mut report) }
 }
 
 priv fn empty_folder(move root: std.os.DirFd, move top: Folder, mount: u64, mut report: RemoveReport) -> bool

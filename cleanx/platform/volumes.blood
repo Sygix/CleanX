@@ -79,5 +79,5 @@ priv fn space_at(path: [u8]) -> Space needs { PlatformSys } fails { std.os.Errno
 }
 
 priv fn space_of_blocks(size: u64, blocks: u64, free: u64, available: u64) -> Space {
-    Space { total: blocks * size, used: blocks.saturating_sub(free) * size, available: available * size }
+    Space { total: blocks.saturating_mul(size), used: blocks.saturating_sub(free).saturating_mul(size), available: available.saturating_mul(size) }
 }
