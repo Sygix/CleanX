@@ -115,3 +115,13 @@ test "a refusal keeps its reason" {
         }
     }
 }
+
+test "a denied folder inside another one is asked for with it" {
+    let b = cleanx.core.Builder.new(b"/data", plain("data", .Dir, 1))
+    let outer = b.add_dir(cleanx.core.ROOT, [plain("outer", .Dir, 2)])
+    let middle = b.add_dir(outer, [plain("middle", .Dir, 3)])
+    let inner = b.add_dir(middle, [plain("inner", .Dir, 4)])
+    b.mark(outer, .Unreadable { errno: std.os.EACCES })
+    b.mark(inner, .Unreadable { errno: std.os.EACCES })
+    assert [one.at for one in locked_folders(b.finish())] == [outer]
+}
