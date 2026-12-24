@@ -102,17 +102,18 @@ priv fn bin_error(errno: i32) -> EntryError {
     if unusable { .Unsupported } else { .Os { errno } }
 }
 
-priv fn open_bin(home: Option<Vec<u8>>, parent: std.os.DirFd, path: [u8]) -> Bin needs { std.os.Libc } fails { EntryError } {
+priv fn open_bin(at: TrashPlace, parent: std.os.DirFd, path: [u8]) -> Bin needs { std.os.Libc } fails { EntryError } {
     let .Some(uid) = std.os.current_euid() else { fail .Unsupported }
     let mounts = try { read_mount_table()? } catch { _ => fail .Unsupported }
     try {
         let mount = mount_id(parent)?
-        if home is .Some(home_path) {
+        if at.folder() is .Some(home_path) {
             let found = open_home_bin(home_path, mount)?
             if move found is .Some(bin) { return bin }
         }
-        let .Some(at) = mounts.find_index({ m => m.id == mount && is_at_or_under(path, m.point) }) else { fail std.os.Errno { code: std.os.EXDEV } }
-        open_top_bin(mounts[at].point, mount, uid)?
+        if at is .Only { .. } { fail std.os.Errno { code: std.os.EXDEV } }
+        let .Some(top) = mounts.find_index({ m => m.id == mount && is_at_or_under(path, m.point) }) else { fail std.os.Errno { code: std.os.EXDEV } }
+        open_top_bin(mounts[top].point, mount, uid)?
     } catch {
         std.os.Errno { code } => fail bin_error(code)
     }

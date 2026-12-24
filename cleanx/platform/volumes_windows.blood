@@ -4,7 +4,6 @@ priv const DRIVE_REMOVABLE: u32 = 2
 priv const DRIVE_FIXED: u32 = 3
 priv const DRIVE_REMOTE: u32 = 4
 priv const DRIVE_DISC: u32 = 5
-priv const NAME_UNITS: u64 = 261
 
 priv fn windows_space_at(path: [u8]) -> Space needs { PlatformSys } fails { std.os.Errno } {
     let text = try { std.text.from_utf8_slice(path)? } catch {
@@ -41,7 +40,6 @@ priv fn windows_volume(root: str) -> Option<Volume> needs { PlatformSys } {
         let known = PlatformSys.volume_information(wide, mut label, 261, mut serial, mut name_max, mut flags, mut fs, 261) != 0
         .Some(Volume {
             mount_point: std.bytes.of_str(root)
-            device: root.clone()
             fs: [u.to_u8() for u in fs if u > 0 && u < 128].to_str() ?? ""
             kind
             group: if known { "$serial" } else { root.clone() }

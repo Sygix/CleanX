@@ -58,7 +58,6 @@ priv fn list_volumes() -> Vec<Volume> needs { std.os.Libc, PlatformSys } fails {
         let kind = kind_of(mount)
         volumes.push(Volume {
             mount_point: mount.point.clone()
-            device: std.text.from_utf8_lossy(mount.source)
             fs: mount.fs.clone()
             kind: if kind is .Local && on_removable_disk(mount.source) { .Removable } else { kind }
             group: group_of(mount)

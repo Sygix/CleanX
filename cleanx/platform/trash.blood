@@ -14,9 +14,21 @@ pub fn home_trash() -> Option<Vec<u8>> needs { std.sys.Env } {
     .None
 }
 
-pub layer Trash.Live(move home: Option<Vec<u8>>): Trash needs { std.os.Libc, PlatformSys, std.sys.Clock } {
+pub enum TrashPlace {
+    Usual { home: Option<Vec<u8>> }
+    Only { folder: Vec<u8> }
+}
+
+pub fn TrashPlace.folder(p: TrashPlace) -> Option<Vec<u8>> {
+    match p {
+        .Usual { home } => home.clone()
+        .Only { folder } => .Some(folder.clone())
+    }
+}
+
+pub layer Trash.Live(move at: TrashPlace): Trash needs { std.os.Libc, PlatformSys, std.sys.Clock } {
     fn put(path: [u8], expect: Expected) -> Trashed fails { EntryError } {
-        if std.os.target() is .Linux { put_in_trash(home, path, expect)? } else { fail .Unsupported }
+        if std.os.target() is .Linux { put_in_trash(at, path, expect)? } else { fail .Unsupported }
     }
 }
 
@@ -24,7 +36,7 @@ priv const INFO_SUFFIX: [u8; 10] = b".trashinfo"
 priv const NAME_MAX: u64 = 255
 priv const MAX_NAMES: u64 = 10_000
 
-priv fn put_in_trash(home: Option<Vec<u8>>, path: [u8], expect: Expected) -> Trashed
+priv fn put_in_trash(at: TrashPlace, path: [u8], expect: Expected) -> Trashed
     needs { std.os.Libc, PlatformSys, std.sys.Clock }
     fails { EntryError }
 {
@@ -33,7 +45,7 @@ priv fn put_in_trash(home: Option<Vec<u8>>, path: [u8], expect: Expected) -> Tra
     defer std.os.DirFd.close_quiet(move parent)
     refuse_changed(parent, leaf_of(place), expect)?
     refuse_mounts(place.path)?
-    let bin = open_bin(home, parent, place.path)?
+    let bin = open_bin(at, parent, place.path)?
     defer close_bin(move bin)
     refuse_mounts(place.path)?
     let name = stow(parent, place, bin)?

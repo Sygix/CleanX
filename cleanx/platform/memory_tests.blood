@@ -29,7 +29,7 @@ test "the fake remover reports what it kept" {
 
 test "the fake volumes answer for the closest mount point" {
     let volume = Volume {
-        mount_point: b"/".to_vec(), device: "d", fs: "ext4", kind: .Local, group: "g"
+        mount_point: b"/".to_vec(), fs: "ext4", kind: .Local, group: "g"
         space: Space { total: 3, used: 1, available: 2 }
     }
     let inner = Volume { mount_point: b"/home".to_vec(), space: Space { total: 9, used: 4, available: 5 }, ..volume.clone() }

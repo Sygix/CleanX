@@ -75,7 +75,6 @@ priv fn darwin_volumes(move mounts: Vec<DarwinMount>) -> Vec<Volume> {
         if !shown || mount.space.total == 0 { continue }
         volumes.push(Volume {
             mount_point: mount.point.clone()
-            device: std.text.from_utf8_lossy(mount.source)
             fs: mount.fs.clone()
             kind: if mount.flags & FLAG_LOCAL == 0 { .Network } else if mount.flags & FLAG_REMOVABLE != 0 { .Removable } else { .Local }
             group: darwin_group(mount.source)

@@ -1,6 +1,6 @@
 namespace cleanx.history
 
-pub const KEPT_EVENTS: u64 = 200
+const KEPT_EVENTS: u64 = 200
 
 @derive(Copy, Eq, Show)
 pub enum ScanOutcome { Complete, Partial, Cancelled, Failed }

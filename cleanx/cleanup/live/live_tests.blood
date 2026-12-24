@@ -39,7 +39,7 @@ test "real entries move to the trash with their content and the rest stays" {
         std.sys.write_text(tmp.join("doc")?, "text")?
         std.sys.write_text(tmp.join("kept")?, "kept")?
         let bin = std.bytes.of_str(tmp.join("Trash")?)
-        provide { cleanx.platform.Mounts.Live, cleanx.platform.Places.Live, cleanx.platform.Trash.Live(.Some(bin)), cleanx.platform.Remover.Live } {
+        provide { cleanx.platform.Mounts.Live, cleanx.platform.Places.Live, cleanx.platform.Trash.Live(.Usual { home: .Some(bin) }), cleanx.platform.Remover.Live } {
             let tree = tree_of(tmp.path(), ["cache", "doc", "Trash"])?
             let planned = plan_all(tmp.path(), tree)?
             assert planned.items().len() == 2
@@ -67,7 +67,7 @@ test "a real deletion frees only what no other link keeps and leaves a replaced 
         std.sys.write_text(tmp.join("alone")?, block)?
         std.os.symlink("survivor", tmp.join("link")?)?
         std.sys.write_text(tmp.join("doc")?, "chosen")?
-        provide { cleanx.platform.Mounts.Live, cleanx.platform.Places.Live, cleanx.platform.Trash.Live(.None), cleanx.platform.Remover.Live } {
+        provide { cleanx.platform.Mounts.Live, cleanx.platform.Places.Live, cleanx.platform.Trash.Live(.Usual { home: .None }), cleanx.platform.Remover.Live } {
             let tree = tree_of(tmp.path(), ["old", "alone", "link", "doc"])?
             let planned = plan_all(tmp.path(), tree)?
             std.os.rename_bytes(std.bytes.of_str(tmp.join("doc")?), std.bytes.of_str(tmp.join("moved")?))?
@@ -96,7 +96,7 @@ test "a folder that keeps a locked part is partly deleted and must be scanned ag
         let locked = std.os.DirFd.open_dir_bytes(std.bytes.of_str(tmp.join("mixed/locked")?))?
         defer std.os.DirFd.close_quiet(move locked)
         std.os.fchmod(locked.raw_fd(), 0o500)?
-        provide { cleanx.platform.Mounts.Live, cleanx.platform.Places.Live, cleanx.platform.Trash.Live(.None), cleanx.platform.Remover.Live } {
+        provide { cleanx.platform.Mounts.Live, cleanx.platform.Places.Live, cleanx.platform.Trash.Live(.Usual { home: .None }), cleanx.platform.Remover.Live } {
             let tree = tree_of(tmp.path(), ["mixed"])?
             let planned = plan_all(tmp.path(), tree)?
             let report = cleanx.cleanup.execute(planned, .Permanent, cleanx.cleanup.Progress.new())
@@ -117,7 +117,7 @@ test "a real home given through a link is protected and its contents are not" {
         std.sys.Fs.make_dir_all(tmp.join("disk/me/old")?)?
         std.sys.Fs.make_dir_all(tmp.join("disk/free")?)?
         std.os.symlink("disk/me", tmp.join("home")?)?
-        provide { cleanx.platform.Mounts.Live, cleanx.platform.Places.Live, cleanx.platform.Trash.Live(.None), cleanx.platform.Remover.Live } {
+        provide { cleanx.platform.Mounts.Live, cleanx.platform.Places.Live, cleanx.platform.Trash.Live(.Usual { home: .None }), cleanx.platform.Remover.Live } {
             let top = plan_all(tmp.path(), tree_of(tmp.path(), ["disk", "home"])?)?
             assert top.items().len() == 0
             let disk = tmp.join("disk")?
@@ -139,7 +139,7 @@ test "a home replaced after the plan stops the cleanup" {
         defer std.r#test.TempDir.close_quiet(move tmp)
         std.sys.Fs.make_dir_all(tmp.join("home")?)?
         std.sys.Fs.make_dir_all(tmp.join("free")?)?
-        provide { cleanx.platform.Mounts.Live, cleanx.platform.Places.Live, cleanx.platform.Trash.Live(.None), cleanx.platform.Remover.Live } {
+        provide { cleanx.platform.Mounts.Live, cleanx.platform.Places.Live, cleanx.platform.Trash.Live(.Usual { home: .None }), cleanx.platform.Remover.Live } {
             let planned = plan_all(tmp.path(), tree_of(tmp.path(), ["free"])?)?
             std.os.rename_bytes(std.bytes.of_str(tmp.join("home")?), std.bytes.of_str(tmp.join("free/home")?))?
             let report = cleanx.cleanup.execute(planned, .Permanent, cleanx.cleanup.Progress.new())

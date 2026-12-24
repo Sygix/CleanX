@@ -16,7 +16,6 @@ pub struct Space { pub total: u64, pub used: u64, pub available: u64 }
 @derive(Eq, Show)
 pub struct Volume {
     pub mount_point: Vec<u8>
-    pub device: str
     pub fs: str
     pub kind: VolumeKind
     pub group: str
@@ -41,7 +40,7 @@ pub struct Trashed { pub path: Vec<u8> }
 @derive(Eq, Show)
 pub struct RemoveFailure { pub path: Vec<u8>, pub errno: i32 }
 
-pub const MAX_LISTED_FAILURES: u64 = 1000
+const MAX_LISTED_FAILURES: u64 = 1000
 
 @derive(Eq, Show)
 pub struct RemoveReport {
