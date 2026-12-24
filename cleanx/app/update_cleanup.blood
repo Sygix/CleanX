@@ -44,8 +44,6 @@ priv fn mode_of(mode: cleanx.history.DeleteMode) -> cleanx.cleanup.Mode {
     }
 }
 
-pub fn State.is_confirming(s: State) -> bool { s.cleanup is .Asking(_) }
-
 priv fn withdraw(mut s: State, mut orders: Vec<Order>) {
     if s.job is .Surveying(second) {
         orders.push(.StopScan { ticket: second.ticket })

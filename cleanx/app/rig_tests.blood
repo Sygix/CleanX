@@ -99,3 +99,7 @@ priv fn total(s: State) -> u64 { if s.analysis is .Some(a) { a.tree.size(cleanx.
 priv fn asks_to_erase(rig: Rig) -> bool { rig.orders.any({ order => order is .Clean { .. } }) }
 
 bundle Quiet = { std.tasks.PoolTasks, std.sys.Clock.Test, std.sys.Process.Test }
+
+priv fn review_id() -> ui.Id { cleanx.look.control_id(page_id().child("choice").child("choice"), "review") }
+
+priv fn is_confirming(s: State) -> bool { s.cleanup is .Asking(_) }

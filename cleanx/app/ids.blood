@@ -30,4 +30,3 @@ pub fn confirm_cancel_id() -> ui.Id { cleanx.look.confirm_cancel_id(ui.key(ROOT_
 pub fn report_close_id() -> ui.Id { cleanx.look.control_id(page_id().child("actions"), "back") }
 pub fn clear_id() -> ui.Id { cleanx.look.control_id(page_id().child("cards").child("history"), "clear") }
 pub fn clear_cancel_id() -> ui.Id { answer_id("forget", "keep") }
-pub fn review_id() -> ui.Id { cleanx.look.control_id(page_id().child("choice").child("choice"), "review") }

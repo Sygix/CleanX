@@ -117,6 +117,7 @@ priv fn sum(a: cleanx.core.Contents, b: cleanx.core.Contents) -> cleanx.core.Con
     }
 }
 
+@derive(Copy)
 priv struct Look { now: cleanx.core.Contents = cleanx.core.Contents {}, unreadable: u64 = 0 }
 
 priv fn look_in_folder(path: [u8], progress: cleanx.scan.Progress) -> Look needs { cleanx.scan.Source, std.tasks.Tasks } {
@@ -131,8 +132,10 @@ priv struct Shelf { folder: Vec<u8>, files: Map<Vec<u8>, cleanx.core.Contents> }
 
 priv fn shelf_of(move folder: Vec<u8>) -> Shelf needs { cleanx.scan.Source } {
     let files: Map<Vec<u8>, cleanx.core.Contents> = Map.new()
-    let found = cleanx.scan.files_in(folder) catch { _ => [] }
-    for entry in found { let _ = files.insert(entry.name.clone(), entry.contents()) }
+    let found = try cleanx.scan.files_in(folder)
+    if found is .Ok(entries) {
+        for entry in entries { let _ = files.insert(entry.name.clone(), entry.contents()) }
+    }
     Shelf { folder, files }
 }
 

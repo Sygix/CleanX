@@ -7,7 +7,7 @@ pub fn desktop_motion() -> ui.MotionPref needs { std.sys.Process } {
     let ask = std.sys.command("gsettings")
     for word in ["get", "org.gnome.desktop.interface", "enable-animations"] { std.sys.arg(mut ask, word) }
     std.sys.timeout(mut ask, ANSWER_NS)
-    let answer = std.sys.Process.run(ask) catch { _ => return .Full }
+    let answer = std.sys.Process.run(ask) catch { std.sys.IoError { .. } | std.sys.Nonzero { .. } => return .Full }
     motion_from(answer.stdout)
 }
 

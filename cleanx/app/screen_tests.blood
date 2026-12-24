@@ -190,5 +190,5 @@ test "the permanent deletion dialog erases nothing on Escape and gives the focus
     act(mut w, mut rig, .Focus { id: confirm_cancel_id() })
     assert w.focused() == confirm_cancel_id()
     type_key(mut w, mut rig, .Escape)
-    assert !rig.state.is_confirming() && rig.orders.is_empty() && w.focused() == clean_id()
+    assert !is_confirming(rig.state) && rig.orders.is_empty() && w.focused() == clean_id()
 }
