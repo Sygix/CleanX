@@ -1,8 +1,8 @@
 namespace cleanx.app
 
 priv const SEARCH_W: f32 = 280.0
-priv const TOTAL_W: f32 = 100.0
-priv const AGAIN_W: f32 = 180.0
+priv const TOTAL_W: f32 = 130.0
+priv const AGAIN_W: f32 = 210.0
 priv const CHOICE_W: f32 = 400.0
 priv const MAX_LISTED_GAPS: u64 = 200
 priv const GAPS_H: f32 = 300.0
