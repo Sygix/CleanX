@@ -1,0 +1,43 @@
+namespace cleanx.core
+
+priv const SPACE: str = "\u{a0}"
+priv const UNITS: [str; 6] = ["Kio", "Mio", "Gio", "Tio", "Pio", "Eio"]
+
+priv fn pad2(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+pub fn format_count(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(SPACE) }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+pub fn format_bytes(n: u64) -> str {
+    if n < 1024 { return "$n${SPACE}o" }
+    let unit: u64 = 0
+    while unit + 1 < UNITS.len() && n >> (10 * (unit + 2)) > 0 { unit += 1 }
+    let tenths = tenths_of(n, 10 * (unit + 1))
+    if tenths == 10_240 && unit + 1 < UNITS.len() {
+        tenths = 10
+        unit += 1
+    }
+    "${format_count(tenths / 10)},${tenths % 10}$SPACE${UNITS[unit]}"
+}
+
+priv fn tenths_of(n: u64, shift: u64) -> u64 {
+    let one: u64 = 1
+    let rest = n & ((one << shift) - 1)
+    (n >> shift) * 10 + ((rest * 10 + (one << (shift - 1))) >> shift)
+}
+
+pub fn format_duration_ms(ms: u64) -> str {
+    if ms < 1000 { return "$ms${SPACE}ms" }
+    if ms < 60_000 { return "${ms / 1000},${ms % 1000 / 100}${SPACE}s" }
+    let seconds = ms / 1000
+    let minutes = seconds / 60
+    if minutes < 60 { return "$minutes${SPACE}min$SPACE${pad2(seconds % 60)}${SPACE}s" }
+    "${format_count(minutes / 60)}${SPACE}h$SPACE${pad2(minutes % 60)}${SPACE}min"
+}

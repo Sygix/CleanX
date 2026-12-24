@@ -1,0 +1,74 @@
+namespace cleanx.core
+
+pub struct Builder {
+    priv tree: Tree
+    priv linked: Vec<NodeId> = []
+}
+
+priv fn append(mut b: Builder, parent: NodeId, entry: Entry) {
+    let id = node(b.tree.parents.len())
+    let holds_size = !(entry.kind is .Dir)
+    b.tree.names.push_bytes(entry.name)
+    b.tree.name_ends.push(b.tree.names.len())
+    b.tree.parents.push(parent)
+    b.tree.kinds.push(entry.kind)
+    b.tree.present.push(true)
+    b.tree.disk.push(if holds_size { entry.disk } else { 0 })
+    b.tree.apparent.push(if holds_size { entry.apparent } else { 0 })
+    b.tree.ids.push(entry.id)
+    b.tree.nlinks.push(entry.nlink)
+    if holds_size {
+        b.tree.slots.push(NO_SLOT)
+        if entry.nlink > 1 { b.linked.push(id) }
+    } else {
+        b.tree.slots.push(b.tree.folders.len().to_u32())
+        b.tree.folders.push(Folder {})
+    }
+}
+
+pub fn Builder.new(root_path: [u8], root: Entry) -> Builder {
+    let b = Builder { tree: Tree { root_path: root_path.to_vec() } }
+    append(mut b, ROOT, root)
+    b
+}
+
+pub fn Builder.add_dir(mut b: Builder, dir: NodeId, move entries: Vec<Entry>) -> NodeId {
+    assert is_dir(b.tree, dir)
+    let slot = b.tree.slots[dir.at()].to_u64()
+    assert b.tree.folders[slot].first == 0
+    let first = b.tree.parents.len()
+    assert first + entries.len() < NO_SLOT.to_u64()
+    for entry in entries { append(mut b, dir, entry) }
+    b.tree.folders[slot] = Folder { first: first.to_u32(), count: entries.len().to_u32() }
+    node(first)
+}
+
+pub fn Builder.mark(mut b: Builder, dir: NodeId, gap: Gap) {
+    b.tree.gaps.remove(dir)
+    if gap != .None { b.tree.gaps.insert(dir, gap) }
+}
+
+pub fn Builder.finish(move b: Builder) -> Tree {
+    let Builder { tree, linked } = move b
+    tree.live = tree.parents.len()
+    charge_links(mut tree, move linked)
+    let at = tree.parents.len()
+    while at > 1 {
+        at -= 1
+        let id = node(at)
+        let disk = tree.size(id, .Disk)
+        let apparent = tree.size(id, .Apparent)
+        let below = folder(tree, id)
+        let up = tree.parents[at].at()
+        tree.disk[up] = tree.disk[up].saturating_add(disk)
+        tree.apparent[up] = tree.apparent[up].saturating_add(apparent)
+        let slot = tree.slots[up].to_u64()
+        if is_dir(tree, id) {
+            tree.folders[slot].files += below.files
+            tree.folders[slot].dirs += below.dirs + 1
+        } else {
+            tree.folders[slot].files += 1
+        }
+    }
+    tree
+}

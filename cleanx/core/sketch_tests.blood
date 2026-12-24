@@ -1,0 +1,150 @@
+namespace cleanx.core
+
+priv struct Sketch {
+    parent: u64
+    name: Vec<u8>
+    kind: Kind
+    disk: u64
+    apparent: u64
+    id: Identity
+    nlink: u32
+    gap: Gap
+}
+
+priv struct Built { tree: Tree, ids: Vec<NodeId> }
+
+priv const STEMS: [[u8; 3]; 7] = [b"a\0\0", b"a.b", b"a-\0", b"b\xff\0", b"\xc3\0\0", b".rc", b"Z.x"]
+
+priv fn draw_name(mut t: std.Tape, sketches: [Sketch], parent: u64) -> Vec<u8> {
+    let stem = STEMS[t.pick(STEMS.len())]
+    let name: Vec<u8> = [c for c in stem if c != 0]
+    while sketches.any({ s => s.parent == parent && s.name == name }) { name.push('x') }
+    name
+}
+
+priv fn draw_size(mut t: std.Tape) -> u64 {
+    match t.pick(8) {
+        0 => 0,
+        1 => std.u64.MAX,
+        2 => std.u64.MAX / 2,
+        _ => t.uint_span(1, 5000),
+    }
+}
+
+priv fn draw_sketches(mut t: std.Tape, most: u64) -> Vec<Sketch> {
+    let shared_sizes = [draw_size(mut t), draw_size(mut t), draw_size(mut t)]
+    let sketches: Vec<Sketch> = [Sketch {
+        parent: 0, name: b"root", kind: .Dir, disk: 0, apparent: 0,
+        id: Identity { dev: 1, ino: 1 }, nlink: 1, gap: .None,
+    }]
+    let dirs: Vec<u64> = [0]
+    let wanted = t.uint_span(0, most)
+    while sketches.len() <= wanted {
+        let at = sketches.len()
+        let parent = dirs[t.pick(dirs.len())]
+        let name = draw_name(mut t, sketches, parent)
+        let own = Identity { dev: 1, ino: 100 + at }
+        let choice = t.pick(8)
+        if choice < 3 {
+            let gap: Gap = match t.pick(6) {
+                0 => .Unreadable { errno: 13 },
+                1 => .MountPoint,
+                _ => .None,
+            }
+            dirs.push(at)
+            sketches.push(Sketch { parent, name, kind: .Dir, disk: 4096, apparent: 60, id: own, nlink: 2, gap })
+        } else if choice < 5 {
+            let inode = t.pick(3)
+            sketches.push(Sketch {
+                parent, name, kind: .File, disk: shared_sizes[inode], apparent: shared_sizes[inode] / 3,
+                id: Identity { dev: 2, ino: inode }, nlink: 0, gap: .None,
+            })
+        } else {
+            let kind: Kind = if choice == 5 { .Symlink } else { .File }
+            sketches.push(Sketch {
+                parent, name, kind, disk: draw_size(mut t), apparent: draw_size(mut t), id: own, nlink: 1, gap: .None,
+            })
+        }
+    }
+    let hidden = [t.pick(2), t.pick(2), t.pick(2)]
+    for i in 0..sketches.len() {
+        if sketches[i].nlink > 0 { continue }
+        let links = sketches.count({ s => s.id == sketches[i].id })
+        sketches[i].nlink = std.num.max(links + hidden[sketches[i].id.ino], 2).to_u32()
+    }
+    sketches
+}
+
+priv fn entry_of(s: Sketch) -> Entry {
+    Entry { name: s.name.clone(), kind: s.kind, disk: s.disk, apparent: s.apparent, id: s.id, nlink: s.nlink }
+}
+
+priv fn build(sketches: [Sketch], mut t: std.Tape) -> Built {
+    let b = Builder.new(b"/data", entry_of(sketches[0]))
+    let ids = Vec.filled(sketches.len(), ROOT)
+    let waiting: Vec<u64> = [0]
+    while waiting.len() > 0 {
+        let dir = waiting.swap_remove(t.pick(waiting.len())) ?? 0
+        let members = [i for i in 1..sketches.len() if sketches[i].parent == dir]
+        if t.bool() { members.reverse() }
+        let first = b.add_dir(ids[dir], [entry_of(sketches[i]) for i in members])
+        if sketches[dir].gap != .None { b.mark(ids[dir], sketches[dir].gap) }
+        for k in 0..members.len() {
+            ids[members[k]] = NodeId { ix: first.ix + k.to_u32() }
+            if sketches[members[k]].kind is .Dir { waiting.push(members[k]) }
+        }
+    }
+    Built { tree: b.finish(), ids }
+}
+
+priv fn inside(sketches: [Sketch], at: u64, dir: u64) -> bool {
+    let cur = at
+    while cur != dir && cur != 0 { cur = sketches[cur].parent }
+    cur == dir
+}
+
+priv fn sketch_path(sketches: [Sketch], at: u64) -> Vec<u8> {
+    if at == 0 { return b"/data" }
+    let path = sketch_path(sketches, sketches[at].parent)
+    path.push('/')
+    path.push_bytes(sketches[at].name)
+    path
+}
+
+priv fn is_charged(sketches: [Sketch], at: u64) -> bool {
+    if sketches[at].kind is .Dir { return false }
+    let mine = sketch_path(sketches, at)
+    for i in 1..sketches.len() {
+        if sketches[i].id == sketches[at].id && std.bytes.cmp(sketch_path(sketches, i), mine) is .Less { return false }
+    }
+    true
+}
+
+priv fn expected_size(sketches: [Sketch], dir: u64) -> u64 {
+    let total: u64 = 0
+    for i in 1..sketches.len() {
+        if inside(sketches, i, dir) && is_charged(sketches, i) { total = total.saturating_add(sketches[i].disk) }
+    }
+    total
+}
+
+priv fn describe(t: Tree) -> Vec<str> {
+    let lines: Vec<str> = ["${t.len()} ${t.gap_count()} ${t.unreadable().len()}"]
+    let pending: Vec<NodeId> = [ROOT]
+    while pending.try_pop() is .Some(id) {
+        for child in t.children(id) { pending.push(child) }
+        let path = std.bytes.Bytes.new()
+        for c in t.path(id) { path.push_hex(c.to_u64(), 2, .Lower) }
+        lines.push("${path.to_str() ?? ""} ${t.kind(id)} ${t.gap(id)} ${t.identity(id)} ${t.nlink(id)} ${t.size(id, .Disk)} ${t.size(id, .Apparent)} ${t.file_count(id)} ${t.dir_count(id)}")
+    }
+    lines.sort()
+    lines
+}
+
+priv fn file(name: str, disk: u64, ino: u64) -> Entry {
+    Entry { name: std.bytes.of_str(name), kind: .File, disk, apparent: disk, id: Identity { dev: 1, ino } }
+}
+
+priv fn dir(name: str) -> Entry {
+    Entry { name: std.bytes.of_str(name), kind: .Dir, disk: 4096, apparent: 60, id: Identity { dev: 1, ino: 0 } }
+}

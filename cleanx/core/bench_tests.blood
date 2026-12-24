@@ -1,0 +1,85 @@
+namespace cleanx.core
+
+priv const WIDE: u64 = 100_000
+
+priv fn bench_entry(at: u64, kind: Kind) -> Entry {
+    let mixed = at.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 20
+    let extensions: [str; 6] = ["jpg", "rs", "tar.gz", "JSON", "txt", "o"]
+    let shared = at % 50 == 0
+    let name = if kind is .Dir { "folder_$at" } else { "item_$mixed.${extensions[at % 6]}" }
+    Entry {
+        name: std.bytes.of_str(name), kind, disk: mixed % 5_000_000, apparent: mixed % 4_900_000,
+        id: Identity { dev: 1, ino: if shared { at / 100 } else { 1_000_000_000 + at } }, nlink: if shared { 2 } else { 1 },
+    }
+}
+
+priv fn bench_builder(nodes: u64) -> Builder {
+    let b = Builder.new(b"/home", bench_entry(0, .Dir))
+    let next: u64 = 1
+    let waiting: Vec<NodeId> = [ROOT]
+    let at: u64 = 0
+    while next < nodes {
+        let count = if at == 1 { std.num.min(WIDE, nodes - next) } else { std.num.min(12, nodes - next) }
+        let first = b.add_dir(waiting[at], [
+            bench_entry(next + i, if i < 2 { .Dir } else { .File }) for i in 0..count
+        ])
+        for i in 0..std.num.min(2u64, count) { waiting.push(NodeId { ix: first.ix + i.to_u32() }) }
+        next += count
+        at += 1
+    }
+    b
+}
+
+priv fn bench_tree() -> Tree { bench_builder(1_000_000).finish() }
+
+priv fn bench_rows(mut b: std.perf.Bencher, filter: Filter, sort: Sort) -> u64 {
+    let tree = bench_tree()
+    let open: Set<NodeId> = Set.new()
+    open.insert(ROOT)
+    open.insert(NodeId { ix: 1 })
+    let shown: u64 = 0
+    while b.step() { shown = tree.visible_rows(open, filter, sort, .Disk).len() }
+    shown
+}
+
+pub fn bench_build_and_finish_1m(mut b: std.perf.Bencher) -> u64 {
+    let total: u64 = 0
+    while b.step() { total = bench_tree().size(ROOT, .Disk) }
+    total
+}
+
+pub fn bench_rows_100k_by_size(mut b: std.perf.Bencher) -> u64 { bench_rows(mut b, Filter {}, .Largest) }
+
+pub fn bench_rows_100k_by_name(mut b: std.perf.Bencher) -> u64 { bench_rows(mut b, Filter {}, .Name) }
+
+pub fn bench_rows_filtered_1m(mut b: std.perf.Bencher) -> u64 {
+    bench_rows(mut b, Filter { text: b".json", min: 1_000_000 }, .Largest)
+}
+
+pub fn bench_top_files_1m(mut b: std.perf.Bencher) -> u64 {
+    let tree = bench_tree()
+    let found: u64 = 0
+    while b.step() { found = tree.top_files(ROOT, 100, .Disk).len() }
+    found
+}
+
+pub fn bench_by_extension_1m(mut b: std.perf.Bencher) -> u64 {
+    let tree = bench_tree()
+    let found: u64 = 0
+    while b.step() { found = tree.by_extension(ROOT, 12, .Disk).len() }
+    found
+}
+
+pub fn bench_reclaimable_1m(mut b: std.perf.Bencher) -> u64 {
+    let tree = bench_tree()
+    let total: u64 = 0
+    while b.step() { total = tree.reclaimable([ROOT]) }
+    total
+}
+
+pub fn bench_treemap_1000(mut b: std.perf.Bencher) -> u64 {
+    let items = [i * i for i in 0u64..1000]
+    let placed: u64 = 0
+    while b.step() { placed = treemap(items, 1200.0, 800.0).len() }
+    placed
+}

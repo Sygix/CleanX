@@ -1,0 +1,202 @@
+namespace cleanx.core
+
+@derive(Copy)
+priv struct Folder {
+    first: u32 = 0
+    count: u32 = 0
+    files: u32 = 0
+    dirs: u32 = 0
+}
+
+@derive(Copy)
+priv struct LinkGroup {
+    first: u32
+    count: u32
+    charged: NodeId
+}
+
+priv const NO_SLOT: u32 = std.u32.MAX
+
+pub struct Tree {
+    priv root_path: Vec<u8>
+    priv names: Vec<u8> = []
+    priv name_ends: Vec<u64> = []
+    priv parents: Vec<NodeId> = []
+    priv kinds: Vec<Kind> = []
+    priv present: Vec<bool> = []
+    priv disk: Vec<u64> = []
+    priv apparent: Vec<u64> = []
+    priv ids: Vec<Identity> = []
+    priv nlinks: Vec<u32> = []
+    priv slots: Vec<u32> = []
+    priv folders: Vec<Folder> = []
+    priv links: Vec<NodeId> = []
+    priv groups: Vec<LinkGroup> = []
+    priv gaps: Map<NodeId, Gap> = Map.new()
+    priv live: u64 = 0
+}
+
+@inline
+pub fn NodeId.at(id: NodeId) -> u64 { id.ix.to_u64() }
+
+@inline
+priv fn node(ix: u64) -> NodeId { NodeId { ix: ix.to_u32() } }
+
+pub fn Tree.len(t: Tree) -> u64 { t.live }
+
+pub fn Tree.contains(t: Tree, id: NodeId) -> bool { id.at() < t.present.len() && t.present[id.at()] }
+
+pub fn Tree.name(t: Tree, id: NodeId) -> [u8] {
+    let at = id.at()
+    let from: u64 = if at == 0 { 0 } else { t.name_ends[at - 1] }
+    t.names.view_range(from, t.name_ends[at])
+}
+
+pub fn Tree.kind(t: Tree, id: NodeId) -> Kind { t.kinds[id.at()] }
+
+pub fn Tree.gap(t: Tree, id: NodeId) -> Gap { t.gaps.get_cloned(id) ?? .None }
+
+pub fn Tree.identity(t: Tree, id: NodeId) -> Identity { t.ids[id.at()] }
+
+pub fn Tree.nlink(t: Tree, id: NodeId) -> u32 { t.nlinks[id.at()] }
+
+pub fn Tree.parent(t: Tree, id: NodeId) -> Option<NodeId> {
+    if id == ROOT { .None } else { .Some(t.parents[id.at()]) }
+}
+
+@inline
+priv fn is_dir(t: Tree, id: NodeId) -> bool { t.kinds[id.at()] is .Dir }
+
+@inline
+priv fn folder(t: Tree, id: NodeId) -> Folder {
+    if is_dir(t, id) { t.folders[t.slots[id.at()].to_u64()] } else { Folder {} }
+}
+
+@inline
+priv fn own_size(t: Tree, id: NodeId, mode: SizeMode) -> u64 {
+    match mode {
+        .Disk => t.disk[id.at()],
+        .Apparent => t.apparent[id.at()],
+    }
+}
+
+@inline
+pub fn Tree.size(t: Tree, id: NodeId, mode: SizeMode) -> u64 {
+    let slot = t.slots[id.at()]
+    if slot != NO_SLOT && !is_dir(t, id) && t.groups[slot.to_u64()].charged != id { return 0 }
+    own_size(t, id, mode)
+}
+
+pub fn Tree.file_count(t: Tree, id: NodeId) -> u64 { folder(t, id).files.to_u64() }
+
+pub fn Tree.dir_count(t: Tree, id: NodeId) -> u64 { folder(t, id).dirs.to_u64() }
+
+pub fn Tree.gap_count(t: Tree) -> u64 { t.gaps.len() }
+
+pub fn Tree.unreadable(t: Tree) -> Vec<NodeId> {
+    let found: Vec<NodeId> = []
+    t.gaps.for_each { id, gap =>
+        if gap is .Unreadable { .. } { found.push(id) }
+    }
+    found.sort_by { a, b => compare_paths(t, a, b) }
+    found
+}
+
+pub fn Tree.path(t: Tree, id: NodeId) -> Vec<u8> {
+    let root: [u8] = t.root_path
+    let base = if root.len() > 0 && root[root.len() - 1] == '/' { root.len() - 1 } else { root.len() }
+    if id == ROOT { return t.root_path.clone() }
+    let total = base
+    let cur = id
+    while cur != ROOT {
+        total += t.name(cur).len() + 1
+        cur = t.parents[cur.at()]
+    }
+    let out = Vec.zeroed_u8(total)
+    out.copy_from_slice(0, root, 0, base)
+    let end = total
+    cur = id
+    while cur != ROOT {
+        let name = t.name(cur)
+        end -= name.len()
+        out.copy_from_slice(end, name, 0, name.len())
+        end -= 1
+        out[end] = '/'
+        cur = t.parents[cur.at()]
+    }
+    out
+}
+
+@derive(Copy)
+pub struct Children {
+    priv tree: view Tree
+    priv next: u64
+    priv end: u64
+}
+
+impl std.Iter<NodeId> for Children {
+    fn next(mut s: Self) -> Option<NodeId> {
+        while s.next < s.end {
+            let at = s.next
+            s.next += 1
+            if s.tree.present[at] { return .Some(node(at)) }
+        }
+        .None
+    }
+}
+
+pub fn Tree.children(t: Tree, id: NodeId) -> Children {
+    let f = folder(t, id)
+    let first = f.first.to_u64()
+    Children { tree: t, next: first, end: first + f.count.to_u64() }
+}
+
+priv fn for_each_file(t: Tree, under: NodeId, f: NodeId -> ()) {
+    if !t.contains(under) { return }
+    if !is_dir(t, under) {
+        f(under)
+        return
+    }
+    let pending: Vec<NodeId> = [under]
+    while pending.try_pop() is .Some(dir) {
+        for child in t.children(dir) {
+            if is_dir(t, child) { pending.push(child) } else { f(child) }
+        }
+    }
+}
+
+priv fn depth(t: Tree, id: NodeId) -> u64 {
+    let steps: u64 = 0
+    let cur = id
+    while cur != ROOT {
+        cur = t.parents[cur.at()]
+        steps += 1
+    }
+    steps
+}
+
+@inline
+priv fn byte_or_separator(name: [u8], at: u64, goes_deeper: bool) -> u64 {
+    if at < name.len() { return name[at].to_u64() + 1 }
+    let separator: u8 = '/'
+    if at == name.len() && goes_deeper { separator.to_u64() + 1 } else { 0 }
+}
+
+priv fn compare_paths(t: Tree, a: NodeId, b: NodeId) -> Ordering {
+    if a == b { return .Equal }
+    let left = a
+    let right = b
+    let left_depth = depth(t, a)
+    let right_depth = depth(t, b)
+    for _ in right_depth..left_depth { left = t.parents[left.at()] }
+    for _ in left_depth..right_depth { right = t.parents[right.at()] }
+    if left == right { return left_depth.cmp(right_depth) }
+    while t.parents[left.at()] != t.parents[right.at()] {
+        left = t.parents[left.at()]
+        right = t.parents[right.at()]
+    }
+    let x = t.name(left)
+    let y = t.name(right)
+    let at = std.bytes.common_prefix_len(x, y)
+    byte_or_separator(x, at, left != a).cmp(byte_or_separator(y, at, right != b))
+}

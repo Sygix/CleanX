@@ -1,0 +1,52 @@
+namespace cleanx.core
+
+priv fn overlap(a: Rect, b: Rect) -> f64 {
+    let across = std.f64.min((a.x + a.w).to_f64(), (b.x + b.w).to_f64()) - std.f64.max(a.x.to_f64(), b.x.to_f64())
+    let down = std.f64.min((a.y + a.h).to_f64(), (b.y + b.h).to_f64()) - std.f64.max(a.y.to_f64(), b.y.to_f64())
+    std.f64.min(across, down)
+}
+
+priv fn draw_items(mut t: std.Tape) -> Vec<u64> {
+    t.vec<u64>(40) { mut t =>
+        match t.pick(6) {
+            0 => 0,
+            1 => std.u64.MAX,
+            2 => 1,
+            _ => t.uint_span(1, 100_000),
+        }
+    }
+}
+
+test "tiles stay inside the area, do not overlap and match their values" {
+    verify.property(seed: 31, trials: 400) { mut t =>
+        let items = draw_items(mut t)
+        let w = t.uint_span(1, 2000).to_f32()
+        let h = t.uint_span(1, 2000).to_f32()
+        let rects = treemap(items, w, h)
+        let slack: f64 = 0.001
+        let total: f64 = 0.0
+        for item in items { total += item.to_f64() }
+        for i in 0..items.len() {
+            let r = rects[i]
+            if !(r.x >= 0.0 && r.y >= 0.0 && r.w >= 0.0 && r.h >= 0.0) { return false }
+            if (r.x + r.w).to_f64() > w.to_f64() + slack || (r.y + r.h).to_f64() > h.to_f64() + slack { return false }
+            let want = if items[i] == 0 { 0.0 } else { items[i].to_f64() / total * w.to_f64() * h.to_f64() }
+            let got = r.w.to_f64() * r.h.to_f64()
+            if (got - want).abs() > slack * (w + h).to_f64() { return false }
+            for k in 0..i { if overlap(r, rects[k]) > slack { return false } }
+        }
+        rects.len() == items.len()
+    }
+}
+
+test "equal values give nearly square tiles" {
+    let rects = treemap(Vec.filled(100, 7u64), 1000.0, 1000.0)
+    for r in rects { assert r.w / r.h < 2.0 && r.h / r.w < 2.0 }
+}
+
+test "an area without surface gives empty tiles" {
+    let areas: [f32; 4] = [0.0, -5.0, std.f32.NAN, std.f32.MAX * 2.0]
+    for w in areas { assert treemap([3, 4], w, 10.0) == [Rect {}, Rect {}] }
+    assert treemap([0, 0], 10.0, 10.0) == [Rect {}, Rect {}]
+    assert treemap([], 10.0, 10.0).is_empty()
+}

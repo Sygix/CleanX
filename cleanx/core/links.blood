@@ -1,0 +1,73 @@
+namespace cleanx.core
+
+priv fn compare_identity(a: Identity, b: Identity) -> Ordering {
+    match a.dev.cmp(b.dev) {
+        .Equal => a.ino.cmp(b.ino),
+        order => order,
+    }
+}
+
+priv fn charge_links(mut t: Tree, move linked: Vec<NodeId>) {
+    linked.sort_unstable_by { a, b =>
+        match compare_identity(t.ids[a.at()], t.ids[b.at()]) {
+            .Equal => compare_paths(t, a, b),
+            order => order,
+        }
+    }
+    let from: u64 = 0
+    while from < linked.len() {
+        let shared = t.ids[linked[from].at()]
+        let to = from + 1
+        while to < linked.len() && t.ids[linked[to].at()] == shared { to += 1 }
+        if to - from > 1 {
+            let group = LinkGroup { first: t.links.len().to_u32(), count: (to - from).to_u32(), charged: linked[from] }
+            for i in from..to {
+                t.slots[linked[i].at()] = t.groups.len().to_u32()
+                t.links.push(linked[i])
+            }
+            t.groups.push(group)
+        }
+        from = to
+    }
+}
+
+priv fn first_present_link(t: Tree, group: LinkGroup) -> Option<NodeId> {
+    let first = group.first.to_u64()
+    for i in first..first + group.count.to_u64() {
+        if t.present[t.links[i].at()] { return .Some(t.links[i]) }
+    }
+    .None
+}
+
+priv fn has_ancestor_in(t: Tree, id: NodeId, chosen: Set<NodeId>) -> bool {
+    let cur = id
+    while cur != ROOT {
+        cur = t.parents[cur.at()]
+        if chosen.contains(cur) { return true }
+    }
+    false
+}
+
+pub fn Tree.reclaimable(t: Tree, ids: [NodeId]) -> u64 {
+    let chosen: Set<NodeId> = Set.new()
+    for id in ids { chosen.insert(id) }
+    let total: u64 = 0
+    let seen: Map<u32, u32> = Map.new()
+    for id in chosen.items_view() {
+        if has_ancestor_in(t, id, chosen) { continue }
+        for_each_file(t, id) { file =>
+            let slot = t.slots[file.at()]
+            if t.nlinks[file.at()] <= 1 {
+                total = total.saturating_add(t.disk[file.at()])
+            } else if slot != NO_SLOT {
+                let known = seen.ensure(slot, 0)
+                seen.with_value_mut(known) { count => count += 1 }
+            }
+        }
+    }
+    seen.for_each { slot, count =>
+        let charged = t.groups[slot.to_u64()].charged.at()
+        if count >= t.nlinks[charged] { total = total.saturating_add(t.disk[charged]) }
+    }
+    total
+}

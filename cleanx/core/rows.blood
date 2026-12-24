@@ -1,0 +1,83 @@
+namespace cleanx.core
+
+pub struct Filter {
+    pub text: Vec<u8> = []
+    pub min: u64 = 0
+    pub max: u64 = std.u64.MAX
+}
+
+@derive(Copy, Eq, Show)
+pub enum Sort { Largest, Smallest, Name }
+
+@derive(Copy, Eq, Show)
+pub struct Row { pub id: NodeId, pub depth: u32 }
+
+@derive(Copy)
+priv struct Ranked { id: NodeId, size: u64 }
+
+pub fn Filter.is_empty(f: Filter) -> bool { f.text.is_empty() && f.min == 0 && f.max == std.u64.MAX }
+
+@inline
+priv fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+priv fn contains_folded(name: [u8], folded: [u8]) -> bool {
+    if folded.len() > name.len() { return false }
+    for start in 0..=name.len() - folded.len() {
+        let same: u64 = 0
+        while same < folded.len() && lower(name[start + same]) == folded[same] { same += 1 }
+        if same == folded.len() { return true }
+    }
+    false
+}
+
+priv fn kept_by(t: Tree, filter: Filter, mode: SizeMode) -> Vec<bool> {
+    let folded = [lower(c) for c in filter.text]
+    let count = t.parents.len()
+    let named = Vec.filled(count, false)
+    named[0] = folded.is_empty()
+    for at in 1..count {
+        named[at] = named[t.parents[at].at()] || contains_folded(t.name(node(at)), folded)
+    }
+    let kept = Vec.filled(count, false)
+    let at = count
+    while at > 0 {
+        at -= 1
+        let id = node(at)
+        if !t.present[at] { continue }
+        if !is_dir(t, id) {
+            let size = t.size(id, mode)
+            kept[at] = named[at] && size >= filter.min && size <= filter.max
+        }
+        if kept[at] { kept[t.parents[at].at()] = true }
+    }
+    kept
+}
+
+priv fn compare_ranked(t: Tree, a: Ranked, b: Ranked, sort: Sort) -> Ordering {
+    let by_size: Ordering = match sort {
+        .Largest => b.size.cmp(a.size),
+        .Smallest => a.size.cmp(b.size),
+        .Name => .Equal,
+    }
+    if by_size is .Equal { std.bytes.cmp(t.name(a.id), t.name(b.id)) } else { by_size }
+}
+
+pub fn Tree.visible_rows(t: Tree, open: Set<NodeId>, filter: Filter, sort: Sort, mode: SizeMode) -> Vec<Row> {
+    let filtering = !filter.is_empty()
+    let kept = if filtering { kept_by(t, filter, mode) } else { [] }
+    let rows: Vec<Row> = []
+    if filtering && !kept[0] { return rows }
+    let pending: Vec<Row> = [Row { id: ROOT, depth: 0 }]
+    let level: Vec<Ranked> = []
+    while pending.try_pop() is .Some(row) {
+        rows.push(row)
+        if !is_dir(t, row.id) || !open.contains(row.id) { continue }
+        level.clear()
+        for child in t.children(row.id) {
+            if !filtering || kept[child.at()] { level.push(Ranked { id: child, size: t.size(child, mode) }) }
+        }
+        level.sort_unstable_by { a, b => compare_ranked(t, b, a, sort) }
+        for ranked in level { pending.push(Row { id: ranked.id, depth: row.depth + 1 }) }
+    }
+    rows
+}

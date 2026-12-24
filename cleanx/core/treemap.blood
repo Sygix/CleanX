@@ -1,0 +1,76 @@
+namespace cleanx.core
+
+@derive(Copy, Eq, Show)
+pub struct Rect {
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub w: f32 = 0.0
+    pub h: f32 = 0.0
+}
+
+@derive(Copy)
+priv struct Tile { at: u64, area: f64 }
+
+priv fn rect_between(x0: f64, y0: f64, x1: f64, y1: f64) -> Rect {
+    let x = x0.to_f32()
+    let y = y0.to_f32()
+    Rect { x, y, w: x1.to_f32() - x, h: y1.to_f32() - y }
+}
+
+priv fn worst_ratio(sum: f64, largest: f64, smallest: f64, side: f64) -> f64 {
+    let across = sum / side
+    std.f64.max(largest / (across * across), across * across / smallest)
+}
+
+priv fn row_end(tiles: [Tile], from: u64, side: f64) -> (u64, f64) {
+    let largest = tiles[from].area
+    let sum = largest
+    let worst = worst_ratio(sum, largest, largest, side)
+    let to = from + 1
+    while to < tiles.len() {
+        let next = tiles[to].area
+        let ratio = worst_ratio(sum + next, largest, next, side)
+        if ratio > worst { break }
+        worst = ratio
+        sum += next
+        to += 1
+    }
+    (to, sum)
+}
+
+pub fn treemap(items: [u64], w: f32, h: f32) -> Vec<Rect> {
+    let rects = Vec.filled(items.len(), Rect {})
+    if !(w > 0.0 && h > 0.0 && w.is_finite() && h.is_finite()) { return rects }
+    let right = w.to_f64()
+    let bottom = h.to_f64()
+    let total: f64 = 0.0
+    for item in items { total += item.to_f64() }
+    let tiles = [Tile { at: i, area: items[i].to_f64() / total * right * bottom } for i in 0..items.len() if items[i] > 0]
+    tiles.sort_by { a, b => items[b.at].cmp(items[a.at]) }
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    let from: u64 = 0
+    while from < tiles.len() {
+        let upright = right - x >= bottom - y
+        let side = if upright { bottom - y } else { right - x }
+        let (to, sum) = row_end(tiles, from, side)
+        let start = if upright { x } else { y }
+        let limit = if upright { right } else { bottom }
+        let edge = if to == tiles.len() { limit } else { std.f64.min(start + sum / side, limit) }
+        let along = if upright { y } else { x }
+        let placed: f64 = 0.0
+        for i in from..to {
+            let begin = along + side * (placed / sum)
+            placed += tiles[i].area
+            let end = if i + 1 == to { along + side } else { along + side * (placed / sum) }
+            rects[tiles[i].at] = if upright {
+                rect_between(start, begin, edge, end)
+            } else {
+                rect_between(begin, start, end, edge)
+            }
+        }
+        if upright { x = edge } else { y = edge }
+        from = to
+    }
+    rects
+}

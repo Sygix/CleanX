@@ -27,12 +27,17 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - `Builder.new(root_path: [u8], root: Entry) -> Builder`
 - `Builder.add_dir(mut b, dir: NodeId, move entries: Vec<Entry>) -> NodeId` stores the contents of `dir` once and returns the id of the first child. Child `i` is `first + i`.
 - `Builder.mark(mut b, dir: NodeId, gap: Gap)`
-- `Builder.finish(move b) -> Tree` charges each hard-linked file once, to the link whose full path sorts first by bytes, then sums folders bottom up. The result does not depend on the order of `add_dir` calls.
-- `Tree` reads: `len`, `name(id) -> [u8]`, `path(id) -> Vec<u8>`, `kind`, `gap`, `identity`, `nlink`, `parent(id) -> Option<NodeId>`, `children(id)`, `size(id, SizeMode) -> u64`, `file_count(id)`, `dir_count(id)`, `gap_count()`.
-- `Tree.remove(mut t, id)` detaches a subtree and fixes every ancestor. A hard-linked file that keeps another link in the tree moves its size to the first remaining link. The result reads the same as a new scan without that subtree.
+- `Builder.finish(move b) -> Tree` charges each hard-linked file once, to the link whose full path sorts first by bytes, then sums folders bottom up. A folder's size is the sum of its children: its own blocks are not counted. Sums saturate at `u64` max. The result does not depend on the order of `add_dir` calls.
+- `Tree` reads: `len`, `name(id) -> [u8]`, `path(id) -> Vec<u8>`, `kind`, `gap`, `identity`, `nlink`, `parent(id) -> Option<NodeId>`, `children(id)` (an iterator), `contains(id)`, `size(id, SizeMode) -> u64` (0 for a hard link charged elsewhere), `file_count(id)` and `dir_count(id)` (entries below `id`, where everything but a folder is a file), `gap_count()` (mount points included), `unreadable() -> Vec<NodeId>` (sorted by path).
+- `Tree.remove(mut t, id) -> bool` returns `false` for the root and for an entry already removed; other ids stay valid. It detaches a subtree and fixes every ancestor. A hard-linked file that keeps another link in the tree moves its size to the first remaining link. The result reads the same as a tree built without that subtree; `nlink` keeps its scanned value.
 - `Tree.reclaimable(t, ids: [NodeId]) -> u64` counts only files whose every link (`nlink`) is inside the selection.
-- Views, all taking a `SizeMode`: `visible_rows(t, open: Set<NodeId>, filter, sort) -> Vec<Row>` (a file matching the filter keeps its ancestors visible), `top_files(t, under, n)`, `by_extension(t, under, n)` (`.bashrc` has no extension), `size_histogram(t, under)`, `treemap(items: [u64], w: f32, h: f32) -> Vec<Rect>` (squarified).
-- `format_bytes(u64) -> str`, `format_duration_ms(u64) -> str`, `format_count(u64) -> str` in French, with binary units written `Kio`, `Mio`, `Gio`.
+- Views are `Tree` methods ending with a `SizeMode`:
+  - `visible_rows(open: Set<NodeId>, filter: Filter, sort: Sort, mode) -> Vec<Row>`: the root is the first row, `Row { id, depth }`. A file matches when its size is within `min..=max` and `text` is in its name or in a folder above it below the root, ignoring ASCII case. Its ancestors stay visible. A filter that matches nothing gives no row.
+  - `top_files(under, n, mode) -> Vec<NodeId>`, largest first.
+  - `by_extension(under, n, mode) -> Vec<ExtensionShare>`, largest first, in lower case. `.bashrc` has no extension; files without one share the empty extension.
+  - `size_histogram(under, mode) -> Vec<SizeBucket>`: `min` and `max` can be passed to `Filter`.
+- `treemap(items: [u64], w: f32, h: f32) -> Vec<Rect>` is squarified and keeps the order of `items`.
+- `format_bytes(u64) -> str`, `format_duration_ms(u64) -> str`, `format_count(u64) -> str` in French, with binary units written `Kio`, `Mio`, `Gio` and no-break spaces.
 
 ## `cleanx.platform`
 
