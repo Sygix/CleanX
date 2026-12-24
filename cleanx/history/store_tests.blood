@@ -42,8 +42,8 @@ test "events and settings are still there after reopening" {
         let path = dir.join("h.db")?
         let store = Store.open(path)?
         assert store.recent(10)?.is_empty()
-        assert store.settings()? == Settings { size_mode: .Disk, delete_mode: .Trash, theme: .System }
-        let chosen = Settings { size_mode: .Apparent, delete_mode: .Permanent, theme: .Dark }
+        assert store.settings()? == Settings { size_mode: .Disk, delete_mode: .Trash }
+        let chosen = Settings { size_mode: .Apparent, delete_mode: .Permanent }
         store.save_settings(chosen)?
         store.record_scan(sample_scan(b"/data", 5))?
         store.record_cleanup(sample_cleanup(-6))?
@@ -112,7 +112,7 @@ test "clearing erases the paths from the file and keeps the settings" {
         defer std.r#test.TempDir.close_quiet(move dir)
         let path = dir.join("h.db")?
         let store = Store.open(path)?
-        let chosen = Settings { theme: .Light }
+        let chosen = Settings { size_mode: .Apparent }
         store.save_settings(chosen)?
         for at in 0..50 { store.record_scan(sample_scan(b"/home/secret-folder", at))? }
         let needle: [u8; 13] = b"secret-folder"
@@ -134,9 +134,9 @@ test "an unknown stored setting falls back alone" {
         defer std.r#test.TempDir.close_quiet(move dir)
         let path = dir.join("h.db")?
         let store = Store.open(path)?
-        store.save_settings(Settings { size_mode: .Apparent, delete_mode: .Permanent, theme: .Dark })?
-        tamper(path, "UPDATE settings SET value = 'sepia' WHERE name = 'theme'; UPDATE settings SET value = 'shred' WHERE name = 'delete_mode'; INSERT INTO settings VALUES('later', 'x')")?
-        assert store.settings()? == Settings { size_mode: .Apparent, delete_mode: .Trash, theme: .System }
+        store.save_settings(Settings { size_mode: .Apparent, delete_mode: .Permanent })?
+        tamper(path, "UPDATE settings SET value = 'shred' WHERE name = 'delete_mode'; INSERT INTO settings VALUES('later', 'x')")?
+        assert store.settings()? == Settings { size_mode: .Apparent, delete_mode: .Trash }
     }
 }
 
@@ -234,11 +234,11 @@ test "two open stores see each other's events and settings" {
         let right = Store.open(path)?
         left.record_scan(sample_scan(b"/left", 1))?
         right.record_scan(sample_scan(b"/right", 2))?
-        left.save_settings(Settings { theme: .Dark })?
+        left.save_settings(Settings { size_mode: .Apparent })?
         let expected: Vec<Event> = [.Scan(sample_scan(b"/right", 2)), .Scan(sample_scan(b"/left", 1))]
         assert left.recent(10)? == expected
         assert right.recent(10)? == expected
-        assert right.settings()?.theme == .Dark
+        assert right.settings()?.size_mode == .Apparent
     }
 }
 

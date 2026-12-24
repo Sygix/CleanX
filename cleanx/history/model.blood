@@ -8,9 +8,6 @@ pub enum ScanOutcome { Complete, Partial, Cancelled, Failed }
 @derive(Copy, Eq, Show)
 pub enum DeleteMode { Trash, Permanent }
 
-@derive(Copy, Eq, Show)
-pub enum Theme { System, Light, Dark }
-
 @derive(Eq, Show)
 pub struct ScanRecord {
     pub path: Vec<u8>
@@ -52,7 +49,6 @@ pub enum Event {
 pub struct Settings {
     pub size_mode: cleanx.core.SizeMode = .Disk
     pub delete_mode: DeleteMode = .Trash
-    pub theme: Theme = .System
 }
 
 @derive(Copy, Eq, Show)
