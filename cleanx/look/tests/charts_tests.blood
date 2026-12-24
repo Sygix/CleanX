@@ -28,9 +28,9 @@ test "a bar is named, says it is selected and sends its index by keyboard and po
 
 fn draw_histogram(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
     let buckets = [
-        cleanx.core.SizeBucket { min: 0, max: 1023, files: 3 }
-        cleanx.core.SizeBucket { min: 1024, max: 1_048_575, files: 1 }
-        cleanx.core.SizeBucket { min: 1_048_576, max: std.u64.MAX, files: 0 }
+        cleanx.core.SizeBucket { min: 0, max: 999, files: 3 }
+        cleanx.core.SizeBucket { min: 1000, max: 999_999, files: 1 }
+        cleanx.core.SizeBucket { min: 1_000_000, max: std.u64.MAX, files: 0 }
     ]
     cleanx.look.histogram(mut v, "sizes", buckets, .None, ui.Size { w: 300.0, h: 200.0 }, s.look) { i => .Bucket(i) }
 }
@@ -40,9 +40,9 @@ test "a size bucket is named by its bounds and an empty one can still be clicked
     let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(32, 300.0, 200.0)
     cleanx.look.stage_tests.show(mut w, s, draw_histogram)
     let columns = ui.key("sizes").child("columns")
-    assert cleanx.look.stage_tests.spoken(w, columns.index(0).child("pick")).starts_with("Moins de 1\u{a0}Kio, 3\u{a0}fichiers")
-    assert cleanx.look.stage_tests.spoken(w, columns.index(1).child("pick")).starts_with("De 1\u{a0}Kio à 1\u{a0}Mio, 1\u{a0}fichier")
-    assert cleanx.look.stage_tests.spoken(w, columns.index(2).child("pick")).starts_with("Plus de 1\u{a0}Mio, 0\u{a0}fichier")
+    assert cleanx.look.stage_tests.spoken(w, columns.index(0).child("pick")).starts_with("Moins de 1\u{a0}Ko, 3\u{a0}fichiers")
+    assert cleanx.look.stage_tests.spoken(w, columns.index(1).child("pick")).starts_with("De 1\u{a0}Ko à 1\u{a0}Mo, 1\u{a0}fichier")
+    assert cleanx.look.stage_tests.spoken(w, columns.index(2).child("pick")).starts_with("Plus de 1\u{a0}Mo, 0\u{a0}fichier")
     w.input_with(mut s, .Down { x: 250.0, y: 5.0 }, draw_histogram, cleanx.look.stage_tests.note)
     w.input_with(mut s, .Up { x: 250.0, y: 5.0 }, draw_histogram, cleanx.look.stage_tests.note)
     assert s.sent.len() == 1 && s.sent[0] == .Bucket(2)

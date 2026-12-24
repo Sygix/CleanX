@@ -137,7 +137,7 @@ test "extensions are grouped without case and ranked by size" {
 
 test "size buckets meet without gap or overlap" {
     let b = Builder.new(b"/", dir(""))
-    b.add_dir(ROOT, [file("a", 10_239, 2), file("b", 10_240, 3), file("c", std.u64.MAX, 4)])
+    b.add_dir(ROOT, [file("a", 9_999, 2), file("b", 10_000, 3), file("c", std.u64.MAX, 4)])
     let buckets = b.finish().size_histogram(ROOT, .Disk)
     assert buckets[0].min == 0 && buckets[buckets.len() - 1].max == std.u64.MAX
     for i in 1..buckets.len() { assert buckets[i].min == buckets[i - 1].max + 1 }

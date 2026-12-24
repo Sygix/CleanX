@@ -1,7 +1,8 @@
 namespace cleanx.core
 
 priv const SPACE: str = "\u{a0}"
-priv const UNITS: [str; 6] = ["Kio", "Mio", "Gio", "Tio", "Pio", "Eio"]
+priv const STEP: u64 = 1000
+priv const UNITS: [str; 6] = ["Ko", "Mo", "Go", "To", "Po", "Eo"]
 
 priv fn pad2(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
 
@@ -16,22 +17,22 @@ pub fn format_count(n: u64) -> str {
 }
 
 pub fn format_bytes(n: u64) -> str {
-    if n < 1024 { return "$n${SPACE}o" }
+    if n < STEP { return "$n${SPACE}o" }
     let unit: u64 = 0
-    while unit + 1 < UNITS.len() && n >> (10 * (unit + 2)) > 0 { unit += 1 }
-    let tenths = tenths_of(n, 10 * (unit + 1))
-    if tenths == 10_240 && unit + 1 < UNITS.len() {
-        tenths = 10
+    let scale = STEP
+    while unit + 1 < UNITS.len() && n / scale >= STEP {
         unit += 1
+        scale *= STEP
     }
-    "${format_count(tenths / 10)},${tenths % 10}$SPACE${UNITS[unit]}"
+    let whole = rounded(n, scale)
+    if whole == STEP && unit + 1 < UNITS.len() { return "1,0$SPACE${UNITS[unit + 1]}" }
+    if whole >= 100 { return "$whole$SPACE${UNITS[unit]}" }
+    let tenths = rounded(n, scale / 10)
+    if tenths == STEP { return "100$SPACE${UNITS[unit]}" }
+    "${tenths / 10},${tenths % 10}$SPACE${UNITS[unit]}"
 }
 
-priv fn tenths_of(n: u64, shift: u64) -> u64 {
-    let one: u64 = 1
-    let rest = n & ((one << shift) - 1)
-    (n >> shift) * 10 + ((rest * 10 + (one << (shift - 1))) >> shift)
-}
+priv fn rounded(n: u64, scale: u64) -> u64 { n / scale + (if n % scale >= scale / 2 { 1 } else { 0 }) }
 
 pub fn format_duration_ms(ms: u64) -> str {
     if ms < 1000 { return "$ms${SPACE}ms" }

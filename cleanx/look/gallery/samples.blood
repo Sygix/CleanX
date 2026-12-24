@@ -1,14 +1,14 @@
 namespace cleanx.look.gallery
 
-const KIO: u64 = 1024
-const MIO: u64 = 1_048_576
-const GIO: u64 = 1_073_741_824
+const KO: u64 = 1000
+const MO: u64 = 1_000_000
+const GO: u64 = 1_000_000_000
 
 fn volumes() -> [cleanx.look.VolumeCard; 3] {
     [
-        cleanx.look.VolumeCard { name: "Système", place: "/ · Btrfs", total: 931 * GIO, used: 612 * GIO, available: 311 * GIO }
-        cleanx.look.VolumeCard { name: "Photos et vidéos", place: "/run/media/photos · exFAT", total: 1863 * GIO, used: 1779 * GIO, available: 84 * GIO }
-        cleanx.look.VolumeCard { name: "Sauvegardes", place: "/mnt/sauvegardes · NFS", total: 7452 * GIO, used: 96 * GIO, available: 7356 * GIO }
+        cleanx.look.VolumeCard { name: "Système", place: "/ · Btrfs", total: 931 * GO, used: 612 * GO, available: 311 * GO }
+        cleanx.look.VolumeCard { name: "Photos et vidéos", place: "/run/media/photos · exFAT", total: 1863 * GO, used: 1779 * GO, available: 84 * GO }
+        cleanx.look.VolumeCard { name: "Sauvegardes", place: "/mnt/sauvegardes · NFS", total: 7452 * GO, used: 96 * GO, available: 7356 * GO }
     ]
 }
 
@@ -24,9 +24,9 @@ fn empty_volumes() -> [cleanx.look.VolumeCard; 3] {
 fn scan(further: bool) -> cleanx.look.ScanProgress {
     let place = "/home/camille/Vidéos/Rushes/2025-08-14 Saint-Malo"
     if further {
-        cleanx.look.ScanProgress { place, files: 482_913, folders: 61_204, bytes: 187 * GIO, elapsed_ms: 3_460, expected: .Some(320 * GIO) }
+        cleanx.look.ScanProgress { place, files: 482_913, folders: 61_204, bytes: 187 * GO, elapsed_ms: 3_460, expected: .Some(320 * GO) }
     } else {
-        cleanx.look.ScanProgress { place, files: 120_408, folders: 9_377, bytes: 41 * GIO, elapsed_ms: 1_020, expected: .Some(320 * GIO) }
+        cleanx.look.ScanProgress { place, files: 120_408, folders: 9_377, bytes: 41 * GO, elapsed_ms: 1_020, expected: .Some(320 * GO) }
     }
 }
 
@@ -47,20 +47,20 @@ priv fn tile(move label: str, size: u64, series: cleanx.look.Series) -> cleanx.l
 
 fn map_items() -> Vec<cleanx.look.MapItem> {
     let items: Vec<cleanx.look.MapItem> = [
-        tile("vacances-bretagne-2025-montage-final.mkv", 38 * GIO, .First)
-        tile("windows-11.qcow2", 31 * GIO, .Rest)
-        tile("sauvegarde-ordinateur-portable-2024-11.tar.zst", 24 * GIO, .Second)
-        tile("mariage-camille.mov", 17 * GIO, .First)
-        tile("modele-7b-q5.gguf", 13 * GIO, .Fourth)
-        tile("photos-2019.zip", 11 * GIO, .Second)
-        tile("concert.mp4", 9 * GIO, .First)
-        tile("scan-archives-familiales.tiff", 8 * GIO, .Third)
-        tile("steam-shaders.cache", 7 * GIO, .Fourth)
-        tile("fedora-45.iso", 5 * GIO, .Second)
-        tile("panorama-alpes.psd", 4 * GIO, .Third)
-        tile("comptabilite-2010-2024.pdf", 3 * GIO, .Fifth)
-        tile("journal.log", 2 * GIO, .Rest)
-        tile("these-annexes.docx", 2 * GIO, .Fifth)
+        tile("vacances-bretagne-2025-montage-final.mkv", 38 * GO, .First)
+        tile("windows-11.qcow2", 31 * GO, .Rest)
+        tile("sauvegarde-ordinateur-portable-2024-11.tar.zst", 24 * GO, .Second)
+        tile("mariage-camille.mov", 17 * GO, .First)
+        tile("modele-7b-q5.gguf", 13 * GO, .Fourth)
+        tile("photos-2019.zip", 11 * GO, .Second)
+        tile("concert.mp4", 9 * GO, .First)
+        tile("scan-archives-familiales.tiff", 8 * GO, .Third)
+        tile("steam-shaders.cache", 7 * GO, .Fourth)
+        tile("fedora-45.iso", 5 * GO, .Second)
+        tile("panorama-alpes.psd", 4 * GO, .Third)
+        tile("comptabilite-2010-2024.pdf", 3 * GO, .Fifth)
+        tile("journal.log", 2 * GO, .Rest)
+        tile("these-annexes.docx", 2 * GO, .Fifth)
     ]
     for i in 0..110 {
         let series: cleanx.look.Series = match i % 6 {
@@ -71,7 +71,7 @@ fn map_items() -> Vec<cleanx.look.MapItem> {
             4 => .Fourth
             _ => .Rest
         }
-        items.push(tile("DSC_${4200 + i}.raw", (1400 - i * 11) * MIO, series))
+        items.push(tile("DSC_${4200 + i}.raw", (1400 - i * 11) * MO, series))
     }
     items
 }
@@ -88,19 +88,19 @@ priv fn bar(move label: str, size: u64) -> cleanx.look.BarItem {
 
 fn extensions() -> [cleanx.look.BarItem; 8] {
     [
-        bar(".mkv", 96 * GIO)
-        bar(".qcow2", 71 * GIO)
-        bar(".zst", 44 * GIO)
-        bar(".mp4", 38 * GIO)
-        bar(".raw", 21 * GIO)
-        bar(".photoslibrary", 9 * GIO)
-        bar("sans extension", 3 * GIO)
-        bar(".log", 240 * MIO)
+        bar(".mkv", 96 * GO)
+        bar(".qcow2", 71 * GO)
+        bar(".zst", 44 * GO)
+        bar(".mp4", 38 * GO)
+        bar(".raw", 21 * GO)
+        bar(".photoslibrary", 9 * GO)
+        bar("sans extension", 3 * GO)
+        bar(".log", 240 * MO)
     ]
 }
 
 fn buckets() -> [cleanx.core.SizeBucket; 9] {
-    let starts: [u64; 9] = [0, 10 * KIO, 100 * KIO, MIO, 10 * MIO, 100 * MIO, GIO, 10 * GIO, 100 * GIO]
+    let starts: [u64; 9] = [0, 10 * KO, 100 * KO, MO, 10 * MO, 100 * MO, GO, 10 * GO, 100 * GO]
     let files: [u64; 9] = [812_430, 301_118, 122_904, 38_611, 7_812, 1_320, 298, 14, 0]
     let out = [cleanx.core.SizeBucket { min: 0, max: std.u64.MAX }; 9]
     for i in 0..9 {
@@ -111,17 +111,17 @@ fn buckets() -> [cleanx.core.SizeBucket; 9] {
 
 fn rows(marked: u64) -> Vec<cleanx.look.TreeRow> {
     let rows: Vec<cleanx.look.TreeRow> = [
-        cleanx.look.TreeRow { name: "camille", kind: .Dir, depth: 0, disclosure: .Open, check: .Indeterminate, size: 412 * GIO, share: 1.0 }
-        cleanx.look.TreeRow { name: "Vidéos", kind: .Dir, depth: 1, disclosure: .Open, check: .Indeterminate, size: 143 * GIO, share: 0.35 }
-        cleanx.look.TreeRow { name: "vacances-bretagne-2025-montage-final-version-corrigee-avec-sous-titres-francais-et-commentaires.mkv", kind: .File, depth: 2, disclosure: .Leaf, check: .Checked, size: 38 * GIO, share: 0.27 }
-        cleanx.look.TreeRow { name: "mariage-camille.mov", kind: .File, depth: 2, disclosure: .Leaf, check: .Unchecked, size: 17 * GIO, share: 0.12 }
-        cleanx.look.TreeRow { name: "Rushes", kind: .Dir, depth: 2, disclosure: .Closed, check: .Unchecked, size: 71 * GIO, share: 0.5 }
+        cleanx.look.TreeRow { name: "camille", kind: .Dir, depth: 0, disclosure: .Open, check: .Indeterminate, size: 412 * GO, share: 1.0 }
+        cleanx.look.TreeRow { name: "Vidéos", kind: .Dir, depth: 1, disclosure: .Open, check: .Indeterminate, size: 143 * GO, share: 0.35 }
+        cleanx.look.TreeRow { name: "vacances-bretagne-2025-montage-final-version-corrigee-avec-sous-titres-francais-et-commentaires.mkv", kind: .File, depth: 2, disclosure: .Leaf, check: .Checked, size: 38 * GO, share: 0.27 }
+        cleanx.look.TreeRow { name: "mariage-camille.mov", kind: .File, depth: 2, disclosure: .Leaf, check: .Unchecked, size: 17 * GO, share: 0.12 }
+        cleanx.look.TreeRow { name: "Rushes", kind: .Dir, depth: 2, disclosure: .Closed, check: .Unchecked, size: 71 * GO, share: 0.5 }
         cleanx.look.TreeRow { name: "derniere-video", kind: .Symlink, depth: 2, disclosure: .Leaf, check: .Unchecked, size: 0, share: 0.0 }
-        cleanx.look.TreeRow { name: "Téléchargements", kind: .Dir, depth: 1, disclosure: .Open, check: .Checked, size: 64 * GIO, share: 0.16 }
-        cleanx.look.TreeRow { name: "fedora-45.iso", kind: .File, depth: 2, disclosure: .Leaf, check: .Checked, size: 5 * GIO, share: 0.08 }
+        cleanx.look.TreeRow { name: "Téléchargements", kind: .Dir, depth: 1, disclosure: .Open, check: .Checked, size: 64 * GO, share: 0.16 }
+        cleanx.look.TreeRow { name: "fedora-45.iso", kind: .File, depth: 2, disclosure: .Leaf, check: .Checked, size: 5 * GO, share: 0.08 }
         cleanx.look.TreeRow { name: "sauvegarde.sock", kind: .Other, depth: 2, disclosure: .Leaf, check: .Checked, size: 0, share: 0.0 }
-        cleanx.look.TreeRow { name: "Documents", kind: .Dir, depth: 1, disclosure: .Closed, check: .Unchecked, size: 18 * GIO, share: 0.04 }
-        cleanx.look.TreeRow { name: "notes.txt", kind: .File, depth: 1, disclosure: .Leaf, check: .Unchecked, size: 12 * KIO, share: 0.001 }
+        cleanx.look.TreeRow { name: "Documents", kind: .Dir, depth: 1, disclosure: .Closed, check: .Unchecked, size: 18 * GO, share: 0.04 }
+        cleanx.look.TreeRow { name: "notes.txt", kind: .File, depth: 1, disclosure: .Leaf, check: .Unchecked, size: 12 * KO, share: 0.001 }
     ]
     if marked < rows.len() { rows[marked].selected = true }
     rows
@@ -129,14 +129,14 @@ fn rows(marked: u64) -> Vec<cleanx.look.TreeRow> {
 
 fn confirmation(erasure: cleanx.look.Erasure) -> cleanx.look.Confirmation {
     let items: Vec<cleanx.look.DoomedItem> = [
-        cleanx.look.DoomedItem { label: "Téléchargements/fedora-45.iso", size: 5 * GIO }
-        cleanx.look.DoomedItem { label: "Vidéos/vacances-bretagne-2025-montage-final-version-corrigee.mkv", size: 38 * GIO }
-        cleanx.look.DoomedItem { label: ".cache/pip", size: 3 * GIO }
-        cleanx.look.DoomedItem { label: ".cache/mozilla", size: 812 * MIO }
-        cleanx.look.DoomedItem { label: "Rushes/essais", size: 640 * MIO }
-        cleanx.look.DoomedItem { label: "notes-anciennes.txt", size: 12 * KIO }
-        cleanx.look.DoomedItem { label: "journal.log", size: 4 * KIO }
-        cleanx.look.DoomedItem { label: "journal.log.1", size: 4 * KIO }
+        cleanx.look.DoomedItem { label: "Téléchargements/fedora-45.iso", size: 5 * GO }
+        cleanx.look.DoomedItem { label: "Vidéos/vacances-bretagne-2025-montage-final-version-corrigee.mkv", size: 38 * GO }
+        cleanx.look.DoomedItem { label: ".cache/pip", size: 3 * GO }
+        cleanx.look.DoomedItem { label: ".cache/mozilla", size: 812 * MO }
+        cleanx.look.DoomedItem { label: "Rushes/essais", size: 640 * MO }
+        cleanx.look.DoomedItem { label: "notes-anciennes.txt", size: 12 * KO }
+        cleanx.look.DoomedItem { label: "journal.log", size: 4 * KO }
+        cleanx.look.DoomedItem { label: "journal.log.1", size: 4 * KO }
     ]
-    cleanx.look.Confirmation { erasure, items, reclaimable: 47 * GIO + 428 * MIO, refused: 2 }
+    cleanx.look.Confirmation { erasure, items, reclaimable: 47 * GO + 428 * MO, refused: 2 }
 }

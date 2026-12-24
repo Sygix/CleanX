@@ -133,7 +133,7 @@ priv fn Trip.reach_analysis(mut t: Trip, stop: Stop)
             t.mark(CHOSEN[..1])
             t.send(.Map { event: .Pick(1) })
             t.send(.PickExtension { at: 1 })
-            t.send(.PickMinimum { size: 104_857_600 })
+            t.send(.PickMinimum { size: 100_000_000 })
             t.send(.ShowPanel { panel: .Extensions })
         }
         .Partial => t.send(.ViewFolder { id: t.find("Projets") })

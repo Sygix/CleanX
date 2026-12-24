@@ -14,20 +14,20 @@ pub struct SizeBucket {
     pub size: u64 = 0
 }
 
-priv const KIO: u64 = 1024
-priv const MIO: u64 = 1_048_576
-priv const GIO: u64 = 1_073_741_824
+priv const KO: u64 = 1000
+priv const MO: u64 = 1_000_000
+priv const GO: u64 = 1_000_000_000
 
 priv const BUCKET_STARTS: [u64; 9] = [
     0,
-    10 * KIO,
-    100 * KIO,
-    MIO,
-    10 * MIO,
-    100 * MIO,
-    GIO,
-    10 * GIO,
-    100 * GIO,
+    10 * KO,
+    100 * KO,
+    MO,
+    10 * MO,
+    100 * MO,
+    GO,
+    10 * GO,
+    100 * GO,
 ]
 
 pub fn Tree.top_files(t: Tree, under: NodeId, n: u64, mode: SizeMode) -> Vec<NodeId> {

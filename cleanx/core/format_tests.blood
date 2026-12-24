@@ -2,15 +2,17 @@ namespace cleanx.core
 
 priv fn plain(s: str) -> str { s.replace("\u{a0}", " ") }
 
-test "sizes are written in French binary units" {
+test "sizes are written in the units printed on disks, with one decimal below a hundred" {
     assert plain(format_bytes(0)) == "0 o"
-    assert plain(format_bytes(1023)) == "1023 o"
-    assert plain(format_bytes(1024)) == "1,0 Kio"
-    assert plain(format_bytes(1536)) == "1,5 Kio"
-    assert plain(format_bytes(1_048_575)) == "1,0 Mio"
-    assert plain(format_bytes(1023 * 1024 * 1024)) == "1 023,0 Mio"
-    assert plain(format_bytes(5 * 1_099_511_627_776)) == "5,0 Tio"
-    assert plain(format_bytes(std.u64.MAX)) == "16,0 Eio"
+    assert plain(format_bytes(999)) == "999 o"
+    assert plain(format_bytes(1000)) == "1,0 Ko"
+    assert plain(format_bytes(1536)) == "1,5 Ko"
+    assert plain(format_bytes(99_949)) == "99,9 Ko"
+    assert plain(format_bytes(99_950)) == "100 Ko"
+    assert plain(format_bytes(999_499)) == "999 Ko"
+    assert plain(format_bytes(999_500)) == "1,0 Mo"
+    assert plain(format_bytes(201_400_000_000)) == "201 Go"
+    assert plain(format_bytes(std.u64.MAX)) == "18,4 Eo"
 }
 
 test "a larger size never reads in a smaller unit" {
@@ -18,14 +20,15 @@ test "a larger size never reads in a smaller unit" {
         let n = t.draw<u64>() >> t.pick(64)
         let text = plain(format_bytes(n))
         let unit = text.split(" ")[text.split(" ").len() - 1]
-        let units = ["o", "Kio", "Mio", "Gio", "Tio", "Pio", "Eio"]
+        let units = ["o", "Ko", "Mo", "Go", "To", "Po", "Eo"]
         let scale: f64 = 1.0
         for u in units {
             if u == unit { break }
-            scale *= 1024.0
+            scale *= 1000.0
         }
-        let shown = std.num.parse_f64(text.replace(" $unit", "").replace(" ", "").replace(",", ".")) ?? -1.0
-        (shown - n.to_f64() / scale).abs() <= 0.0501 && shown < 1024.0 && (scale == 1.0 || shown >= 1.0)
+        let shown = std.num.parse_f64(text.replace(" $unit", "").replace(",", ".")) ?? -1.0
+        let error = if shown >= 100.0 { 0.501 } else { 0.0501 }
+        (shown - n.to_f64() / scale).abs() <= error && shown < 1000.0 && (scale == 1.0 || shown >= 1.0)
     }
 }
 

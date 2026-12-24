@@ -7,7 +7,7 @@ fn draw_path(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_
 }
 
 fn draw_entry(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
-    let e = cleanx.look.Entry { title: s.row.name.clone(), detail: "130 fichiers", trailing: "2,4 Gio", sign: .Folder }
+    let e = cleanx.look.Entry { title: s.row.name.clone(), detail: "130 fichiers", trailing: "2,4 Go", sign: .Folder }
     cleanx.look.entry(mut v, "entry", e, .Some(cleanx.look.Action { label: "Retirer", msg: .Pressed }), s.width, s.look)
 }
 
@@ -43,7 +43,7 @@ test "an entry keeps its name, its figure and its action apart, and says all of 
         for line in cleanx.look.stage_tests.painted(mut w, s, draw_entry) {
             assert line.rect.x >= 0.0 && line.rect.x + line.width <= width && line.width <= line.rect.w + 1.0
         }
-        assert cleanx.look.stage_tests.spoken(w, ui.key("entry").child("facts")).ends_with(", 130 fichiers, 2,4 Gio")
+        assert cleanx.look.stage_tests.spoken(w, ui.key("entry").child("facts")).ends_with(", 130 fichiers, 2,4 Go")
         w.input_with(mut s, .Activate { id: cleanx.look.control_id(ui.key("entry"), "action") }, draw_entry, cleanx.look.stage_tests.note)
         assert s.sent == [cleanx.look.stage_tests.Sent.Pressed]
     }

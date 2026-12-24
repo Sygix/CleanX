@@ -66,7 +66,7 @@ priv fn draw_tools(a: Analysis, room: f32, look: cleanx.look.Look, mut v: ui.Vie
         let search = cleanx.look.Field { label: "Rechercher un nom", value: a.text.clone(), variant: .Search }
         cleanx.look.field(mut v, "search", search, room - MINIMUM_W - SORT_W - 2.0 * GAP, look) { text => .Search { text: text.clone() } }
         let minimum = MINIMUMS.find_index({ size => size == a.minimum() }) ?? MINIMUMS.len()
-        let sizes = cleanx.look.Segmented { options: ["Tout", "> 1 Mio", "> 10 Mio", "> 100 Mio", "> 1 Gio"], selected: minimum }
+        let sizes = cleanx.look.Segmented { options: ["Tout", "> 1 Mo", "> 10 Mo", "> 100 Mo", "> 1 Go"], selected: minimum }
         cleanx.look.segmented(mut v, "minimum", sizes, look) { at => .PickMinimum { size: MINIMUMS[at] } }
         let sorts = cleanx.look.Segmented { options: ["Plus gros", "Plus petits", "Nom"], selected: SORTS.find_index({ sort => sort == a.sort }) ?? 0 }
         cleanx.look.segmented(mut v, "sort", sorts, look) { at => .PickSort { sort: SORTS[at] } }

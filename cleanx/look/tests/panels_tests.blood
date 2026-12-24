@@ -20,7 +20,7 @@ fn draw_column(s: cleanx.look.stage_tests.Stage, long: str, mut v: ui.View<clean
     cleanx.look.volume_card(mut v, "volume", cleanx.look.VolumeCard { name: long.clone(), place: long.clone(), total: 1000, used: 999, available: 1 }, s.width, s.look, .Pressed)
     cleanx.look.scan_progress(mut v, "scan", cleanx.look.ScanProgress { place: long.clone(), files: 999_999_999, folders: 9, bytes: 1 << 50, elapsed_ms: 7_199_000, state: s.scan }, s.width, s.look, .Pressed)
     cleanx.look.scan_strip(mut v, "strip", cleanx.look.ScanProgress { place: long.clone(), files: 999_999_999, folders: 9, bytes: 1 << 50, elapsed_ms: 7_199_000, state: s.scan }, s.width, s.look, .Pressed)
-    cleanx.look.bar_ranking(mut v, "bars", [cleanx.look.BarItem { label: long.clone(), value: 5, text: "1 023,9 Mio" }], .None, s.width, s.look) { i => .Bar(i) }
+    cleanx.look.bar_ranking(mut v, "bars", [cleanx.look.BarItem { label: long.clone(), value: 5, text: "99,9 Mo" }], .None, s.width, s.look) { i => .Bar(i) }
     cleanx.look.treemap(mut v, "map", "Carte", [cleanx.look.MapItem { label: long.clone(), size: 5, series: .Rest }], cleanx.look.MapMarks { hovered: .None, selected: .Some(0) }, [], ui.Size { w: s.width, h: 200.0 }, s.look) { e => .Map(e) }
     let again = cleanx.look.Action { label: "Réessayer", msg: cleanx.look.stage_tests.Sent.Pressed }
     cleanx.look.empty_state(mut v, "failed", cleanx.look.EmptyState { sign: .Warning, title: "Échec", detail: long.clone() }, .Some(again), s.look)
@@ -67,8 +67,8 @@ fn draw_dialog(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stag
     v.stack("root", ui.Box.fill()) { mut v =>
         v.button_box("behind", "Derrière", .Fixed { pt: 100.0 }, .Fixed { pt: 30.0 }, ui.StyleId.none(), .Pressed)
         let items: Vec<cleanx.look.DoomedItem> = []
-        for i in 0..9 { items.push(cleanx.look.DoomedItem { label: "élément $i", size: 1024 }) }
-        let ask = cleanx.look.Confirmation { erasure: s.asking, items, reclaimable: 9216, refused: 1 }
+        for i in 0..9 { items.push(cleanx.look.DoomedItem { label: "élément $i", size: 1000 }) }
+        let ask = cleanx.look.Confirmation { erasure: s.asking, items, reclaimable: 9000, refused: 1 }
         cleanx.look.confirm_dialog(mut v, "ask", ask, s.look) { answer => .Answer(answer) }
     }
 }
@@ -77,7 +77,7 @@ test "the confirmation says what goes, how much and that it cannot be undone" {
     let s = cleanx.look.stage_tests.stage()
     let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 800.0, 600.0)
     let lines = cleanx.look.stage_tests.painted(mut w, s, draw_dialog)
-    for said in ["Supprimer définitivement 9\u{a0}éléments ?", "élément 5", "et 3\u{a0}autres éléments", "Action irréversible", "Rien n’ira dans la corbeille. 9,0\u{a0}Kio seront libérés.", "1\u{a0}élément protégé ne sera pas touché."] {
+    for said in ["Supprimer définitivement 9\u{a0}éléments ?", "élément 5", "et 3\u{a0}autres éléments", "Action irréversible", "Rien n’ira dans la corbeille. 9,0\u{a0}Ko seront libérés.", "1\u{a0}élément protégé ne sera pas touché."] {
         assert cleanx.look.stage_tests.says(lines, said)
     }
     assert !cleanx.look.stage_tests.says(lines, "élément 6")

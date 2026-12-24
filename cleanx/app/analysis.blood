@@ -1,7 +1,7 @@
 namespace cleanx.app
 
 priv const ROW_H: f32 = cleanx.look.ROW_H
-pub const MINIMUMS: [u64; 5] = [0, 1_048_576, 10_485_760, 104_857_600, 1_073_741_824]
+pub const MINIMUMS: [u64; 5] = [0, 1_000_000, 10_000_000, 100_000_000, 1_000_000_000]
 pub const SORTS: [cleanx.core.Sort; 3] = [.Largest, .Smallest, .Name]
 priv const START_H: f32 = 300.0
 priv const LISTED: u64 = 30

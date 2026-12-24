@@ -55,7 +55,7 @@ test "a row tells a screen reader what it is and its state" {
     cleanx.look.stage_tests.show(mut w, s, draw_row)
     let .Some(node) = w.a11y.node(row()) else { assert false; return }
     assert (node.flags & ui.EXPANDED) != 0 && (node.flags & ui.SELECTED) != 0 && (node.flags & ui.CHECKED) == 0
-    assert cleanx.look.stage_tests.spoken(w, row()).starts_with("Vidéos, dossier, 4,0\u{a0}Kio, coché en partie")
+    assert cleanx.look.stage_tests.spoken(w, row()).starts_with("Vidéos, dossier, 4,1\u{a0}Ko, coché en partie")
 }
 
 test "a very deep row in a narrow list keeps its columns apart and its name inside" {
