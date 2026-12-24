@@ -3,6 +3,15 @@ namespace cleanx.scan
 pub linear struct Folder {
     priv handle: i32
     priv mount: u64
+    priv id: cleanx.core.Identity
+    priv keeps: Keeps = .Nothing
+}
+
+@derive(Copy, Eq, Show)
+priv enum Keeps {
+    Nothing
+    EntriesOfOthers { me: u32 }
+    Everything
 }
 
 pub linear struct Root {
@@ -36,6 +45,7 @@ pub struct Blocked {
 pub struct Listing {
     pub entries: Vec<cleanx.core.Entry> = []
     pub blocked: Vec<Blocked> = []
+    pub kept: Vec<cleanx.core.Identity> = []
     pub errno: Option<i32> = .None
     priv records: std.bytes.Bytes = std.bytes.Bytes.new()
     priv cursor: std.os.DirCursor = std.os.DirCursor.new()
@@ -44,6 +54,7 @@ pub struct Listing {
 pub fn Listing.clear(mut l: Listing) {
     l.entries.clear()
     l.blocked.clear()
+    l.kept.clear()
     l.errno = .None
     l.cursor = std.os.DirCursor.new()
 }
@@ -54,5 +65,6 @@ pub shareable service Source {
     fn reach(path: [u8], expect: Option<cleanx.core.Identity>) -> Root fails { ScanFailure }
     fn open(parent: Folder, name: [u8]) -> Folder fails { SourceError }
     fn read(folder: Folder, mut into: Listing) -> bool
+    fn lets_go(folder: Folder) -> bool
     fn close(move folder: Folder)
 }

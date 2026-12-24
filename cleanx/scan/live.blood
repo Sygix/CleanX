@@ -4,7 +4,10 @@ priv const HANDLES_LEFT_TO_THE_APP: u64 = 128
 priv const RECORD_BYTES: u64 = 32_768
 priv const PATH_BYTES: u64 = 4096
 priv const STATX_MNT_ID: u32 = 0x1000
-priv const STATX_MASK: u32 = std.os.STATX_LITE | STATX_MNT_ID
+priv const W_OK: i32 = 2
+priv const STATX_OWNER: u32 = 0xA
+priv const STATX_MASK: u32 = std.os.STATX_LITE | STATX_MNT_ID | STATX_OWNER
+priv const FOLDER_MASK: u32 = std.os.STATX_INO | STATX_MNT_ID | STATX_OWNER
 priv const AT_NO_AUTOMOUNT: i32 = 0x800
 priv const STATX_FLAGS: i32 = std.os.AT_SYMLINK_NOFOLLOW | std.os.AT_STATX_DONT_SYNC | AT_NO_AUTOMOUNT
 
@@ -60,19 +63,19 @@ priv fn resolved_path(dir: std.os.DirFd) -> Vec<u8> needs { std.os.Libc } fails 
     path
 }
 
-priv struct Inspected { mount: u64, entry: cleanx.core.Entry }
+priv struct Inspected { mount: u64, keeps: Keeps, entry: cleanx.core.Entry }
 
 priv fn inspect(dir: std.os.DirFd) -> Inspected needs { std.os.Libc } fails { std.os.Errno, ScanFailure } {
     if dir.is_linux_kernfs() { fail ScanFailure.VirtualFileSystem }
     let stat = std.os.zero_statx()
     dir.statx_self(STATX_MASK, mut stat)?
     if stat.mask & STATX_MNT_ID == 0 { fail std.os.Errno { code: std.os.ENOSYS } }
-    Inspected { mount: mount_id(stat), entry: measured(stat, []) }
+    Inspected { mount: mount_id(stat), keeps: keeps_of(stat, std.os.current_euid()), entry: measured(stat, []) }
 }
 
 priv fn root_of(move dir: std.os.DirFd, seen: Inspected, move path: Vec<u8>) -> Root {
     let entry = cleanx.core.Entry { name: path.clone(), ..seen.entry.clone() }
-    Root { folder: Folder { handle: std.os.DirFd.into_raw(move dir), mount: seen.mount }, path, entry }
+    Root { folder: Folder { handle: std.os.DirFd.into_raw(move dir), mount: seen.mount, id: entry.id, keeps: seen.keeps }, path, entry }
 }
 
 priv fn open_root(path: [u8]) -> Root needs { std.os.Libc } fails { std.os.Errno, ScanFailure } {
@@ -87,13 +90,14 @@ priv fn open_below(parent: std.os.DirFd, mount: u64, name: [u8]) -> Folder needs
     let dir = parent.open_dir_at_nofollow_bytes(name)?
     errdefer std.os.DirFd.close_quiet(move dir)
     let stat = std.os.zero_statx()
-    dir.statx_self(STATX_MNT_ID, mut stat)?
+    dir.statx_self(FOLDER_MASK, mut stat)?
     if mount_id(stat) != mount { fail SourceError.MountPoint }
-    Folder { handle: std.os.DirFd.into_raw(move dir), mount }
+    let keeps = keeps_of(stat, std.os.current_euid())
+    Folder { handle: std.os.DirFd.into_raw(move dir), mount, id: cleanx.core.Identity { dev: stat.dev(), ino: stat.ino }, keeps }
 }
 
 priv fn record(
-    dir: std.os.DirFd, mount: u64, found: std.os.RawDirent, mut stat: std.os.StatxBuf, mut into: Listing,
+    dir: std.os.DirFd, mount: u64, keeps: Keeps, found: std.os.RawDirent, mut stat: std.os.StatxBuf, mut into: Listing,
 ) needs { std.os.Libc } {
     let errno = try {
         dir.statx_in(into.records, found.name_off, found.name_len, STATX_FLAGS, STATX_MASK, mut stat)?
@@ -116,15 +120,17 @@ priv fn record(
         into.blocked.push(Blocked { entry, reason: .MountPoint })
         into.entries.push(unmeasured(kind_of_mode(stat.mode), move name))
     } else {
-        into.entries.push(measured(stat, move name))
+        let measure = measured(stat, move name)
+        if is_kept(keeps, stat) { into.kept.push(measure.id) }
+        into.entries.push(measure)
     }
 }
 
-priv fn read_records(dir: std.os.DirFd, mount: u64, mut into: Listing) -> bool needs { std.os.Libc } fails { std.os.Errno } {
+priv fn read_records(dir: std.os.DirFd, folder: Folder, mut into: Listing) -> bool needs { std.os.Libc } fails { std.os.Errno } {
     if !into.cursor.read_chunk(dir, mut into.records, RECORD_BYTES)? { return false }
     let stat = std.os.zero_statx()
     while into.cursor.next_in_chunk(into.records)? is .Some(found) {
-        record(dir, mount, found, mut stat, mut into)
+        record(dir, folder.mount, folder.keeps, found, mut stat, mut into)
     }
     true
 }
@@ -158,12 +164,18 @@ pub layer Source.Live: Source needs { std.os.Libc } {
     fn read(folder: Folder, mut into: Listing) -> bool {
         let dir = std.os.DirFd.from_raw(folder.handle)
         defer { let _ = std.os.DirFd.into_raw(move dir) }
-        try { read_records(dir, folder.mount, mut into)? } catch {
+        try { read_records(dir, folder, mut into)? } catch {
             std.os.Errno { code } => {
                 into.errno = .Some(code)
                 false
             },
         }
+    }
+
+    fn lets_go(folder: Folder) -> bool {
+        let dir = std.os.DirFd.from_raw(folder.handle)
+        defer { let _ = std.os.DirFd.into_raw(move dir) }
+        dir.access_bytes(b".", W_OK | std.os.X_OK)
     }
 
     fn close(move folder: Folder) {

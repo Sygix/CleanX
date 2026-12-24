@@ -1,0 +1,93 @@
+namespace cleanx.scan
+
+priv const IS_IMMUTABLE: u64 = 0x10
+priv const IS_APPEND_ONLY: u64 = 0x20
+priv const IS_STICKY: u16 = 0o1000
+
+@inline
+priv fn is_frozen(stat: std.os.StatxBuf) -> bool { stat.attributes & (IS_IMMUTABLE | IS_APPEND_ONLY) != 0 }
+
+priv fn keeps_of(folder: std.os.StatxBuf, me: Option<u32>) -> Keeps {
+    if is_frozen(folder) { return .Everything }
+    let .Some(user) = me else { return .Nothing }
+    if folder.mode & IS_STICKY == 0 || user == 0 || user == folder.uid { return .Nothing }
+    .EntriesOfOthers { me: user }
+}
+
+@inline
+priv fn is_kept(keeps: Keeps, entry: std.os.StatxBuf) -> bool {
+    if is_frozen(entry) { return true }
+    match keeps {
+        .Nothing => false,
+        .EntriesOfOthers { me } => entry.uid != me,
+        .Everything => true,
+    }
+}
+
+priv const MAX_NOTED: u64 = 1000
+
+priv struct Noted { count: u64 = 0, ids: Vec<cleanx.core.Identity> = [] }
+
+priv fn tally_kept(mut n: Noted, id: cleanx.core.Identity) {
+    n.count += 1
+    if n.ids.len() < MAX_NOTED { n.ids.push(id) }
+}
+
+priv layer Watched(move noted: std.sync.Shared<std.sync.Mutex<Noted>>): Source needs { Source } {
+    fn read(folder: Folder, mut into: Listing) -> bool {
+        let entries_seen = into.entries.len()
+        let kept_seen = into.kept.len()
+        let more = Source.read(folder, mut into)
+        let is_locked = entries_seen == 0 && into.entries.len() > 0 && !Source.lets_go(folder)
+        if is_locked || into.kept.len() > kept_seen {
+            noted.with_mutex { mut n =>
+                if is_locked { tally_kept(mut n, folder.id) }
+                for at in kept_seen..into.kept.len() { tally_kept(mut n, into.kept[at]) }
+            }
+        }
+        more
+    }
+    ..
+}
+
+pub struct SecondLook {
+    pub outcome: Outcome
+    pub kept: u64
+    pub example: Option<Vec<u8>>
+}
+
+priv fn one_among(tree: cleanx.core.Tree, ids: Vec<cleanx.core.Identity>) -> Option<Vec<u8>> {
+    let wanted: Set<cleanx.core.Identity> = Set.new()
+    for id in ids { let _ = wanted.insert(id) }
+    if wanted.len() == 0 { return .None }
+    let pending: Vec<cleanx.core.NodeId> = [cleanx.core.ROOT]
+    while pending.try_pop() is .Some(id) {
+        if wanted.contains(tree.identity(id)) { return .Some(tree.path(id)) }
+        for child in tree.children(id) { pending.push(child) }
+    }
+    .None
+}
+
+priv fn is_refused(gap: cleanx.core.Gap) -> bool {
+    if gap is .Unreadable { errno } { errno == std.os.EACCES || errno == std.os.EPERM } else { false }
+}
+
+priv fn look_of(move outcome: Outcome, noted: Noted) -> SecondLook {
+    let kept = noted.count
+    let example: Option<Vec<u8>> = match outcome {
+        .Complete(tree) | .Partial(tree) => {
+            let refused = [id for id in tree.unreadable() if is_refused(tree.gap(id))]
+            kept += refused.len()
+            if refused.is_empty() { one_among(tree, noted.ids) } else { .Some(tree.path(refused[0])) }
+        },
+        _ => .None,
+    }
+    SecondLook { outcome, kept, example }
+}
+
+pub fn look_again(path: [u8], opts: ScanOptions, progress: Progress) -> SecondLook needs { Source, std.tasks.Tasks } {
+    let noted: std.sync.Shared<std.sync.Mutex<Noted>> = std.sync.Shared.new_mutex(Noted {})
+    defer std.sync.Shared.release_mutex(move noted)
+    let outcome = provide { Watched(noted.share()) } { run(path, opts, progress) }
+    look_of(move outcome, noted.with_mutex { mut n => std.mem.replace(mut n, Noted {}) })
+}

@@ -1,0 +1,27 @@
+namespace cleanx.cleanup
+
+priv fn is_locked(item: Item, how: cleanx.platform.Parting) -> bool needs { cleanx.platform.Rights } {
+    try { !cleanx.platform.Rights.may_part(item.path, item.expect, how)? } catch {
+        cleanx.platform.EntryError.Os { errno } => errno == std.os.EACCES || errno == std.os.EPERM
+        cleanx.platform.EntryError.Changed | cleanx.platform.EntryError.HoldsMount | cleanx.platform.EntryError.Unsupported
+        | cleanx.platform.EntryError.Displaced { .. } => false
+    }
+}
+
+pub fn locked_items(items: [Item], mode: Mode) -> Vec<RefusedItem> needs { cleanx.platform.Rights } {
+    let how: cleanx.platform.Parting = if mode == .Trash { .Moved } else { .Erased }
+    [RefusedItem { id: item.id, why: .Locked } for item in items if is_locked(item, how)]
+}
+
+pub fn Plan.refuse(mut p: Plan, tree: cleanx.core.Tree, refused: Vec<RefusedItem>) {
+    let known: Set<cleanx.core.NodeId> = Set.new()
+    for item in p.accepted { let _ = known.insert(item.id) }
+    let gone: Set<cleanx.core.NodeId> = Set.new()
+    for one in refused {
+        if known.contains(one.id) && gone.insert(one.id) { p.rejected.push(one.clone()) }
+    }
+    p.accepted.retain { item => !gone.contains(item.id) }
+    p.rejected.sort_by { a, b => a.id.ix.cmp(b.id.ix) }
+    let kept = [item.id for item in p.accepted]
+    p.freeable = tree.reclaimable(kept)
+}

@@ -1,0 +1,54 @@
+namespace cleanx.platform
+
+priv fn seen(path: str) -> Expected needs { std.sys.Fs } fails { std.sys.IoError } {
+    let st = std.sys.Fs.lstat(path)?
+    Expected { dev: st.dev, ino: st.inode, dir: st.kind is .Dir }
+}
+
+priv fn may(path: str, how: Parting) -> bool needs { Rights, std.sys.Fs } fails { EntryError, std.sys.IoError } {
+    Rights.may_part(std.bytes.of_str(path), seen(path)?, how)?
+}
+
+test "an entry may leave only a folder the user can change, and a folder must itself be writable to move" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc, Rights.Live } {
+        if std.os.current_euid() == .Some(0) { return }
+        let tmp = std.r#test.TempDir.with_prefix("rights")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        std.sys.Fs.make_dir_all(tmp.join("home/inner")?)?
+        std.sys.write_text(tmp.join("home/f")?, "f")?
+        let home = std.os.DirFd.open_dir_bytes(std.bytes.of_str(tmp.join("home")?))?
+        defer std.os.DirFd.close_quiet(move home)
+        let inner = std.os.DirFd.open_dir_bytes(std.bytes.of_str(tmp.join("home/inner")?))?
+        defer std.os.DirFd.close_quiet(move inner)
+        for how in [Parting.Moved, .Erased] { assert may(tmp.join("home/f")?, how)? && may(tmp.join("home/inner")?, how)? }
+        std.os.fchmod(inner.raw_fd(), 0o500)?
+        assert !may(tmp.join("home/inner")?, .Moved)? && may(tmp.join("home/inner")?, .Erased)?
+        std.os.fchmod(inner.raw_fd(), 0o700)?
+        std.os.fchmod(home.raw_fd(), 0o500)?
+        for how in [Parting.Moved, .Erased] { assert !may(tmp.join("home/f")?, how)? && !may(tmp.join("home/inner")?, how)? }
+        std.os.fchmod(home.raw_fd(), 0o700)?
+        let other = seen(tmp.join("home/inner")?)?
+        let replaced = try Rights.may_part(std.bytes.of_str(tmp.join("home/f")?), other, .Moved)
+        assert replaced is .Err(.Changed)
+    }
+}
+
+priv fn stat_with(mode: u16, uid: u32, attributes: u64) -> std.os.StatxBuf {
+    let stat = std.os.zero_statx()
+    stat.mode = mode
+    stat.uid = uid
+    stat.attributes = attributes
+    stat
+}
+
+test "a sticky folder lets go only of the user's entries, and frozen entries never go" {
+    let sticky = stat_with(0o041777, 0, 0)
+    let plain = stat_with(0o040777, 0, 0)
+    let theirs = stat_with(0o100666, 8, 0)
+    assert !lets_go(sticky, theirs, .Some(7)) && lets_go(sticky, theirs, .Some(8)) && lets_go(sticky, theirs, .Some(0))
+    assert lets_go(plain, theirs, .Some(7)) && lets_go(stat_with(0o041777, 7, 0), theirs, .Some(7))
+    for frozen in [IS_IMMUTABLE, IS_APPEND_ONLY] {
+        assert !lets_go(plain, stat_with(0o100666, 7, frozen), .Some(7))
+        assert !lets_go(stat_with(0o040777, 0, frozen), theirs, .Some(0))
+    }
+}

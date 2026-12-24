@@ -1,0 +1,52 @@
+namespace cleanx.platform
+
+@derive(Copy, Eq, Show)
+pub enum Parting { Moved, Erased }
+
+pub shareable service Rights {
+    fn may_part(path: [u8], expect: Expected, how: Parting) -> bool fails { EntryError };
+}
+
+pub layer Rights.Live: Rights needs { std.os.Libc } {
+    fn may_part(path: [u8], expect: Expected, how: Parting) -> bool fails { EntryError } {
+        if !(std.os.target() is .Linux) { fail .Unsupported }
+        let place = place_of(path)?
+        let parent = open_parent(place)?
+        defer std.os.DirFd.close_quiet(move parent)
+        refuse_changed(parent, leaf_of(place), expect)?
+        try { is_free(parent, leaf_of(place), expect.dir && how == .Moved)? } catch {
+            std.os.Errno { code } => fail .Os { errno: code }
+        }
+    }
+}
+
+pub layer Rights.Memory(move kept: Vec<Vec<u8>>): Rights {
+    fn may_part(path: [u8], expect: Expected, how: Parting) -> bool fails { EntryError } { !kept.any({ one => one.view_of().eq(path) }) }
+}
+
+priv const W_OK: i32 = 2
+priv const STATX_OWNER: u32 = 0xA
+priv const IS_STICKY: u16 = 0o1000
+priv const IS_IMMUTABLE: u64 = 0x10
+priv const IS_APPEND_ONLY: u64 = 0x20
+
+priv fn is_frozen(stat: std.os.StatxBuf) -> bool { stat.attributes & (IS_IMMUTABLE | IS_APPEND_ONLY) != 0 }
+
+priv fn lets_go(folder: std.os.StatxBuf, entry: std.os.StatxBuf, me: Option<u32>) -> bool {
+    if is_frozen(folder) || is_frozen(entry) { return false }
+    let .Some(user) = me else { return true }
+    folder.mode & IS_STICKY == 0 || user == 0 || user == folder.uid || user == entry.uid
+}
+
+priv fn is_free(parent: std.os.DirFd, leaf: [u8], must_be_writable: bool) -> bool needs { std.os.Libc } fails { std.os.Errno } {
+    if !parent.access_bytes(b".", W_OK | std.os.X_OK) { return false }
+    if must_be_writable && !parent.access_bytes(leaf, W_OK) { return false }
+    let folder = std.os.zero_statx()
+    parent.statx_self(STATX_OWNER, mut folder)?
+    let entry = std.os.zero_statx()
+    let name = std.bytes.Bytes.new()
+    name.push_bytes(leaf)
+    name.push_byte(0)
+    parent.statx_in(name, 0, leaf.len(), std.os.AT_SYMLINK_NOFOLLOW, STATX_OWNER, mut entry)?
+    lets_go(folder, entry, std.os.current_euid())
+}

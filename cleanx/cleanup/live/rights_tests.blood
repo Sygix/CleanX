@@ -1,0 +1,52 @@
+namespace cleanx.cleanup.live
+
+bundle Everything = {
+    std.sys.Host, std.os.Libc, cleanx.platform.PlatformSys, std.tasks.PoolTasks, cleanx.scan.Source.Live, cleanx.platform.Rights.Live
+}
+
+priv struct Drawn { folders: Vec<str>, modes: Vec<u32> }
+
+priv fn draw_folders(base: str, mut t: std.Tape) -> Drawn needs { std.sys.Fs } fails { std.sys.IoError } {
+    let drawn = Drawn { folders: [base.clone()], modes: [0o700] }
+    for at in 1..1 + t.pick(7) {
+        let folder = "${drawn.folders[t.pick(drawn.folders.len())]}/d$at"
+        std.sys.Fs.make_dir_all(folder)?
+        if t.pick(3) > 0 { std.sys.write_text("$folder/f", "text")? }
+        drawn.folders.push(folder)
+        drawn.modes.push([0o700u32, 0o700, 0o700, 0o500, 0o600, 0o300, 0][t.pick(7)])
+    }
+    drawn
+}
+
+priv fn close_all(move handles: Vec<std.os.DirFd>) needs { std.os.Libc } {
+    handles.drain_with { move h => std.os.DirFd.close_quiet(move h) }
+}
+
+test "a folder is refused before anything is erased when it could not be erased whole" {
+    provide { Everything } {
+        if std.os.current_euid() == .Some(0) { return }
+        verify.property(seed: 71, trials: 200) { mut t =>
+            let tmp = std.r#test.TempDir.with_prefix("whole")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            let top = tmp.join("top")?
+            std.sys.Fs.make_dir_all(top)?
+            let drawn = draw_folders(top, mut t)?
+            let handles: Vec<std.os.DirFd> = Vec.new_linear()
+            defer close_all(move handles)
+            for folder in drawn.folders { handles.push_linear(std.os.DirFd.open_dir_bytes(std.bytes.of_str(folder))?) }
+            for at in 0..handles.len_linear() { std.os.fchmod(handles[at].raw_fd(), drawn.modes[at])? }
+            let place = std.bytes.of_str(top)
+            let st = std.sys.Fs.lstat(top)?
+            let expect = cleanx.platform.Expected { dev: st.dev, ino: st.inode, dir: true }
+            let progress = cleanx.scan.Progress.new()
+            defer progress.close()
+            let is_free = cleanx.platform.Rights.may_part(place, expect, .Erased)?
+                && cleanx.scan.look_again(place, cleanx.scan.ScanOptions {}, progress).kept == 0
+            let report = cleanx.platform.RemoveReport.new()
+            provide { cleanx.platform.Remover.Live } { cleanx.platform.Remover.remove(place, expect, mut report)? }
+            for at in 0..handles.len_linear() { std.os.fchmod(handles[at].raw_fd(), 0o700)? }
+            let is_seen = !drawn.modes.any({ mode => mode & 0o400 == 0 })
+            if is_free || is_seen { is_free == (report.failed == 0) } else { true }
+        }
+    }
+}

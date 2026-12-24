@@ -44,7 +44,6 @@ priv const PATIENCE_NS: u64 = 2_000_000_000
 priv struct Gate { arrived: std.sync.Channel<u64>, opened: std.sync.Channel<u64> }
 
 priv layer DeadDisk(gate: Gate): cleanx.scan.Source needs { cleanx.scan.Source } {
-    fn handle_limit() -> u64 { cleanx.scan.Source.handle_limit() }
     fn root(path: [u8]) -> cleanx.scan.Root fails { cleanx.scan.ScanFailure } {
         if path.eq(b"/dead") {
             let _ = gate.arrived.send(1)
@@ -52,14 +51,7 @@ priv layer DeadDisk(gate: Gate): cleanx.scan.Source needs { cleanx.scan.Source }
         }
         cleanx.scan.Source.root(path)?
     }
-    fn reach(path: [u8], expect: Option<cleanx.core.Identity>) -> cleanx.scan.Root fails { cleanx.scan.ScanFailure } {
-        cleanx.scan.Source.reach(path, expect)?
-    }
-    fn open(parent: cleanx.scan.Folder, name: [u8]) -> cleanx.scan.Folder fails { cleanx.scan.SourceError } {
-        cleanx.scan.Source.open(parent, name)?
-    }
-    fn read(folder: cleanx.scan.Folder, mut into: cleanx.scan.Listing) -> bool { cleanx.scan.Source.read(folder, mut into) }
-    fn close(move folder: cleanx.scan.Folder) { cleanx.scan.Source.close(move folder) }
+    ..
 }
 
 test "a scan stuck on a dead disk leaves room for the next one, and three of them are reported" {

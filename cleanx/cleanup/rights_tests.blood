@@ -1,0 +1,26 @@
+namespace cleanx.cleanup
+
+test "an item refused after the plan is no longer erased nor counted, and the others are" {
+    let sketches: Vec<Sketch> = [
+        Sketch { parent: 0, name: b"", ino: 1 }
+        Sketch { parent: 0, name: b"kept", ino: 2 }
+        Sketch { parent: 1, name: b"f", dir: false, ino: 3, disk: 500 }
+        Sketch { parent: 0, name: b"free", ino: 4, disk: 30 }
+    ]
+    let built = build(b"/data", sketches)
+    let made = plan(built.tree, [built.ids[1], built.ids[3]], linux(Safe {}))
+    provide { cleanx.platform.Rights.Memory([b"/data/kept"]) } {
+        for mode in [Mode.Trash, .Permanent] {
+            assert locked_items(made.items(), mode) == [RefusedItem { id: built.ids[1], why: .Locked }]
+        }
+    }
+    let why: Refusal = .HoldsLocked { count: 2, example: b"/data/kept/f" }
+    let twice: Vec<RefusedItem> = [
+        RefusedItem { id: built.ids[1], why: why.clone() }, RefusedItem { id: built.ids[1], why: .Locked }
+        RefusedItem { id: cleanx.core.NodeId { ix: 90 }, why: .Locked }
+    ]
+    made.refuse(built.tree, twice)
+    assert [item.id for item in made.items()] == [built.ids[3]]
+    assert made.refused().to_vec() == [RefusedItem { id: built.ids[1], why }]
+    assert made.reclaimable() == 30
+}

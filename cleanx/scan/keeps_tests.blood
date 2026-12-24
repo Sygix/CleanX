@@ -1,0 +1,94 @@
+namespace cleanx.scan
+
+test "the second look counts what the disk will not let go, and names one of them" {
+    provide { std.tasks.PoolTasks } {
+        verify.property(seed: 61, trials: 150) { mut t =>
+            let sketches = draw_disk(mut t, 40)
+            let tree = as_memory(sketches)
+            let expected_tree = as_tree(sketches)
+            let expected_kept: u64 = 0
+            let names: Vec<Vec<u8>> = []
+            for i in 0..expected_tree.len() {
+                let node = cleanx.core.NodeId { ix: i.to_u32() }
+                let at = if i == 0 { 0 } else { sketch_of(sketches, expected_tree.name(node)) }
+                let is_filled = expected_tree.kind(node) is .Dir && !(sketches[at].blocked is .Some(_))
+                    && sketches.any({ s => s.parent == at && s.entry.id != sketches[at].entry.id })
+                if is_filled && t.pick(8) == 0 {
+                    tree.lock(at)
+                    expected_kept += 1
+                    names.push(expected_tree.path(node))
+                }
+                if i > 0 && t.pick(8) == 0 {
+                    tree.keep(at)
+                    expected_kept += 1
+                    names.push(expected_tree.path(node))
+                }
+                if expected_tree.gap(node) is .Unreadable { errno: 13 } {
+                    expected_kept += 1
+                    names.push(expected_tree.path(node))
+                }
+            }
+            let progress = Progress.new()
+            defer progress.close()
+            let look = provide { Source.Memory(tree) } { look_again(b"/fake", ScanOptions {}, progress) }
+            let honest = match look.example { .Some(path) => path_is_kept(names, path, sketches), .None => names.is_empty() }
+            look.kept == expected_kept && honest && describe(look.outcome) == expected(sketches)
+        }
+    }
+}
+
+priv fn sketch_of(sketches: [Sketch], name: [u8]) -> u64 { sketches.find_index({ s => s.entry.name.view_of().eq(name) }) ?? 0 }
+
+priv fn path_is_kept(names: Vec<Vec<u8>>, path: Vec<u8>, sketches: [Sketch]) -> bool {
+    let is_shared = sketches.any({ s => s.entry.nlink > 1 && path.view_of().ends_with(s.entry.name) })
+    is_shared || names.contains(path)
+}
+
+priv fn stat_with(mode: u16, uid: u32, attributes: u64) -> std.os.StatxBuf {
+    let stat = std.os.zero_statx()
+    stat.mode = mode
+    stat.uid = uid
+    stat.attributes = attributes
+    stat
+}
+
+test "a shared folder keeps the entries of others, and a frozen one keeps everything" {
+    let mine = stat_with(0o100644, 7, 0)
+    let theirs = stat_with(0o100644, 8, 0)
+    let sticky = stat_with(0o041777, 0, 0)
+    assert !is_kept(keeps_of(sticky, .Some(7)), mine) && is_kept(keeps_of(sticky, .Some(7)), theirs)
+    assert !is_kept(keeps_of(sticky, .Some(0)), theirs)
+    assert !is_kept(keeps_of(stat_with(0o041777, 7, 0), .Some(7)), theirs)
+    assert !is_kept(keeps_of(stat_with(0o040755, 0, 0), .Some(7)), theirs)
+    for frozen in [IS_IMMUTABLE, IS_APPEND_ONLY] {
+        assert is_kept(keeps_of(stat_with(0o040755, 7, frozen), .Some(7)), mine)
+        assert is_kept(.Nothing, stat_with(0o100644, 7, frozen))
+    }
+}
+
+test "a folder of a real disk that cannot be changed is seen before anything is erased" {
+    provide { LiveDisk } {
+        if std.os.current_euid() == .Some(0) { return }
+        let tmp = std.r#test.TempDir.with_prefix("keeps")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        std.sys.Fs.make_dir_all(tmp.join("free/empty")?)?
+        std.sys.Fs.make_dir_all(tmp.join("free/locked")?)?
+        write(tmp.join("free/f")?, 10)?
+        let empty = std.os.DirFd.open_dir_bytes(std.bytes.of_str(tmp.join("free/empty")?))?
+        defer std.os.DirFd.close_quiet(move empty)
+        let locked = std.os.DirFd.open_dir_bytes(std.bytes.of_str(tmp.join("free/locked")?))?
+        defer std.os.DirFd.close_quiet(move locked)
+        std.os.fchmod(empty.raw_fd(), 0o500)?
+        std.os.fchmod(locked.raw_fd(), 0o500)?
+        let root = std.bytes.of_str(tmp.path())
+        let progress = Progress.new()
+        defer progress.close()
+        assert look_again(root, ScanOptions {}, progress).kept == 0
+        std.os.fchmod(locked.raw_fd(), 0o700)?
+        write(tmp.join("free/locked/g")?, 10)?
+        std.os.fchmod(locked.raw_fd(), 0o500)?
+        let look = look_again(root, ScanOptions {}, progress)
+        std.os.fchmod(locked.raw_fd(), 0o700)?
+        assert look.kept == 1 && look.example == .Some(std.bytes.of_str(tmp.join("free/locked")?))
+    }
+}

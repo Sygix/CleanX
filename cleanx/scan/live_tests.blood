@@ -151,7 +151,7 @@ test "a file that disappears after it was listed is left out" {
         let .Some(found) = listing.cursor.next_in_chunk(listing.records)? else { fail NotFound {} }
         std.sys.Fs.remove(tmp.join("gone")?)?
         let stat = std.os.zero_statx()
-        record(dir, 0, found, mut stat, mut listing)
+        record(dir, 0, .Nothing, found, mut stat, mut listing)
         assert listing.entries.is_empty() && listing.errno is .None && listing.blocked.is_empty()
     }
 }

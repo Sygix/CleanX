@@ -13,6 +13,8 @@ pub enum Refusal {
     NotInTree
     UnclearPath
     Protected { what: Protected, relation: Relation, at: Vec<u8> }
+    Locked
+    HoldsLocked { count: u64, example: Vec<u8> }
     MountsUnreadable { error: cleanx.platform.PlatformError }
     MountFound
     PlaceUnreadable { at: Vec<u8>, error: cleanx.platform.PlatformError }
