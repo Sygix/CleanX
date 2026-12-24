@@ -1,0 +1,16 @@
+namespace cleanx.app
+
+test "a file belongs to the category of its extension in any case, and to the others when it is unknown" {
+    let expected: [(str, Category); 9] = [
+        ("a.mkv", .Videos), ("b.3GP", .Videos), ("c.tar.Gz", .Archives), ("d.JPEG", .Images), ("e.appimage", .Software)
+        ("f.md", .Documents), ("g.flatpakrepo", .Other), ("h", .Other), (".zip", .Other)
+    ]
+    let b = cleanx.core.Builder.new(b"/data", entry_of("", true, 0, 1))
+    let first = b.add_dir(cleanx.core.ROOT, [entry_of(expected[at].0, false, 1, at + 2) for at in 0u64..9])
+    let tree = b.finish()
+    let tally = tally_of(tree, .Disk)
+    for at in 0u64..9 {
+        let id = cleanx.core.NodeId { ix: first.ix + at.to_u32() }
+        assert "${expected[at].0} ${CATEGORIES[tally.group(id)].label()}" == "${expected[at].0} ${expected[at].1.label()}"
+    }
+}

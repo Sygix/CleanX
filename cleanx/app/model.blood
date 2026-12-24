@@ -69,7 +69,7 @@ pub enum Focus { Stop, List, Elsewhere }
 @derive(Copy, Eq, Show)
 pub struct Stages { pub done: u64, pub total: u64 }
 
-pub const FIRST_LOOK_MS: u64 = 400
+pub const FIRST_LOOK_MS: u64 = 1000
 
 pub struct Walk {
     pub ticket: u64

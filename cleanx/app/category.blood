@@ -35,24 +35,35 @@ priv const KNOWN: [(Category, str); 5] = [
     (.Documents, " pdf doc docx odt ods odp xls xlsx ppt pptx txt md csv epub mobi rtf tex html json xml yaml yml ")
 ]
 
-pub fn category_of(extension: [u8]) -> Category {
-    if extension.is_empty() { return .Other }
-    let wanted = " ${std.text.ascii_lower_str(shown(extension))} "
-    for known in KNOWN {
-        if known.1.contains(wanted) { return known.0 }
-    }
-    .Other
-}
-
 priv fn place_of(category: Category) -> u64 { CATEGORIES.find_index({ known => known == category }) ?? CATEGORIES.len() - 1 }
 
-pub fn tally_of(tree: cleanx.core.Tree, mode: cleanx.core.SizeMode) -> cleanx.core.Tally {
-    let known: Map<Vec<u8>, u64> = Map.new()
-    let extension: Vec<u8> = []
-    tree.tally(CATEGORIES.len(), mode) { id =>
-        extension.clear()
-        for c in cleanx.core.extension(tree.name(id)) { extension.push(std.text.ascii_lower(c)) }
-        let at = known.index_of_slice_opt(extension) ?? known.ensure(extension.clone(), place_of(category_of(extension)))
-        known.values_view()[at]
+priv const LONGEST: u64 = 8
+
+priv fn packed(extension: [u8]) -> u64 {
+    if extension.len() > LONGEST { return 0 }
+    let key: u64 = 0
+    for c in extension { key = key << 8 | std.text.ascii_lower(c).to_u64() }
+    key
+}
+
+priv fn known_places() -> Map<u64, u64> {
+    let places: Map<u64, u64> = Map.new()
+    for known in KNOWN {
+        let key: u64 = 0
+        for c in std.bytes.of_str(known.1) {
+            if c != ' ' {
+                key = key << 8 | c.to_u64()
+                continue
+            }
+            if key != 0 { places.insert(key, place_of(known.0)) }
+            key = 0
+        }
     }
+    places
+}
+
+pub fn tally_of(tree: cleanx.core.Tree, mode: cleanx.core.SizeMode) -> cleanx.core.Tally {
+    let places = known_places()
+    let other = place_of(.Other)
+    tree.tally(CATEGORIES.len(), mode) { id => places.get_cloned(packed(cleanx.core.extension(tree.name(id)))) ?? other }
 }
