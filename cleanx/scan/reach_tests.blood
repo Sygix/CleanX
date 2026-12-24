@@ -1,0 +1,39 @@
+namespace cleanx.scan
+
+priv fn reached(path: str, expect: Option<cleanx.core.Identity>) -> Result<cleanx.core.Entry, ScanFailure> needs { Source } {
+    try {
+        let Root { folder, entry, .. } = Source.reach(std.bytes.of_str(path), expect)?
+        Source.close(move folder)
+        .Ok(entry)
+    } catch { why => .Err(why) }
+}
+
+priv fn identity_at(path: str) -> cleanx.core.Identity needs { std.sys.Fs } fails { std.sys.IoError } {
+    let st = std.sys.Fs.lstat(path)?
+    cleanx.core.Identity { dev: st.dev, ino: st.inode }
+}
+
+test "a folder is reached by its real path and only when it is the expected one" {
+    provide { LiveDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("reach")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        std.sys.Fs.make_dir_all(tmp.join("real/inside")?)?
+        std.sys.Fs.make_dir_all(tmp.join("other/inside")?)?
+        std.os.symlink(tmp.join("real")?, tmp.join("link")?)?
+        write(tmp.join("file")?, 10)?
+        let inside = identity_at(tmp.join("real/inside")?)?
+        let .Ok(found) = reached(tmp.join("real/inside")?, .Some(inside)) else { fail NotFound {} }
+        assert found.id == inside
+        assert reached(tmp.join("real/inside")?, .None).is_ok()
+        assert reached(tmp.join("other/inside")?, .Some(inside)) is .Err(.Changed)
+        assert reached(tmp.join("link/inside")?, .Some(inside)) is .Err(.Changed)
+        assert reached(tmp.join("link")?, .Some(identity_at(tmp.join("real")?)?)) is .Err(.Changed)
+        assert reached(tmp.join("gone")?, .Some(inside)) is .Err(.Changed)
+        assert reached(tmp.join("link/inside")?, .None) is .Err(.NotAFolder)
+        assert reached(tmp.join("gone")?, .None) is .Err(.NotFound)
+        assert reached(tmp.join("file")?, .None) is .Err(.NotAFolder)
+        assert reached("${tmp.path()}/real/../real/inside", .None) is .Err(.Unreadable { errno: 22 })
+        assert reached("real", .None) is .Err(.Unreadable { errno: 22 })
+        assert reached("/proc", .None) is .Err(.VirtualFileSystem)
+    }
+}

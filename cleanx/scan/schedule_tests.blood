@@ -133,7 +133,7 @@ test "progress ends with every entry, byte and error found" (seed: u64, mut t: s
 
 test "a root that cannot be opened fails with its reason" {
     provide { std.tasks.Tasks.Deterministic } {
-        for reason in [ScanFailure.NotFound, .NotAFolder, .Denied, .VirtualFileSystem, .Unreadable { errno: 5 }] {
+        for reason in [ScanFailure.NotFound, .NotAFolder, .Denied, .VirtualFileSystem, .Changed, .Unreadable { errno: 5 }] {
             let tree = MemoryTree.new(folder_entry("/fake"))
             tree.root_failure = .Some(reason)
             assert describe(scan_yielding(tree, 8)) == "failed $reason"

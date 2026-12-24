@@ -60,16 +60,27 @@ priv fn resolved_path(dir: std.os.DirFd) -> Vec<u8> needs { std.os.Libc } fails 
     path
 }
 
-priv fn open_root(path: [u8]) -> Root needs { std.os.Libc } fails { std.os.Errno, ScanFailure } {
-    let dir = std.os.DirFd.open_path_bytes(path, true)?
-    errdefer std.os.DirFd.close_quiet(move dir)
+priv struct Inspected { mount: u64, entry: cleanx.core.Entry }
+
+priv fn inspect(dir: std.os.DirFd) -> Inspected needs { std.os.Libc } fails { std.os.Errno, ScanFailure } {
     if dir.is_linux_kernfs() { fail ScanFailure.VirtualFileSystem }
     let stat = std.os.zero_statx()
     dir.statx_self(STATX_MASK, mut stat)?
     if stat.mask & STATX_MNT_ID == 0 { fail std.os.Errno { code: std.os.ENOSYS } }
+    Inspected { mount: mount_id(stat), entry: measured(stat, []) }
+}
+
+priv fn root_of(move dir: std.os.DirFd, seen: Inspected, move path: Vec<u8>) -> Root {
+    let entry = cleanx.core.Entry { name: path.clone(), ..seen.entry.clone() }
+    Root { folder: Folder { handle: std.os.DirFd.into_raw(move dir), mount: seen.mount }, path, entry }
+}
+
+priv fn open_root(path: [u8]) -> Root needs { std.os.Libc } fails { std.os.Errno, ScanFailure } {
+    let dir = std.os.DirFd.open_path_bytes(path, true)?
+    errdefer std.os.DirFd.close_quiet(move dir)
+    let seen = inspect(dir)?
     let resolved = resolved_path(dir)?
-    let entry = measured(stat, resolved.clone())
-    Root { folder: Folder { handle: std.os.DirFd.into_raw(move dir), mount: mount_id(stat) }, path: resolved, entry }
+    root_of(move dir, seen, resolved)
 }
 
 priv fn open_below(parent: std.os.DirFd, mount: u64, name: [u8]) -> Folder needs { std.os.Libc } fails { std.os.Errno, SourceError } {
@@ -124,6 +135,13 @@ pub layer Source.Live: Source needs { std.os.Libc } {
     fn root(path: [u8]) -> Root fails { ScanFailure } {
         try { open_root(path)? } catch {
             std.os.Errno { code } => fail failure(code),
+            refused => fail refused,
+        }
+    }
+
+    fn reach(path: [u8], expect: Option<cleanx.core.Identity>) -> Root fails { ScanFailure } {
+        try { reach_root(path, expect)? } catch {
+            std.os.Errno { code } => fail if expect is .Some(_) && is_replaced(code) { ScanFailure.Changed } else { failure(code) },
             refused => fail refused,
         }
     }

@@ -14,6 +14,7 @@ pub fn scan_failure_text(why: cleanx.scan.ScanFailure) -> str {
         .NotAFolder => "ce n’est pas un dossier"
         .Denied => "accès refusé"
         .VirtualFileSystem => "ce dossier appartient au système et n’occupe pas de place sur le disque"
+        .Changed => "ce dossier a été remplacé depuis l’analyse"
         .Unreadable { errno } => "lecture impossible (erreur $errno)"
     }
 }

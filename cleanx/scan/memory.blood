@@ -38,6 +38,15 @@ priv fn child_named(t: MemoryTree, parent: u64, name: [u8]) -> Option<u64> {
     .None
 }
 
+priv fn node_at(t: MemoryTree, path: [u8]) -> u64 fails { ScanFailure } {
+    let id: u64 = 0
+    for name in names_of(path)? {
+        let .Some(below) = child_named(t, id, name) else { fail .NotFound }
+        id = below
+    }
+    if t.nodes[id].entry.kind is .Dir { id } else { fail .NotAFolder }
+}
+
 pub layer Source.Memory(move tree: MemoryTree): Source {
     let opened: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
 
@@ -47,6 +56,15 @@ pub layer Source.Memory(move tree: MemoryTree): Source {
         if tree.root_failure is .Some(reason) { fail reason }
         let _ = opened.fetch_add(1, .AcqRel)
         Root { folder: Folder { handle: 0, mount: MEMORY_MOUNT }, path: path.to_vec(), entry: tree.nodes[0].entry.clone() }
+    }
+
+    fn reach(path: [u8], expect: Option<cleanx.core.Identity>) -> Root fails { ScanFailure } {
+        let id = try { node_at(tree, path)? } catch { why => fail if expect is .Some(_) { ScanFailure.Changed } else { why } }
+        let node = tree.nodes[id]
+        if node.blocked is .Some(_) { fail .Denied }
+        if expect is .Some(known) && known != node.entry.id { fail .Changed }
+        let _ = opened.fetch_add(1, .AcqRel)
+        Root { folder: Folder { handle: id.to_i32(), mount: MEMORY_MOUNT }, path: path.to_vec(), entry: node.entry.clone() }
     }
 
     fn open(parent: Folder, name: [u8]) -> Folder fails { SourceError } {

@@ -1,0 +1,43 @@
+namespace cleanx.scan
+
+priv const O_PATH: i32 = 0x20_0000
+
+priv fn names_of(path: [u8]) -> Vec<Vec<u8>> fails { ScanFailure } {
+    if path.len() == 0 || path[0] != '/' || path.find_byte(0, path.len(), 0) < path.len() { fail .Unreadable { errno: std.os.EINVAL } }
+    let names: Vec<Vec<u8>> = []
+    let at: u64 = 1
+    while at <= path.len() {
+        let end = path.find_byte(at, path.len(), '/')
+        let name = path[at..end]
+        if name.eq(b".") || name.eq(b"..") { fail .Unreadable { errno: std.os.EINVAL } }
+        if name.len() > 0 { names.push(name.to_vec()) }
+        at = end + 1
+    }
+    names
+}
+
+priv fn step_into(move from: std.os.DirFd, name: [u8]) -> std.os.DirFd needs { std.os.Libc } fails { std.os.Errno } {
+    defer std.os.DirFd.close_quiet(move from)
+    let fd = from.open_at_bytes(name, O_PATH | std.os.o_directory() | std.os.o_nofollow(), 0)?
+    std.os.DirFd.from_raw(std.os.into_raw(move fd))
+}
+
+priv fn reach_root(path: [u8], expect: Option<cleanx.core.Identity>) -> Root
+    needs { std.os.Libc }
+    fails { std.os.Errno, ScanFailure }
+{
+    let names = names_of(path)?
+    let place = std.os.DirFd.open_path_bytes(b"/", false)?
+    for name in names {
+        let next = step_into(move place, name)?
+        place = move next
+    }
+    defer std.os.DirFd.close_quiet(move place)
+    let dir = place.open_dir_at_nofollow_bytes(b".")?
+    errdefer std.os.DirFd.close_quiet(move dir)
+    let seen = inspect(dir)?
+    if expect is .Some(known) && known != seen.entry.id { fail ScanFailure.Changed }
+    root_of(move dir, seen, path.to_vec())
+}
+
+priv fn is_replaced(errno: i32) -> bool { errno == std.os.ENOENT || errno == std.os.ENOTDIR || errno == std.os.ELOOP }

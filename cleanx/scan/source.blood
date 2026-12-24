@@ -23,6 +23,7 @@ pub enum ScanFailure {
     NotAFolder
     Denied
     VirtualFileSystem
+    Changed
     Unreadable { errno: i32 }
 }
 
@@ -50,6 +51,7 @@ pub fn Listing.clear(mut l: Listing) {
 pub shareable service Source {
     fn handle_limit() -> u64
     fn root(path: [u8]) -> Root fails { ScanFailure }
+    fn reach(path: [u8], expect: Option<cleanx.core.Identity>) -> Root fails { ScanFailure }
     fn open(parent: Folder, name: [u8]) -> Folder fails { SourceError }
     fn read(folder: Folder, mut into: Listing) -> bool
     fn close(move folder: Folder)
