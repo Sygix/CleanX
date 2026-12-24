@@ -1,3 +1,7 @@
+.blood/
+.toolchain/
+/pkg/
+/dist/
 build
 node_modules
 frontend/dist

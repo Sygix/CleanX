@@ -1,0 +1,31 @@
+namespace cleanx.core
+
+@derive(Copy, Eq, Hash, Show)
+pub struct NodeId { pub ix: u32 }
+
+pub const ROOT: NodeId = NodeId { ix: 0 }
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Dir, File, Symlink, Other }
+
+@derive(Copy, Eq, Show)
+pub enum Gap {
+    None
+    Unreadable { errno: i32 }
+    MountPoint
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Identity { pub dev: u64, pub ino: u64 }
+
+pub struct Entry {
+    pub name: Vec<u8>
+    pub kind: Kind
+    pub disk: u64
+    pub apparent: u64
+    pub id: Identity
+    pub nlink: u32 = 1
+}
+
+@derive(Copy, Eq, Show)
+pub enum SizeMode { Disk, Apparent }

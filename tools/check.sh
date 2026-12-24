@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+. tools/env.sh
+[ $# -gt 0 ] || set -- core platform scan cleanup history app
+for p in "$@"; do
+    [ -f "cleanx/$p/package.blood" ] || { echo "no package cleanx/$p" >&2; exit 1; }
+    echo "== $p"
+    blood check "cleanx/$p"
+    blood lint "cleanx/$p"
+    blood test "cleanx/$p"
+done
