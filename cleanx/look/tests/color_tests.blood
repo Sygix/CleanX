@@ -1,0 +1,69 @@
+namespace cleanx.look.color_tests
+
+fn ratio(ink: u32, ground: u32) -> f64 { ui.tokens.contrast_ratio(ink, ground).to_f64() }
+
+test "every text colour is readable on every surface it is written on" {
+    let surfaces = [cleanx.look.PAGE, cleanx.look.CARD, cleanx.look.FLOATING, cleanx.look.RAISED, cleanx.look.SELECTED]
+    for surface in surfaces {
+        for ink in [cleanx.look.TEXT, cleanx.look.QUIET, cleanx.look.CRIMSON_INK] { assert ratio(ink, surface) >= 4.5 }
+    }
+    let banners = [(cleanx.look.WARN, cleanx.look.WARN_SOFT), (cleanx.look.GOOD, cleanx.look.GOOD_SOFT), (cleanx.look.INFO, cleanx.look.INFO_SOFT), (cleanx.look.ERROR, cleanx.look.ERROR_SOFT)]
+    for (ink, soft) in banners {
+        assert ratio(ink, soft) >= 4.5
+        assert ratio(cleanx.look.TEXT, soft) >= 4.5
+    }
+    for fill in [cleanx.look.CRIMSON, cleanx.look.CRIMSON_HOVER, cleanx.look.CRIMSON_PRESS] { assert ratio(cleanx.look.ON_ACCENT, fill) >= 4.5 }
+    for fill in cleanx.look.SERIES { assert ratio(cleanx.look.ink_on(fill), fill) >= 4.5 }
+}
+
+test "every chart fill stands out from the card" {
+    for fill in cleanx.look.SERIES { assert ratio(fill, cleanx.look.CARD) >= 3.0 }
+    for fill in [cleanx.look.CRIMSON, cleanx.look.EMBER, cleanx.look.QUIET] { assert ratio(fill, cleanx.look.CARD) >= 3.0 }
+}
+
+test "surfaces get lighter as they rise" {
+    let steps = [cleanx.look.PAGE, cleanx.look.CARD, cleanx.look.FLOATING, cleanx.look.RAISED, cleanx.look.TRACK]
+    for i in 1..steps.len() { assert ratio(steps[i], 0) > ratio(steps[i - 1], 0) }
+}
+
+priv const NORMAL: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+priv const PROTANOPIA: [f64; 9] = [0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998]
+priv const DEUTERANOPIA: [f64; 9] = [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.01182, 0.04294, 0.968881]
+
+fn linear(channel: u32) -> f64 {
+    let c = (channel & 0xff).to_f64() / 255.0
+    if c <= 0.04045 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) }
+}
+
+fn perceived(rgb: u32, vision: [f64; 9]) -> [f64; 3] {
+    let c = [linear(rgb >> 16), linear(rgb >> 8), linear(rgb)]
+    let seen: [f64; 3] = [0.0; 3]
+    for i in 0..3 {
+        seen[i] = std.f64.max(vision[i * 3] * c[0] + vision[i * 3 + 1] * c[1] + vision[i * 3 + 2] * c[2], 0.0)
+    }
+    let l = std.f64.cbrt(0.4122214708 * seen[0] + 0.5363325363 * seen[1] + 0.0514459929 * seen[2])
+    let m = std.f64.cbrt(0.2119034982 * seen[0] + 0.6806995451 * seen[1] + 0.1073969566 * seen[2])
+    let s = std.f64.cbrt(0.0883024619 * seen[0] + 0.2817188376 * seen[1] + 0.6299787005 * seen[2])
+    [
+        0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s
+        1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s
+        0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+    ]
+}
+
+fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..3 { sum += (a[i] - b[i]) * (a[i] - b[i]) }
+    std.f64.sqrt(sum) * 100.0
+}
+
+test "any two chart colours stay apart with and without red-green colour blindness" {
+    let series = cleanx.look.SERIES
+    for a in 0..6 {
+        for b in a + 1..6 {
+            assert distance(perceived(series[a], NORMAL), perceived(series[b], NORMAL)) >= 12.0
+            assert distance(perceived(series[a], PROTANOPIA), perceived(series[b], PROTANOPIA)) >= 7.0
+            assert distance(perceived(series[a], DEUTERANOPIA), perceived(series[b], DEUTERANOPIA)) >= 7.0
+        }
+    }
+}

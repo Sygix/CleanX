@@ -1,0 +1,61 @@
+namespace cleanx.look
+
+priv fn is_digit(text: str, at: u64) -> bool {
+    let b = text.byte(at)
+    b >= 0x30 && b <= 0x39
+}
+
+priv fn figure_width<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font) -> f32 {
+    let digit = v.measure_text("0", font)
+    let total: f32 = 0.0
+    let at: u64 = 0
+    while at < text.len() {
+        let next = std.text.next_grapheme(text, at)
+        total += if is_digit(text, at) { digit } else { v.measure_text(text[at..next], font) }
+        at = next
+    }
+    total
+}
+
+priv const NUMERALS: [str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+
+priv fn paint_wheel<Msg>(mut v: ui.View<Msg>, turn: f32, at: ui.Rect, font: ui.Font, color: ui.Color) {
+    let face = std.f32.clamp(std.f32.floor(turn), 0.0, 9.0)
+    let past = turn - face
+    let ix = face.to_u64()
+    paint_line(mut v, NUMERALS[ix], ui.Rect.new(at.x, at.y - past * at.h, at.w, at.h), font, color.with_alpha(1.0 - ui.clamp01(past)))
+    if past > 0.0 && ix < 9 {
+        paint_line(mut v, NUMERALS[ix + 1], ui.Rect.new(at.x, at.y + (1.0 - past) * at.h, at.w, at.h), font, color.with_alpha(ui.clamp01(past)))
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Reel { Rolling, Steady }
+
+pub fn figure<Msg>(mut v: ui.View<Msg>, key: str, text: str, reel: Reel, font: ui.Font, color: ui.Color) {
+    let width = std.f32.ceil(figure_width(mut v, text, font)) + 1.0
+    let height = std.f32.ceil(font.size_pt * 1.4)
+    v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        let digit = v.measure_text("0", font)
+        let x: f32 = 0.0
+        let at: u64 = 0
+        while at < text.len() {
+            let next = std.text.next_grapheme(text, at)
+            if is_digit(text, at) {
+                let value = (text.byte(at) - 0x30).to_f32()
+                let turn = match reel {
+                    .Rolling => v.spring("digit ${text.len() - at}", value, ROLL)
+                    .Steady => value
+                }
+                paint_wheel(mut v, turn, ui.Rect.new(x, 0.0, digit + 1.0, height), font, color)
+                x += digit
+            } else {
+                let w = v.measure_text(text[at..next], font)
+                paint_line(mut v, text[at..next], ui.Rect.new(x, 0.0, w + 1.0, height), font, color)
+                x += w
+            }
+            at = next
+        }
+        v.describe(0, text)
+    }
+}

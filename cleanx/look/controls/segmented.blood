@@ -1,0 +1,42 @@
+namespace cleanx.look
+
+priv const SEGMENT_INSET: f32 = 3.0
+
+pub struct Segmented { pub options: Vec<str>, pub selected: u64, pub size: Size = .Medium }
+
+priv fn segment<Msg>(mut v: ui.View<Msg>, control: Segmented, i: u64, width: f32, look: Look, pick: u64 -> Msg) {
+    let chosen = i == control.selected
+    v.stack_ix(i, ui.Box { w: .Fixed { pt: width }, h: .Fill }) { mut v =>
+        let id = v.scope_id().child("hit")
+        let bare = v.style(ui.Style { font: HIDDEN, bg: .Some(ui.Color.clear()), radius: RADIUS_CONTROL - SEGMENT_INSET, pad: ui.Insets.zero(), focus_for: id })
+        v.button_box("hit", control.options[i], .Fill, .Fill, bare, pick(i))
+        v.describe(if chosen { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        if i > 0 { v.on_key(.Left, ui.Mods {}, pick(i - 1)) }
+        if i + 1 < control.options.len() { v.on_key(.Right, ui.Mods {}, pick(i + 1)) }
+        v.stack("face", ui.Box.fill()) { mut v =>
+            let ink = v.spring("ink", if chosen || v.is_hovered(id) { 1.0 } else { 0.0 }, HOVER)
+            let middle = (control.size.control_h() - LINE_H) * 0.5 - SEGMENT_INSET
+            paint_line(mut v, control.options[i], ui.Rect.new(0.0, middle, width, LINE_H), centered(control.size.label()), ui.Color.mix_srgb(look.quiet, look.text, ink))
+        }
+        v.decorative()
+    }
+}
+
+pub fn segmented<Msg>(mut v: ui.View<Msg>, key: str, control: Segmented, width: f32, look: Look, pick: u64 -> Msg) {
+    if control.options.len() == 0 { return }
+    let one = (width - 2.0 * SEGMENT_INSET) / control.options.len().to_f32()
+    let height = control.size.control_h()
+    v.row(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height }, style: v.style(ui.Style {
+        bg: .Some(look.page)
+        border_w: HAIRLINE
+        border: .Some(look.line)
+        radius: RADIUS_CONTROL
+        pad: ui.Insets.all(SEGMENT_INSET)
+    }) }) { mut v =>
+        let x = v.spring("thumb", SEGMENT_INSET + one * control.selected.to_f32(), SLIDE)
+        let thumb = ui.Rect.new(x, SEGMENT_INSET, one, height - 2.0 * SEGMENT_INSET)
+        paint_block(mut v, thumb, look.lift(look.raised, HOVER_LIFT), RADIUS_CONTROL - SEGMENT_INSET)
+        paint_block(mut v, ui.Rect.new(x + one * 0.5 - SPACE_S, height - SEGMENT_INSET - 2.0, SPACE_L, 2.0), look.accent, HAIRLINE)
+        for i in 0..control.options.len() { segment(mut v, control, i, one, look, pick) }
+    }
+}

@@ -1,0 +1,130 @@
+namespace cleanx.look
+
+@derive(Copy, Eq, Show)
+pub enum Series { First, Second, Third, Fourth, Fifth, Rest }
+
+pub const SERIES_COUNT: u64 = 6
+
+pub fn Series.slot(s: Series) -> u64 {
+    match s {
+        .First => 0
+        .Second => 1
+        .Third => 2
+        .Fourth => 3
+        .Fifth => 4
+        .Rest => 5
+    }
+}
+
+const PAGE: u32 = 0x0b0809
+const CARD: u32 = 0x171112
+const RAISED: u32 = 0x2a2022
+const FLOATING: u32 = 0x1f1718
+const LINE: u32 = 0x33282b
+const TRACK: u32 = 0x3a2e31
+const SELECTED: u32 = 0x36151d
+const TEXT: u32 = 0xf5eeec
+const QUIET: u32 = 0xb3a5a4
+const CRIMSON: u32 = 0xdc1f3a
+const CRIMSON_HOVER: u32 = 0xc81a33
+const CRIMSON_PRESS: u32 = 0xa81429
+const CRIMSON_INK: u32 = 0xff8791
+const WINE: u32 = 0x5e1220
+const EMBER: u32 = 0xf0a04b
+const ON_ACCENT: u32 = 0xffffff
+const WARN: u32 = 0xf0a04b
+const WARN_SOFT: u32 = 0x2c1d11
+const GOOD: u32 = 0x86c9a4
+const GOOD_SOFT: u32 = 0x14231b
+const INFO: u32 = 0xa9bfd0
+const INFO_SOFT: u32 = 0x182026
+const ERROR: u32 = 0xff8791
+const ERROR_SOFT: u32 = 0x35141b
+const SERIES: [u32; 6] = [0xdc1f3a, 0xc08343, 0x66927a, 0x92b0c0, 0x8c7dab, 0x716665]
+
+priv const DARK_INK: u32 = 0x140c0d
+
+fn ink_on(fill: u32) -> u32 {
+    if ui.tokens.contrast_ratio(fill, ON_ACCENT) >= 4.5 { ON_ACCENT } else { DARK_INK }
+}
+
+priv fn solid(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+pub struct Look {
+    pub page: ui.Color
+    pub card: ui.Color
+    pub raised: ui.Color
+    pub floating: ui.Color
+    pub line: ui.Color
+    pub track: ui.Color
+    pub selected: ui.Color
+    pub text: ui.Color
+    pub quiet: ui.Color
+    pub accent: ui.Color
+    pub accent_hover: ui.Color
+    pub accent_press: ui.Color
+    pub accent_ink: ui.Color
+    pub accent_deep: ui.Color
+    pub on_accent: ui.Color
+    pub ember: ui.Color
+    pub scrim: ui.Color
+    priv series: [ui.Color; 6]
+    priv series_ink: [ui.Color; 6]
+}
+
+pub fn Look.new() -> Look {
+    let series = [ui.Color.clear(); 6]
+    let series_ink = [ui.Color.clear(); 6]
+    for i in 0..SERIES_COUNT {
+        series[i] = solid(SERIES[i])
+        series_ink[i] = solid(ink_on(SERIES[i]))
+    }
+    Look {
+        page: solid(PAGE)
+        card: solid(CARD)
+        raised: solid(RAISED)
+        floating: solid(FLOATING)
+        line: solid(LINE)
+        track: solid(TRACK)
+        selected: solid(SELECTED)
+        text: solid(TEXT)
+        quiet: solid(QUIET)
+        accent: solid(CRIMSON)
+        accent_hover: solid(CRIMSON_HOVER)
+        accent_press: solid(CRIMSON_PRESS)
+        accent_ink: solid(CRIMSON_INK)
+        accent_deep: solid(WINE)
+        on_accent: solid(ON_ACCENT)
+        ember: solid(EMBER)
+        scrim: ui.Color.from_rgb(PAGE, 0.72)
+        series
+        series_ink
+    }
+}
+
+pub fn Look.fill(look: Look, series: Series) -> ui.Color { look.series[series.slot()] }
+
+pub fn Look.ink(look: Look, series: Series) -> ui.Color { look.series_ink[series.slot()] }
+
+fn opposite(ink: ui.Color) -> ui.Color { solid(if ink == solid(ON_ACCENT) { DARK_INK } else { ON_ACCENT }) }
+
+pub fn Look.heat(look: Look, level: f32) -> ui.Color { ui.Color.mix_srgb(look.ember, look.accent, ui.clamp01(level)) }
+
+fn Look.lift(look: Look, over: ui.Color, amount: f32) -> ui.Color { ui.Color.over_srgb(over, look.text, amount) }
+
+@derive(Copy, Eq, Show)
+pub enum Tone { Neutral, Accent, Info, Success, Warning, Error }
+
+@derive(Copy)
+struct ToneInk { soft: ui.Color, ink: ui.Color }
+
+fn Tone.inks(tone: Tone, look: Look) -> ToneInk {
+    match tone {
+        .Neutral => ToneInk { soft: look.raised, ink: look.quiet }
+        .Accent => ToneInk { soft: look.selected, ink: look.accent_ink }
+        .Info => ToneInk { soft: solid(INFO_SOFT), ink: solid(INFO) }
+        .Success => ToneInk { soft: solid(GOOD_SOFT), ink: solid(GOOD) }
+        .Warning => ToneInk { soft: solid(WARN_SOFT), ink: solid(WARN) }
+        .Error => ToneInk { soft: solid(ERROR_SOFT), ink: solid(ERROR) }
+    }
+}

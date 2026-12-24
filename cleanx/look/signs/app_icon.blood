@@ -1,0 +1,14 @@
+namespace cleanx.look
+
+pub fn app_icon<Msg>(mut v: ui.View<Msg>, key: str, side: f32, look: Look) {
+    v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, style: v.style(ui.Style { bg: .Some(look.raised), radius: side * 0.22 }) }) { mut v =>
+        v.canvas_static("mark", ui.Size { w: side, h: side }) { mut c =>
+            let middle = ui.canvas.Pt.new(side * 0.455, side * 0.5)
+            let body = ui.canvas.StrokeStyle { width: side * 0.2, ink: look.accent }
+            c.arc(middle, side * 0.28, ui.motion.TAU * 0.105, ui.motion.TAU * 0.895, body)
+            let slice = ui.canvas.StrokeStyle { width: side * 0.2, ink: look.text }
+            c.arc(ui.canvas.Pt.new(side * 0.55, side * 0.5), side * 0.28, ui.motion.TAU * -0.07, ui.motion.TAU * 0.07, slice)
+        }
+        v.describe(0, "CleanX")
+    }
+}

@@ -1,0 +1,27 @@
+namespace cleanx.look
+
+pub struct EmptyState { pub sign: Sign, pub tone: Tone = .Neutral, pub title: str, pub detail: str }
+
+priv const DISC: f32 = 56.0
+
+priv fn centered_text<Msg>(mut v: ui.View<Msg>, key: str, text: str, font: ui.Font, color: ui.Color) {
+    let style = v.style(ui.Style { font, color: .Some(color), text_align: .Some(.Center) })
+    v.text_box(key, text, .Fill, .Hug, style)
+}
+
+pub fn empty_state<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, state: EmptyState, action: Option<Action<Msg>>, look: Look) {
+    let inks = state.tone.inks(look)
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_XS, style: v.style(arriving(ui.Style { pad: ui.Insets.all(SPACE_XL) })) }) { mut v =>
+        v.row("sign", ui.Box { w: .Fill, h: .Fixed { pt: DISC + SPACE_S }, justify: .Center }) { mut v =>
+            let disc = v.style(ui.Style { bg: .Some(inks.soft), corners: .Circle })
+            v.row("disc", ui.Box { w: .Fixed { pt: DISC }, h: .Fixed { pt: DISC }, align: .Center, justify: .Center, style: disc }) { mut v =>
+                sign(mut v, "drawing", state.sign, SPACE_XL, inks.ink)
+            }
+        }
+        centered_text(mut v, "title", state.title, TITLE, look.text)
+        centered_text(mut v, "detail", state.detail, BODY, look.quiet)
+        if action is .Some(a) {
+            v.row("actions", ui.Box { w: .Fill, h: .Hug, justify: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: SPACE_M, right: 0.0, bottom: 0.0 } }) }) { mut v => action_button(mut v, "action", a, look) }
+        }
+    }
+}

@@ -1,0 +1,32 @@
+namespace cleanx.look
+
+pub struct Action<Msg> { pub label: str, pub msg: Msg, pub variant: ButtonVariant = .Secondary, pub sign: Option<Sign> = .None }
+
+pub fn action_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, action: Action<Msg>, look: Look) {
+    button(mut v, key, action.label, Button { variant: action.variant, sign: action.sign }, look, action.msg.clone())
+}
+
+@derive(Copy, Eq, Show)
+pub enum BannerVariant { Info, Warning, Error, Success }
+
+fn BannerVariant.tone(variant: BannerVariant) -> Tone {
+    match variant { .Info => .Info, .Warning => .Warning, .Error => .Error, .Success => .Success }
+}
+
+fn BannerVariant.sign(variant: BannerVariant) -> Sign {
+    match variant { .Info => .Info, .Warning => .Warning, .Error => .Stop, .Success => .Check }
+}
+
+pub struct Banner { pub variant: BannerVariant, pub title: str, pub detail: str = "" }
+
+pub fn banner<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, b: Banner, action: Option<Action<Msg>>, look: Look) {
+    let inks = b.variant.tone().inks(look)
+    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_M, align: .Center, style: v.style(arriving(ui.Style { bg: .Some(ui.Color.mix_srgb(look.card, inks.soft, 0.4)), border_w: HAIRLINE, border: .Some(ui.Color.mix_srgb(inks.soft, inks.ink, 0.12)), radius: RADIUS_SURFACE, pad: ui.Insets.xy(SPACE_L, SPACE_M) })) }) { mut v =>
+        sign(mut v, "sign", b.variant.sign(), Size.Large.sign(), inks.ink)
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            write(mut v, "title", b.title, STRONG, inks.ink)
+            if b.detail != "" { write(mut v, "detail", b.detail, BODY, look.text) }
+        }
+        if action is .Some(a) { action_button(mut v, "action", a, look) }
+    }
+}

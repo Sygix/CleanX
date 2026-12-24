@@ -1,0 +1,95 @@
+namespace cleanx.look
+
+@derive(Copy, Eq, Show)
+pub enum Answer { Cancel, Confirm, Acknowledge(bool) }
+
+pub const MAX_LISTED: u64 = 6
+
+priv const LISTED_H: f32 = 24.0
+priv const LISTED_SIZE_W: f32 = 80.0
+
+@derive(Copy, Eq, Show)
+pub enum Erasure { Trash, Permanent { acknowledged: bool } }
+
+pub struct DoomedItem { pub label: str, pub size: u64 }
+
+pub struct Confirmation {
+    pub erasure: Erasure
+    pub items: Vec<DoomedItem>
+    pub reclaimable: u64
+    pub refused: u64 = 0
+}
+
+priv fn Confirmation.dialog(ask: Confirmation) -> Dialog {
+    let what = count_of(ask.items.len(), "élément", "éléments")
+    match ask.erasure {
+        .Trash => Dialog { title: "Mettre $what à la corbeille ?", sign: .Trash }
+        .Permanent { .. } => Dialog { title: "Supprimer définitivement $what ?", sign: .Erase, tone: .Error }
+    }
+}
+
+pub fn confirm_cancel_id(dialog: ui.Id) -> ui.Id {
+    control_id(dialog_body_id(dialog).child("actions"), "cancel")
+}
+
+priv fn listed<Msg>(mut v: ui.View<Msg>, items: [DoomedItem], look: Look) {
+    let shown = std.num.min(items.len(), MAX_LISTED)
+    let hidden = items.len() - shown
+    v.col("items", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { bg: .Some(look.page), radius: RADIUS_CONTROL, pad: ui.Insets.xy(SPACE_M, SPACE_S) }) }) { mut v =>
+        let inner = Size.Medium.dialog_w() - 2.0 * SPACE_XL - 2.0 * SPACE_M
+        let line_y = (LISTED_H - LINE_H) * 0.5
+        for i in 0..shown {
+            let size = cleanx.core.format_bytes(items[i].size)
+            v.stack_ix(i, ui.Box { h: .Fixed { pt: LISTED_H } }) { mut v =>
+                paint_fitted(mut v, items[i].label, ui.Rect.new(0.0, line_y, inner - LISTED_SIZE_W - SPACE_M, LINE_H), BODY, look.text)
+                paint_line(mut v, size, ui.Rect.new(inner - LISTED_SIZE_W, line_y, LISTED_SIZE_W, LINE_H), right(BODY), look.quiet)
+                v.describe(0, "${items[i].label}, $size")
+            }
+        }
+        if hidden > 0 {
+            v.stack("more", ui.Box { h: .Fixed { pt: LISTED_H } }) { mut v =>
+                let more = "et ${count_of(hidden, "autre élément", "autres éléments")}"
+                paint_line(mut v, more, ui.Rect.new(0.0, line_y, inner, LINE_H), BODY, look.quiet)
+                v.describe(0, more)
+            }
+        }
+    }
+}
+
+priv fn stakes<Msg: std.Clone>(mut v: ui.View<Msg>, ask: Confirmation, look: Look, send: Answer -> Msg) {
+    let size = cleanx.core.format_bytes(ask.reclaimable)
+    match ask.erasure {
+        .Trash => write(mut v, "consequence", "Vous pourrez les restaurer. Les $size ne seront libérés qu’une fois la corbeille vidée.", BODY, look.quiet)
+        .Permanent { acknowledged } => {
+            let warning = Banner { variant: .Error, title: "Action irréversible", detail: "Rien n’ira dans la corbeille. $size seront libérés." }
+            banner(mut v, "consequence", warning, .None, look)
+            let state: ui.kit.CheckState = if acknowledged { .Checked } else { .Unchecked }
+            checkbox(mut v, "acknowledge", Checkbox { label: "Je comprends que ces éléments seront perdus", state }, look, send(.Acknowledge(!acknowledged)))
+        }
+    }
+}
+
+priv fn answers<Msg>(mut v: ui.View<Msg>, erasure: Erasure, look: Look, send: Answer -> Msg) {
+    v.row("actions", ui.Box { w: .Fill, h: .Hug, gap: SPACE_S, justify: .End }) { mut v =>
+        button(mut v, "cancel", "Annuler", Button { variant: .Ghost }, look, send(.Cancel))
+        match erasure {
+            .Trash => button(mut v, "confirm", "Mettre à la corbeille", Button { sign: .Some(.Trash) }, look, send(.Confirm))
+            .Permanent { acknowledged } => {
+                let danger = Button { variant: .Danger, state: if acknowledged { .Ready } else { .Disabled } }
+                button(mut v, "confirm", "Supprimer définitivement", danger, look, send(.Confirm))
+            }
+        }
+    }
+}
+
+pub fn confirm_dialog<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, ask: Confirmation, look: Look, send: Answer -> Msg) {
+    let open = open_dialog(mut v, key, ask.dialog(), look, send(.Cancel))
+    listed(mut v, ask.items, look)
+    stakes(mut v, ask, look, send)
+    if ask.refused > 0 {
+        let kept = "${count_of(ask.refused, "élément protégé ne sera pas touché", "éléments protégés ne seront pas touchés")}."
+        write(mut v, "refused", kept, BODY, look.quiet)
+    }
+    answers(mut v, ask.erasure, look, send)
+    close_dialog(mut v, move open)
+}

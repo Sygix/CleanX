@@ -1,0 +1,43 @@
+namespace cleanx.look
+
+const CHECK_SIDE: f32 = 16.0
+
+fn paint_check_box<Msg>(mut v: ui.View<Msg>, x: f32, y: f32, state: ui.kit.CheckState, look: Look) {
+    let at = ui.Rect.new(x, y, CHECK_SIDE, CHECK_SIDE)
+    if state is .Unchecked {
+        paint_block(mut v, at, look.page, SPACE_XS)
+        paint_ring(mut v, at, SPACE_XS, 1.5, look.quiet)
+    } else {
+        paint_block(mut v, at, look.accent, SPACE_XS)
+    }
+}
+
+fn check_sign(state: ui.kit.CheckState) -> Option<Sign> {
+    match state {
+        .Checked => .Some(.Check)
+        .Indeterminate => .Some(.Dash)
+        .Unchecked => .None
+    }
+}
+
+pub struct Checkbox { pub label: str, pub state: ui.kit.CheckState, pub enabled: bool = true }
+
+pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, box: Checkbox, look: Look, move msg: Msg) {
+    v.stack(key, ui.Box { w: .Hug, h: .Fixed { pt: Size.Small.control_h() } }) { mut v =>
+        if box.enabled {
+            let bare = v.style(ui.Style { font: HIDDEN, bg: .Some(ui.Color.clear()), radius: RADIUS_CONTROL, pad: ui.Insets.zero(), focus_for: v.scope_id().child("hit") })
+            v.button_box("hit", box.label, .Fill, .Fill, bare, move msg)
+            v.describe_switch(box.state is .Checked)
+        } else {
+            let _ = move msg
+        }
+        v.row("face", ui.Box { w: .Hug, h: .Fill, gap: SPACE_S, align: .Center, style: v.style(ui.Style { opacity: if box.enabled { 1.0 } else { FAINT } }) }) { mut v =>
+            v.stack("box", ui.Box { w: .Fixed { pt: CHECK_SIDE }, h: .Fixed { pt: CHECK_SIDE } }) { mut v =>
+                paint_check_box(mut v, 0.0, 0.0, box.state, look)
+                if check_sign(box.state) is .Some(which) { sign(mut v, "sign", which, CHECK_SIDE, look.on_accent) }
+            }
+            write(mut v, "label", box.label, BODY, look.text)
+        }
+        if box.enabled { v.decorative() }
+    }
+}

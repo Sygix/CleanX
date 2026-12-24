@@ -1,0 +1,17 @@
+namespace cleanx.look
+
+priv fn turning(speed: f32, still: bool) -> ui.canvas.Drift { if still { .Still } else { .Spin { rad_per_s: speed } } }
+
+pub fn spinner<Msg>(mut v: ui.View<Msg>, key: str, size: Size, ink: ui.Color) {
+    let side = size.sign()
+    let still = is_still(v)
+    v.canvas(key, ui.Size { w: side, h: side }) { mut c, _ =>
+        let middle = ui.canvas.Pt.new(side * 0.5, side * 0.5)
+        let width = side * 0.13
+        let style = ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND, drift: turning(TURN, still) }
+        let radius = (side - width) * 0.5
+        c.arc(middle, radius, 0.0, ui.motion.TAU, ui.canvas.StrokeStyle { width, ink: ink.scale_alpha(0.25) })
+        c.arc(middle, radius, 0.0, ui.motion.TAU * 0.3, style)
+    }
+    v.decorative()
+}

@@ -1,0 +1,95 @@
+namespace cleanx.look
+
+@derive(Copy, Eq, Show)
+pub enum ButtonVariant { Primary, Secondary, Ghost, Danger }
+
+@derive(Copy, Eq, Show)
+pub enum ButtonState { Ready, Busy, Disabled }
+
+@derive(Copy, Eq, Show)
+pub struct Button {
+    pub variant: ButtonVariant = .Secondary
+    pub size: Size = .Medium
+    pub state: ButtonState = .Ready
+    pub sign: Option<Sign> = .None
+}
+
+struct ButtonInk { rest: ui.Color, hover: ui.Color, press: ui.Color, text: ui.Color, border: ui.Color }
+
+fn Button.inks(b: Button, look: Look) -> ButtonInk {
+    let filled = !(b.variant is .Ghost)
+    if b.state is .Disabled && filled {
+        return ButtonInk { rest: look.raised, hover: look.raised, press: look.raised, text: look.quiet, border: look.line }
+    }
+    match b.variant {
+        .Primary | .Danger => ButtonInk { rest: look.accent, hover: look.accent_hover, press: look.accent_press, text: look.on_accent, border: ui.Color.clear() }
+        .Secondary => ButtonInk { rest: look.raised, hover: look.lift(look.raised, HOVER_LIFT), press: look.lift(look.raised, PRESS_LIFT), text: look.text, border: look.line }
+        .Ghost => ButtonInk { rest: ui.Color.clear(), hover: look.raised, press: look.lift(look.raised, HOVER_LIFT), text: look.text, border: ui.Color.clear() }
+    }
+}
+
+pub fn control_id(parent: ui.Id, key: str) -> ui.Id { parent.child(key).child("hit") }
+
+priv fn button_ground<Msg>(mut v: ui.View<Msg>, label: str, b: Button, inks: ButtonInk, move msg: Msg) {
+    let id = v.scope_id().child("hit")
+    let near = v.spring("near", if v.is_hovered(id) { 1.0 } else { 0.0 }, HOVER)
+    let bg = if b.variant is .Ghost { inks.hover.with_alpha(near) } else { ui.Color.mix_srgb(inks.rest, inks.hover, near) }
+    let style = v.style(ui.Style {
+        font: HIDDEN
+        bg: .Some(bg)
+        hover_bg: .Some(bg)
+        pressed_bg: .Some(inks.press)
+        border_w: HAIRLINE
+        border: .Some(inks.border)
+        radius: RADIUS_CONTROL
+        pad: ui.Insets.zero()
+        focus_for: id
+    })
+    v.button_box("hit", label, .Fill, .Fill, style, move msg)
+}
+
+priv fn button_mark<Msg>(mut v: ui.View<Msg>, b: Button, ink: ui.Color, look: Look) {
+    if b.state is .Busy {
+        spinner(mut v, "busy", b.size, ink)
+    } else if b.variant is .Danger {
+        let side = b.size.control_h()
+        let corners = ui.CornerRadii { tl: RADIUS_CONTROL, tr: 0.0, br: 0.0, bl: RADIUS_CONTROL }
+        let cap = v.style(ui.Style { bg: .Some(if b.state is .Disabled { look.track } else { look.text }), radii: .Some(corners) })
+        v.row("cap", ui.Box { w: .Fixed { pt: side }, h: .Fill, align: .Center, justify: .Center, style: cap }) { mut v =>
+            sign(mut v, "sign", b.sign ?? .Erase, b.size.sign(), if b.state is .Disabled { look.quiet } else { look.accent_press })
+        }
+    } else if b.sign is .Some(which) {
+        sign(mut v, "sign", which, b.size.sign(), ink)
+    }
+}
+
+priv fn button_face<Msg>(mut v: ui.View<Msg>, label: str, b: Button, ink: ui.Color, look: Look) {
+    let capped = b.variant is .Danger && !(b.state is .Busy)
+    let pad = b.size.pad_x()
+    v.row("face", ui.Box { w: .Hug, h: .Fill, gap: if capped { pad } else { SPACE_S }, align: .Center, style: v.style(ui.Style {
+        pad: ui.Insets { left: if capped { 0.0 } else { pad }, top: 0.0, right: pad, bottom: 0.0 }
+        opacity: if b.state is .Disabled { FAINT } else { 1.0 }
+    }) }) { mut v =>
+        button_mark(mut v, b, ink, look)
+        write(mut v, "label", label, b.size.label(), ink)
+    }
+}
+
+pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, look: Look, move msg: Msg) {
+    let inks = b.inks(look)
+    v.stack(key, ui.Box { w: .Hug, h: .Fixed { pt: b.size.control_h() } }) { mut v =>
+        if b.state is .Ready {
+            button_ground(mut v, label, b, inks, move msg)
+            button_face(mut v, label, b, inks.text, look)
+            v.decorative()
+        } else {
+            let _ = move msg
+            let fade = if b.state is .Disabled { FAINT } else { 1.0 }
+            let ground = v.style(ui.Style { bg: .Some(inks.rest.scale_alpha(fade)), border_w: HAIRLINE, border: .Some(inks.border), radius: RADIUS_CONTROL })
+            v.rect("ground", ui.Box { w: .Fill, h: .Fill, style: ground })
+            v.decorative()
+            button_face(mut v, label, b, inks.text, look)
+            v.describe(ui.DISABLED, if b.state is .Busy { "en cours" } else { "indisponible" })
+        }
+    }
+}

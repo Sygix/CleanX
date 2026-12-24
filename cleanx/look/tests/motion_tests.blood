@@ -1,0 +1,61 @@
+namespace cleanx.look.motion_tests
+
+priv const MS: u64 = 1_000_000
+
+fn draw_meter(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    v.stack("root", ui.Box.fill()) { mut v => cleanx.look.meter(mut v, "meter", cleanx.look.Meter { value: s.level }, 200.0, s.look) }
+}
+
+fn items(turned: bool) -> Vec<cleanx.look.MapItem> {
+    let sizes: [u64; 4] = if turned { [10, 20, 30, 400] } else { [400, 30, 20, 10] }
+    [cleanx.look.MapItem { label: "fichier", size, series: .First } for size in sizes]
+}
+
+fn draw_map(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    let shown = items(s.level > 0.5)
+    cleanx.look.treemap(mut v, "map", "Carte", shown, s.marks, ui.Size { w: 600.0, h: 400.0 }, s.look) { e => .Map(e) }
+}
+
+fn fill_width(shell: ui.Window) -> f32 {
+    let quads = shell.core.fb.quads
+    std.simd.f32x4.to_array(quads[quads.len() - 1].rect)[2]
+}
+
+fn level_at(mut w: ui.Scene<cleanx.look.stage_tests.Sent>, mut shell: ui.Window, mut s: cleanx.look.stage_tests.Stage, at: u64) -> f32 {
+    w.input_with(mut s, .Tick { now_ns: at }, draw_meter, cleanx.look.stage_tests.note)
+    let _ = w.step_with(s, mut shell, ui.OutlineText {}, draw_meter)
+    fill_width(shell)
+}
+
+test "a bar fills on its way, turns back at once when its value changes and then rests" {
+    let s = cleanx.look.stage_tests.stage()
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(16, 400.0, 100.0)
+    let shell = ui.Window.headless(.Dark)
+    let start = level_at(mut w, mut shell, mut s, MS)
+    assert start == 40.0
+    ui.dispatch_with(mut w, mut s, .Level(1.0), draw_meter, cleanx.look.stage_tests.note)
+    let _ = level_at(mut w, mut shell, mut s, 2 * MS)
+    let rising = level_at(mut w, mut shell, mut s, 80 * MS)
+    assert rising > 60.0 && rising < 200.0 && w.wants_frame()
+    ui.dispatch_with(mut w, mut s, .Level(0.0), draw_meter, cleanx.look.stage_tests.note)
+    let _ = level_at(mut w, mut shell, mut s, 81 * MS)
+    let falling = level_at(mut w, mut shell, mut s, 260 * MS)
+    assert falling < rising
+    ui.dispatch_with(mut w, mut s, .Level(0.5), draw_meter, cleanx.look.stage_tests.note)
+    let _ = level_at(mut w, mut shell, mut s, 261 * MS)
+    let _ = level_at(mut w, mut shell, mut s, 3000 * MS)
+    let rest = level_at(mut w, mut shell, mut s, 3010 * MS)
+    assert rest == 100.0 && !w.wants_frame()
+}
+
+test "a tile can be picked where it is going before it gets there" {
+    let s = cleanx.look.stage_tests.stage()
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(16, 600.0, 400.0)
+    cleanx.look.stage_tests.show(mut w, s, draw_map)
+    ui.dispatch_with(mut w, mut s, .Level(1.0), draw_map, cleanx.look.stage_tests.note)
+    cleanx.look.stage_tests.show(mut w, s, draw_map)
+    assert w.wants_frame()
+    let goal = cleanx.look.tiles(items(true), 600.0, 372.0)[3]
+    w.input_with(mut s, .Down { x: goal.x + goal.w * 0.5, y: goal.y + goal.h * 0.5 }, draw_map, cleanx.look.stage_tests.note)
+    assert s.sent[s.sent.len() - 1] == .Map(.Pick(3))
+}

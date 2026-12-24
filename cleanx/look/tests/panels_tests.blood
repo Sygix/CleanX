@@ -18,11 +18,13 @@ fn draw_everything(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.
 
 fn draw_column(s: cleanx.look.stage_tests.Stage, long: str, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
     cleanx.look.volume_card(mut v, "volume", cleanx.look.VolumeCard { name: long.clone(), place: long.clone(), total: 1000, used: 999, available: 1 }, s.width, s.look, .Pressed)
-    cleanx.look.scan_progress(mut v, "scan", cleanx.look.ScanProgress { place: long.clone(), files: 999_999_999, folders: 9, bytes: 1 << 50, elapsed_ms: 7_199_000, cancelling: s.cancelling }, s.width, s.look, .Pressed)
+    cleanx.look.scan_progress(mut v, "scan", cleanx.look.ScanProgress { place: long.clone(), files: 999_999_999, folders: 9, bytes: 1 << 50, elapsed_ms: 7_199_000, state: s.scan }, s.width, s.look, .Pressed)
     cleanx.look.bar_ranking(mut v, "bars", [cleanx.look.BarItem { label: long.clone(), value: 5, text: "1 023,9 Mio" }], .None, s.width, s.look) { i => .Bar(i) }
     cleanx.look.treemap(mut v, "map", "Carte", [cleanx.look.MapItem { label: long.clone(), size: 5, series: .Rest }], cleanx.look.MapMarks { hovered: .None, selected: .Some(0) }, ui.Size { w: s.width, h: 200.0 }, s.look) { e => .Map(e) }
-    cleanx.look.notice_with_action(mut v, "failed", .Warning, "Échec", long, "Réessayer", s.look, .Pressed)
-    cleanx.look.partial_result(mut v, "partial", 3, s.look, .Pressed)
+    let again = cleanx.look.Action { label: "Réessayer", msg: cleanx.look.stage_tests.Sent.Pressed }
+    cleanx.look.empty_state(mut v, "failed", cleanx.look.EmptyState { sign: .Warning, title: "Échec", detail: long.clone() }, .Some(again), s.look)
+    let show = cleanx.look.Action { label: "Voir", msg: cleanx.look.stage_tests.Sent.Pressed }
+    cleanx.look.banner(mut v, "partial", cleanx.look.Banner { variant: .Warning, title: "Incomplet", detail: "3 dossiers illisibles" }, .Some(show), s.look)
 }
 
 test "no text is wider than its place, whatever the names" {
@@ -41,15 +43,16 @@ test "no text is wider than its place, whatever the names" {
 }
 
 test "every control has a name and answers the keyboard, except a scan already stopping" {
-    for cancelling in [false, true] {
+    let states: [cleanx.look.ScanState; 2] = [.Running, .Cancelling]
+    for state in states {
         let s = cleanx.look.stage_tests.stage()
-        s.cancelling = cancelling
+        s.scan = state
         let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(128, 1000.0, 1200.0)
         cleanx.look.stage_tests.show(mut w, s, draw_everything)
         let root = ui.key("root").child("page")
-        let cancel = root.child("scan").child("head").child("cancel")
-        let controls = [root.child("volume").child("head").child("scan"), root.child("failed").child("actions").child("action"), root.child("partial").child("show"), cancel]
-        let live: u64 = if cancelling { 3 } else { 4 }
+        let cancel = cleanx.look.control_id(root.child("scan").child("facts").child("head"), "cancel")
+        let controls = [cleanx.look.control_id(root.child("volume").child("head"), "scan"), cleanx.look.control_id(root.child("failed").child("actions"), "action"), cleanx.look.control_id(root.child("partial"), "action"), cancel]
+        let live: u64 = if state is .Cancelling { 3 } else { 4 }
         for id in controls[..live] { assert cleanx.look.stage_tests.spoken(w, id) != "" }
         for id in controls {
             w.input_with(mut s, .Focus { id }, draw_everything, cleanx.look.stage_tests.note)
@@ -73,7 +76,7 @@ test "the confirmation says what goes, how much and that it cannot be undone" {
     let s = cleanx.look.stage_tests.stage()
     let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 800.0, 600.0)
     let lines = cleanx.look.stage_tests.painted(mut w, s, draw_dialog)
-    for said in ["Supprimer définitivement 9\u{a0}éléments ?", "élément 5", "et 3\u{a0}autres éléments", "Cette action est irréversible. 9,0\u{a0}Kio seront libérés sur le disque.", "1\u{a0}élément protégé ne sera pas touché."] {
+    for said in ["Supprimer définitivement 9\u{a0}éléments ?", "élément 5", "et 3\u{a0}autres éléments", "Action irréversible", "Rien n’ira dans la corbeille. 9,0\u{a0}Kio seront libérés.", "1\u{a0}élément protégé ne sera pas touché."] {
         assert cleanx.look.stage_tests.says(lines, said)
     }
     assert !cleanx.look.stage_tests.says(lines, "élément 6")
@@ -100,4 +103,21 @@ test "leaving the confirmation in any way cancels and only its button confirms" 
     w.input_with(mut s, .Key { key: .Tab }, draw_dialog, cleanx.look.stage_tests.note)
     w.input_with(mut s, .Key { key: .Enter }, draw_dialog, cleanx.look.stage_tests.note)
     assert s.sent.len() == 4 && s.sent[3] == .Answer(.Confirm)
+}
+
+test "permanent deletion stays locked until its loss is acknowledged" {
+    let s = cleanx.look.stage_tests.stage()
+    s.asking = .Permanent { acknowledged: false }
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 800.0, 700.0)
+    cleanx.look.stage_tests.show(mut w, s, draw_dialog)
+    let body = cleanx.look.dialog_body_id(ui.key("root").child("ask"))
+    let confirm = cleanx.look.control_id(body.child("actions"), "confirm")
+    w.input_with(mut s, .Focus { id: confirm }, draw_dialog, cleanx.look.stage_tests.note)
+    assert w.focused() != confirm
+    w.input_with(mut s, .Focus { id: cleanx.look.control_id(body, "acknowledge") }, draw_dialog, cleanx.look.stage_tests.note)
+    w.input_with(mut s, .Key { key: .Space }, draw_dialog, cleanx.look.stage_tests.note)
+    assert s.sent.len() == 1 && s.sent[0] == .Answer(.Acknowledge(true))
+    cleanx.look.stage_tests.show(mut w, s, draw_dialog)
+    w.input_with(mut s, .Focus { id: confirm }, draw_dialog, cleanx.look.stage_tests.note)
+    assert w.focused() == confirm
 }

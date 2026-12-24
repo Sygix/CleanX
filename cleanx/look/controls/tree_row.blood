@@ -4,10 +4,11 @@ pub const ROW_H: f32 = 30.0
 
 priv const INDENT: f32 = 18.0
 priv const MAX_INDENT: f32 = 0.35
-priv const EDGE: f32 = 8.0
+priv const EDGE: f32 = SPACE_S
 priv const SLOT: f32 = 16.0
-priv const SLOT_GAP: f32 = 8.0
+priv const SLOT_GAP: f32 = SPACE_S
 priv const SIZE_W: f32 = 78.0
+priv const METER_H: f32 = 6.0
 priv const SHARE_W: f32 = 64.0
 
 @derive(Copy, Eq, Show)
@@ -37,7 +38,7 @@ fn plan_row(depth: u64, width: f32) -> RowPlan {
     let name = icon + SLOT + SLOT_GAP
     let size = width - EDGE - SIZE_W
     let share = size - SLOT_GAP - SHARE_W
-    RowPlan { arrow, check, icon, name, name_w: std.f32.max(share - ui.tokens.SPACE_LG - name, 0.0), share, size }
+    RowPlan { arrow, check, icon, name, name_w: std.f32.max(share - SPACE_L - name, 0.0), share, size }
 }
 
 pub fn row_id(list: ui.Id, index: u64) -> ui.Id { list.index(index).child("row") }
@@ -68,6 +69,10 @@ priv fn react_row(event: ui.InputEvent, plan: RowPlan, disclosure: Disclosure) -
     }
 }
 
+fn kind_sign(kind: cleanx.core.Kind) -> Sign {
+    match kind { .Dir => .Folder, .File => .File, .Symlink => .Link, .Other => .Special }
+}
+
 priv fn row_flags(row: TreeRow) -> u8 {
     let open = if row.disclosure is .Open { ui.EXPANDED } else { 0 }
     let checked = if row.check is .Checked { ui.CHECKED } else { 0 }
@@ -90,44 +95,25 @@ priv fn row_name(row: TreeRow) -> str {
     "${row.name}, $kind, ${cleanx.core.format_bytes(row.size)}$check"
 }
 
-priv fn paint_row<Msg>(mut v: ui.View<Msg>, row: TreeRow, plan: RowPlan, look: Look) {
+priv fn paint_tree_row<Msg>(mut v: ui.View<Msg>, row: TreeRow, plan: RowPlan, look: Look) {
     let slot_y = (ROW_H - SLOT) * 0.5
-    let text_y = (ROW_H - 18.0) * 0.5
-    let active = !(row.check is .Unchecked)
-    let _ = v.paint_rect(ui.PaintRect {
-        at: ui.Rect.new(plan.check, slot_y, SLOT, SLOT)
-        fill: if active { look.accent } else { look.card }
-        radius: 4.0
-        border_w: if active { 0.0 } else { 1.5 }
-        border_color: look.quiet
-    })
+    let text_y = (ROW_H - LINE_H) * 0.5
+    paint_check_box(mut v, plan.check, slot_y, row.check, look)
     let font = if row.kind is .Dir { STRONG } else { BODY }
-    paint_fitted(mut v, row.name, ui.Rect.new(plan.name, text_y, plan.name_w, 18.0), font, look.text)
-    let bar_y = (ROW_H - 6.0) * 0.5
-    paint_block(mut v, ui.Rect.new(plan.share, bar_y, SHARE_W, 6.0), look.track, 3.0)
-    let filled = SHARE_W * ui.clamp01(row.share)
-    if filled > 0.0 { paint_block(mut v, ui.Rect.new(plan.share, bar_y, std.f32.max(filled, 2.0), 6.0), look.accent, std.f32.min(3.0, std.f32.max(filled, 2.0) * 0.5)) }
-    let value = ui.Font.aligned(13.0, ui.FACE_REGULAR, .Right)
-    paint_line(mut v, cleanx.core.format_bytes(row.size), ui.Rect.new(plan.size, text_y, SIZE_W, 18.0), value, look.text)
+    paint_fitted(mut v, row.name, ui.Rect.new(plan.name, text_y, plan.name_w, LINE_H), font, look.text)
+    paint_level(mut v, ui.Rect.new(plan.share, (ROW_H - METER_H) * 0.5, SHARE_W, METER_H), row.share, look.accent, look)
+    paint_line(mut v, cleanx.core.format_bytes(row.size), ui.Rect.new(plan.size, text_y, SIZE_W, LINE_H), right(BODY), look.text)
     v.canvas_static("signs", ui.Size { w: plan.name, h: ROW_H }) { mut c =>
-        if !(row.disclosure is .Leaf) { draw_chevron(mut c, plan.arrow, slot_y, row.disclosure is .Open, look.quiet) }
-        draw_check(mut c, plan.check, slot_y, row.check, look.on_accent)
-        draw_kind(mut c, plan.icon, slot_y, row.kind, look)
+        if !(row.disclosure is .Leaf) { draw_sign(mut c, if row.disclosure is .Open { .Open } else { .Closed }, Pen.at(plan.arrow, slot_y, SLOT, look.quiet)) }
+        if check_sign(row.check) is .Some(which) { draw_sign(mut c, which, Pen.at(plan.check, slot_y, SLOT, look.on_accent)) }
+        draw_sign(mut c, kind_sign(row.kind), Pen.at(plan.icon, slot_y, SLOT, if row.kind is .Dir { look.ember } else { look.quiet }))
     }
 }
 
 pub fn tree_row<Msg>(mut v: ui.View<Msg>, index: u64, row: TreeRow, width: f32, look: Look, send: RowEvent -> Msg) {
     let plan = plan_row(row.depth, width)
     v.stack_ix(index, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: ROW_H } }) { mut v =>
-        let back = v.style(ui.Style {
-            font: ui.Font.sized(0.0, ui.FACE_REGULAR)
-            bg: .Some(if row.selected { look.selected } else { ui.Color.clear() })
-            hover_bg: .Some(if row.selected { look.selected } else { look.hover() })
-            pressed_bg: .Some(if row.selected { look.selected } else { look.pressed() })
-            radius: ui.tokens.RADIUS_MD
-            pad: ui.Insets.zero()
-            focus_for: v.scope_id().child("row")
-        })
+        let back = v.style(row_ground(row.selected, look, v.scope_id().child("row")))
         v.button_box("row", row_name(row), .Fill, .Fill, back, send(.Select))
         v.describe(row_flags(row), "")
         v.on_input { move e =>
@@ -136,7 +122,7 @@ pub fn tree_row<Msg>(mut v: ui.View<Msg>, index: u64, row: TreeRow, width: f32, 
                 .None => .Pass
             }
         }
-        v.stack("face", ui.Box.fill()) { mut v => paint_row(mut v, row, plan, look) }
+        v.stack("face", ui.Box.fill()) { mut v => paint_tree_row(mut v, row, plan, look) }
         v.decorative()
     }
 }

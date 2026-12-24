@@ -1,0 +1,157 @@
+namespace cleanx.look.gallery
+
+priv fn draw_icon_sizes(mut v: ui.View<Msg>, look: cleanx.look.Look) {
+    v.row("sizes", ui.Box { w: .Fill, h: .Fixed { pt: 192.0 }, gap: GAP, align: .End }) { mut v =>
+        for side in [192.0f32, 64.0, 32.0, 24.0, 16.0] { cleanx.look.app_icon(mut v, "at ${side.to_u64()}", side, look) }
+    }
+}
+
+priv fn draw_sign_sizes(mut v: ui.View<Msg>, look: cleanx.look.Look) {
+    v.col("sizes", ui.Box { w: .Fill, h: .Fixed { pt: 192.0 }, gap: GAP, justify: .Center }) { mut v =>
+        for side in [16.0f32, 24.0] {
+            v.row("at ${side.to_u64()}", line(4.5)) { mut v =>
+                for i in 0..cleanx.look.SIGNS.len() { cleanx.look.sign(mut v, "sign $i", cleanx.look.SIGNS[i], side, look.text) }
+            }
+        }
+    }
+}
+
+priv fn draw_surfaces(mut v: ui.View<Msg>, look: cleanx.look.Look) {
+    v.row("all", line(10.0)) { mut v =>
+        swatch(mut v, "page", look.page, look)
+        swatch(mut v, "card", look.card, look)
+        swatch(mut v, "floating", look.floating, look)
+        swatch(mut v, "raised", look.raised, look)
+        swatch(mut v, "track", look.track, look)
+        swatch(mut v, "selected", look.selected, look)
+        swatch(mut v, "quiet", look.quiet, look)
+        swatch(mut v, "text", look.text, look)
+        swatch(mut v, "accent", look.accent, look)
+        swatch(mut v, "accent_ink", look.accent_ink, look)
+        swatch(mut v, "ember", look.ember, look)
+    }
+}
+
+priv fn draw_series(mut v: ui.View<Msg>, look: cleanx.look.Look) {
+    v.row("categories", line(10.0)) { mut v =>
+        let entries = legend()
+        for entry in entries { swatch(mut v, entry.label, look.fill(entry.series), look) }
+    }
+    v.row("ramp", line(0.0)) { mut v =>
+        for i in 0..24 {
+            let step = v.style(ui.Style { bg: .Some(look.heat(i.to_f32() / 23.0)) })
+            v.rect("step $i", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, style: step })
+        }
+    }
+}
+
+priv fn draw_button_row(mut v: ui.View<Msg>, variant: cleanx.look.ButtonVariant, look: cleanx.look.Look) {
+    let word = button_word(variant)
+    v.row("all", line(12.0)) { mut v =>
+        for i in 0..SIZES.len() { cleanx.look.button(mut v, "size $i", word, cleanx.look.Button { variant, size: SIZES[i] }, look, .Nothing) }
+        if !(variant is .Danger) { cleanx.look.button(mut v, "sign", word, cleanx.look.Button { variant, sign: .Some(.Disk) }, look, .Nothing) }
+        cleanx.look.button(mut v, "busy", word, cleanx.look.Button { variant, state: .Busy }, look, .Nothing)
+        cleanx.look.button(mut v, "disabled", word, cleanx.look.Button { variant, state: .Disabled }, look, .Nothing)
+    }
+}
+
+priv fn draw_fields(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
+    v.row("states", ui.Box { w: .Fill, h: .Hug, gap: GAP }) { mut v =>
+        cleanx.look.field(mut v, "ready", cleanx.look.Field { label: "Dossier à analyser", value: g.typed.clone() }, 320.0, look) { text => .Typed(text.clone()) }
+        cleanx.look.field(mut v, "invalid", cleanx.look.Field { label: "Taille minimale", value: "douze", state: .Invalid("Écrivez un nombre, par exemple 100.") }, 320.0, look) { _ => .Nothing }
+        cleanx.look.field(mut v, "disabled", cleanx.look.Field { label: "Corbeille", value: "/home/camille/.local/share/Trash", state: .Disabled }, 320.0, look) { _ => .Nothing }
+    }
+    v.row("searches", line(GAP)) { mut v =>
+        for i in 0..SIZES.len() {
+            cleanx.look.field(mut v, "search $i", cleanx.look.Field { label: "Rechercher", value: g.typed.clone(), variant: .Search, size: SIZES[i] }, 320.0, look) { text => .Typed(text.clone()) }
+        }
+    }
+}
+
+priv fn draw_choices(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
+    v.row("segmented", line(GAP)) { mut v =>
+        for i in 0..SIZES.len() {
+            let control = cleanx.look.Segmented { options: ["Arbre", "Carte", "Types"], selected: g.segment, size: SIZES[i] }
+            cleanx.look.segmented(mut v, "size $i", control, 320.0, look) { at => .Segment(at) }
+        }
+    }
+    v.row("checks", line(GAP)) { mut v =>
+        let state: ui.kit.CheckState = if g.checked { .Checked } else { .Unchecked }
+        cleanx.look.checkbox(mut v, "one", cleanx.look.Checkbox { label: "Fichiers cachés", state }, look, .Checked)
+        cleanx.look.checkbox(mut v, "some", cleanx.look.Checkbox { label: "Coché en partie", state: .Indeterminate }, look, .Nothing)
+        cleanx.look.checkbox(mut v, "off", cleanx.look.Checkbox { label: "Indisponible", state: .Checked, enabled: false }, look, .Nothing)
+    }
+}
+
+priv fn draw_selects(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
+    v.row("sizes", ui.Box { w: .Fill, h: .Fixed { pt: 190.0 }, gap: GAP }) { mut v =>
+        for i in 0..SIZES.len() {
+            let state: cleanx.look.SelectState = if i == 1 && g.menu { .Open } else { .Closed }
+            let choice = cleanx.look.Select { label: "Trier par", options: ["Taille", "Nom", "Date", "Nombre de fichiers"], selected: g.sort, size: SIZES[i], state }
+            cleanx.look.select(mut v, "size $i", choice, 230.0, look) { event => .Sort(event) }
+        }
+        cleanx.look.select(mut v, "off", cleanx.look.Select { label: "Mode", options: ["Indisponible"], selected: 0, state: .Disabled }, 230.0, look) { _ => .Nothing }
+    }
+}
+
+priv fn draw_badges(mut v: ui.View<Msg>, look: cleanx.look.Look) {
+    v.row("tones", line(12.0)) { mut v =>
+        cleanx.look.badge(mut v, "neutral", cleanx.look.Badge { label: "Local" }, look)
+        cleanx.look.badge(mut v, "accent", cleanx.look.Badge { label: "Nouveau", tone: .Accent }, look)
+        cleanx.look.badge(mut v, "info", cleanx.look.Badge { label: "Réseau", tone: .Info, sign: .Some(.Info) }, look)
+        cleanx.look.badge(mut v, "success", cleanx.look.Badge { label: "Terminé", tone: .Success, sign: .Some(.Check) }, look)
+        cleanx.look.badge(mut v, "warning", cleanx.look.Badge { label: "Presque plein", tone: .Warning, sign: .Some(.Warning) }, look)
+        cleanx.look.badge(mut v, "error", cleanx.look.Badge { label: "Illisible", tone: .Error, sign: .Some(.Cross) }, look)
+        for i in 1..SIZES.len() { cleanx.look.badge(mut v, "size $i", cleanx.look.Badge { label: "Local", size: SIZES[i] }, look) }
+        v.space()
+        for i in 0..SIZES.len() { cleanx.look.spinner(mut v, "spin $i", SIZES[i], look.accent_ink) }
+    }
+}
+
+priv fn draw_meters(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
+    let variants: [cleanx.look.MeterVariant; 4] = [.Accent, .Warning, .Quiet, .Heat]
+    for i in 0..variants.len() {
+        let value = if g.played { 0.92 - 0.2 * i.to_f32() } else { 0.0 }
+        cleanx.look.meter(mut v, "meter $i", cleanx.look.Meter { value, variant: variants[i], size: SIZES[i % 3] }, 480.0, look)
+    }
+}
+
+priv fn draw_outlined(mut v: ui.View<Msg>, look: cleanx.look.Look) {
+    cleanx.look.panel(mut v, "sunken", "Panel Sunken, Small", cleanx.look.Panel { variant: .Sunken, size: .Small }, .None, look) { mut v =>
+        draw_hint(mut v, look)
+    }
+}
+
+priv fn draw_history(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
+    let nothing = cleanx.look.EmptyState { sign: .Search, title: "Aucune analyse", detail: "Choisissez un volume ou un dossier pour voir ce qui prend de la place." }
+    cleanx.look.empty_state(mut v, "state", nothing, .Some(cleanx.look.Action { label: "Analyser un dossier", msg: Msg.Nothing, variant: .Primary }), look)
+}
+
+priv fn draw_failure(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
+    let failed = cleanx.look.EmptyState { sign: .Warning, tone: .Error, title: "L’analyse a échoué", detail: "Le dossier /mnt/sauvegardes n’est plus accessible." }
+    cleanx.look.empty_state(mut v, "state", failed, .Some(cleanx.look.Action { label: "Réessayer", msg: Msg.Nothing, sign: .Some(.Retry) }), look)
+}
+
+priv fn draw_tree(mut v: ui.View<Msg>, list: [cleanx.look.TreeRow], look: cleanx.look.Look) {
+    v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        for i in 0..list.len() { cleanx.look.tree_row(mut v, i, list[i], ROOM - 32.0, look) { event => .Row { at: i, event } } }
+    }
+}
+
+priv fn draw_map(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
+    let entries = legend()
+    cleanx.look.legend(mut v, "legend", entries, look)
+    cleanx.look.treemap(mut v, "treemap", "Carte des plus gros fichiers", if g.played { g.items } else { g.subfolder }, g.marks, ui.Size { w: ROOM - 32.0, h: 330.0 }, look) { e => .Map(e) }
+}
+
+priv fn draw_extension_bars(mut v: ui.View<Msg>, g: Gallery, half: f32, look: cleanx.look.Look) {
+    let bars = extensions()
+    if !g.played { for bar in mut bars { bar.value = 0 } }
+    cleanx.look.bar_ranking(mut v, "bars", bars, g.extension, half, look) { i => .Extension(i) }
+}
+
+priv fn draw_size_columns(mut v: ui.View<Msg>, g: Gallery, half: f32, look: cleanx.look.Look) {
+    let sizes = buckets()
+    if !g.played { for size in mut sizes { size.files = 0 } }
+    cleanx.look.histogram(mut v, "histogram", sizes, g.bucket, ui.Size { w: half, h: 240.0 }, look) { i => .Bucket(i) }
+}

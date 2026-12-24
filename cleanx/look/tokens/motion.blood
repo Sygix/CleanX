@@ -1,0 +1,21 @@
+namespace cleanx.look
+
+const HOVER: ui.motion.Token = ui.motion.LEAD
+const SLIDE: ui.motion.Token = ui.motion.SWIFT
+const ROLL: ui.motion.Token = ui.motion.SNAP
+const TILES: ui.motion.Token = ui.motion.SETTLE
+const LIQUID_BODY: ui.motion.Token = ui.motion.SETTLE
+const LIQUID_EDGE: ui.motion.Token = ui.motion.LEAD
+const SURFACE: ui.motion.Spring = ui.motion.SWIFT.enter
+
+const RISE: f32 = 8.0
+const SWAY_FAST: f32 = 2.6
+const SWAY_SLOW: f32 = -1.7
+const TURN: f32 = 4.2
+const DROP_NS: u64 = 1_800_000_000
+
+fn is_still<Msg>(v: ui.View<Msg>) -> bool { !(v.springs.pref is .Full) }
+
+fn arriving(style: ui.Style) -> ui.Style {
+    ui.Style { fade_enter: true, enter_dy: RISE, transition: .Curve(SURFACE), ..style }
+}

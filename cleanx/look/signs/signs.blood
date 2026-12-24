@@ -1,0 +1,96 @@
+namespace cleanx.look
+
+@derive(Copy, Eq, Show)
+pub enum Sign { Folder, File, Link, Special, Disk, Search, Trash, Erase, Check, Dash, Cross, Info, Warning, Stop, Retry, Closed, Open }
+
+pub const SIGNS: [Sign; 17] = [.Folder, .File, .Link, .Special, .Disk, .Search, .Trash, .Erase, .Check, .Dash, .Cross, .Info, .Warning, .Stop, .Retry, .Closed, .Open]
+
+@derive(Copy)
+struct Pen { x: f32, y: f32, scale: f32, ink: ui.Color }
+
+fn Pen.at(x: f32, y: f32, side: f32, ink: ui.Color) -> Pen { Pen { x, y, scale: side / 16.0, ink } }
+
+priv fn Pen.stroke(pen: Pen, width: f32) -> ui.canvas.StrokeStyle {
+    ui.canvas.StrokeStyle { width: width * pen.scale, ink: pen.ink, caps: ui.CAP_ROUND }
+}
+
+priv fn Pen.point(pen: Pen, p: (f32, f32)) -> ui.canvas.Pt { ui.canvas.Pt.new(pen.x + p.0 * pen.scale, pen.y + p.1 * pen.scale) }
+
+priv fn Pen.path(pen: Pen, mut c: ui.canvas.Ctx, points: [(f32, f32)], width: f32) {
+    for i in 1..points.len() { c.line(pen.point(points[i - 1]), pen.point(points[i]), pen.stroke(width)) }
+}
+
+priv fn Pen.arc(pen: Pen, mut c: ui.canvas.Ctx, center: (f32, f32), radius: f32, from: f32, to: f32, width: f32) {
+    c.arc(pen.point(center), radius * pen.scale, from * ui.motion.TAU, to * ui.motion.TAU, pen.stroke(width))
+}
+
+priv fn draw_bin(pen: Pen, mut c: ui.canvas.Ctx) {
+    pen.path(mut c, [(2.8, 4.4), (13.2, 4.4)], 1.4)
+    pen.path(mut c, [(6.0, 4.4), (6.0, 2.6), (10.0, 2.6), (10.0, 4.4)], 1.4)
+    pen.path(mut c, [(4.0, 4.4), (4.6, 13.6), (11.4, 13.6), (12.0, 4.4)], 1.4)
+}
+
+fn draw_sign(mut c: ui.canvas.Ctx, sign: Sign, pen: Pen) {
+    match sign {
+        .Folder => pen.path(mut c, [(2.0, 4.0), (6.2, 4.0), (7.8, 5.8), (14.0, 5.8), (14.0, 13.0), (2.0, 13.0), (2.0, 4.0)], 1.3)
+        .File => {
+            pen.path(mut c, [(9.0, 2.5), (3.5, 2.5), (3.5, 13.5), (12.5, 13.5), (12.5, 6.0), (9.0, 2.5)], 1.2)
+            pen.path(mut c, [(9.0, 2.5), (9.0, 6.0), (12.5, 6.0)], 1.2)
+        }
+        .Link => {
+            pen.path(mut c, [(3.5, 12.5), (12.0, 4.0)], 1.4)
+            pen.path(mut c, [(6.5, 4.0), (12.0, 4.0), (12.0, 9.5)], 1.4)
+        }
+        .Special => pen.arc(mut c, (8.0, 8.0), 4.5, 0.0, 1.0, 1.4)
+        .Disk => {
+            pen.arc(mut c, (8.0, 8.0), 6.0, 0.0, 1.0, 1.4)
+            pen.arc(mut c, (8.0, 8.0), 1.4, 0.0, 1.0, 1.4)
+        }
+        .Search => {
+            pen.arc(mut c, (7.0, 7.0), 4.4, 0.0, 1.0, 1.5)
+            pen.path(mut c, [(10.4, 10.4), (13.6, 13.6)], 1.7)
+        }
+        .Trash => {
+            draw_bin(pen, mut c)
+            pen.path(mut c, [(6.9, 7.2), (6.9, 11.0)], 1.2)
+            pen.path(mut c, [(9.1, 7.2), (9.1, 11.0)], 1.2)
+        }
+        .Erase => {
+            draw_bin(pen, mut c)
+            pen.path(mut c, [(6.5, 7.4), (9.5, 10.8)], 1.5)
+            pen.path(mut c, [(9.5, 7.4), (6.5, 10.8)], 1.5)
+        }
+        .Check => pen.path(mut c, [(4.0, 8.4), (6.8, 11.2), (12.0, 5.2)], 1.8)
+        .Dash => pen.path(mut c, [(4.5, 8.0), (11.5, 8.0)], 1.8)
+        .Cross => {
+            pen.path(mut c, [(4.6, 4.6), (11.4, 11.4)], 1.6)
+            pen.path(mut c, [(11.4, 4.6), (4.6, 11.4)], 1.6)
+        }
+        .Info => {
+            pen.arc(mut c, (8.0, 8.0), 6.0, 0.0, 1.0, 1.3)
+            pen.path(mut c, [(8.0, 7.6), (8.0, 11.0)], 1.5)
+            pen.path(mut c, [(8.0, 5.1), (8.0, 5.2)], 1.6)
+        }
+        .Warning => {
+            pen.path(mut c, [(8.0, 2.2), (14.4, 13.4), (1.6, 13.4), (8.0, 2.2)], 1.4)
+            pen.path(mut c, [(8.0, 6.4), (8.0, 9.4)], 1.4)
+            pen.path(mut c, [(8.0, 11.4), (8.0, 11.5)], 1.5)
+        }
+        .Stop => {
+            pen.arc(mut c, (8.0, 8.0), 6.0, 0.0, 1.0, 1.3)
+            pen.path(mut c, [(5.9, 5.9), (10.1, 10.1)], 1.5)
+            pen.path(mut c, [(10.1, 5.9), (5.9, 10.1)], 1.5)
+        }
+        .Retry => {
+            pen.arc(mut c, (8.0, 8.0), 5.0, 0.05, 0.82, 1.5)
+            pen.path(mut c, [(13.2, 3.4), (12.6, 6.8), (9.4, 5.8)], 1.5)
+        }
+        .Closed => pen.path(mut c, [(6.0, 4.0), (10.0, 8.0), (6.0, 12.0)], 1.6)
+        .Open => pen.path(mut c, [(4.0, 6.0), (8.0, 10.0), (12.0, 6.0)], 1.6)
+    }
+}
+
+pub fn sign<Msg>(mut v: ui.View<Msg>, key: str, which: Sign, side: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: side, h: side }) { mut c => draw_sign(mut c, which, Pen.at(0.0, 0.0, side, ink)) }
+    v.decorative()
+}

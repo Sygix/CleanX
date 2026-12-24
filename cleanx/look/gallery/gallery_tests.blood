@@ -1,26 +1,61 @@
 namespace cleanx.look.gallery.tests
 
 fn on(mut g: cleanx.look.gallery.Gallery, move msg: cleanx.look.gallery.Msg, move cmds: ui.Cmds<cleanx.look.gallery.Msg>) -> ui.Cmds<cleanx.look.gallery.Msg> {
-    cleanx.look.gallery.update(mut g, msg)
+    cleanx.look.gallery.update(mut g, move msg)
     cmds
 }
 
 test "every page opens from its button and fits in the window" {
     let width = cleanx.look.gallery.WIDTH
     let height = cleanx.look.gallery.HEIGHT
-    for page in cleanx.look.gallery.PAGES {
-        let g = cleanx.look.gallery.Gallery { items: cleanx.look.gallery.map_items() }
-        let w = ui.Scene.open<cleanx.look.gallery.Msg>(256, width, height)
+    for i in 0..cleanx.look.gallery.PAGES.len() {
+        let page = cleanx.look.gallery.PAGES[i]
+        let g = cleanx.look.gallery.gallery()
+        let w = ui.Scene.open<cleanx.look.gallery.Msg>(512, width, height)
         let shell = ui.FakeShell {}
         let _ = w.step_with(g, mut shell, ui.OutlineText {}, cleanx.look.gallery.draw)
-        let id = ui.key("window").child("page").child("header").child(page.word())
+        let id = ui.key("window").child("page").child("header").child("pages").index(i).child("hit")
         w.input_with(mut g, .Activate { id }, cleanx.look.gallery.draw, on)
         assert g.page == page
         let _ = w.step_with(g, mut shell, ui.OutlineText {}, cleanx.look.gallery.draw)
         assert w.node_count() > 30
-        for i in 0..w.node_count() {
-            let at = w.slab.shown.presented[i]
+        for n in 0..w.node_count() {
+            let at = w.slab.shown.presented[n]
             assert at.x + at.w <= width && at.y + at.h <= height
         }
+    }
+}
+
+fn frame(mut w: ui.Scene<cleanx.look.gallery.Msg>, mut g: cleanx.look.gallery.Gallery, at: u64) {
+    let shell = ui.FakeShell {}
+    w.input_with(mut g, .Tick { now_ns: at }, cleanx.look.gallery.draw, on)
+    let _ = w.step_with(g, mut shell, ui.OutlineText {}, cleanx.look.gallery.draw)
+}
+
+fn animate(mut w: ui.Scene<cleanx.look.gallery.Msg>, page: cleanx.look.gallery.Page, seconds: u64) {
+    let g = cleanx.look.gallery.gallery()
+    g.page = page
+    frame(mut w, mut g, 1_000_000)
+    ui.dispatch_with(mut w, mut g, .Play, cleanx.look.gallery.draw, on)
+    frame(mut w, mut g, 2_000_000)
+    for i in 1..seconds + 1 { frame(mut w, mut g, i * 1_000_000_000) }
+}
+
+fn works(page: cleanx.look.gallery.Page) -> bool { page is .Buttons | .Display | .Storage }
+
+test "a page asks for frames while something runs and for none once it rests" {
+    for page in cleanx.look.gallery.PAGES {
+        let w = ui.Scene.open<cleanx.look.gallery.Msg>(512, cleanx.look.gallery.WIDTH, cleanx.look.gallery.HEIGHT)
+        animate(mut w, page, 4)
+        assert w.wants_frame() == works(page)
+    }
+}
+
+test "with reduced motion no page asks for a frame after a change, even during a scan" {
+    for page in cleanx.look.gallery.PAGES {
+        let w = ui.Scene.open<cleanx.look.gallery.Msg>(512, cleanx.look.gallery.WIDTH, cleanx.look.gallery.HEIGHT)
+        w.prefer(.Reduced)
+        animate(mut w, page, 1)
+        assert !w.wants_frame()
     }
 }

@@ -12,6 +12,24 @@ fn volumes() -> [cleanx.look.VolumeCard; 3] {
     ]
 }
 
+fn empty_volumes() -> [cleanx.look.VolumeCard; 3] {
+    let cards = volumes()
+    for card in mut cards {
+        card.available = card.total
+        card.used = 0
+    }
+    cards
+}
+
+fn scan(further: bool) -> cleanx.look.ScanProgress {
+    let place = "/home/camille/Vidéos/Rushes/2025-08-14 Saint-Malo"
+    if further {
+        cleanx.look.ScanProgress { place, files: 482_913, folders: 61_204, bytes: 187 * GIO, elapsed_ms: 3_460, expected: .Some(320 * GIO) }
+    } else {
+        cleanx.look.ScanProgress { place, files: 120_408, folders: 9_377, bytes: 41 * GIO, elapsed_ms: 1_020, expected: .Some(320 * GIO) }
+    }
+}
+
 fn stats() -> [cleanx.look.Stat; 4] {
     [
         cleanx.look.Stat { label: "Taille analysée", value: cleanx.core.format_bytes(412 * GIO + 300 * MIO), hint: "Espace réellement occupé" }
@@ -64,6 +82,12 @@ fn map_items() -> Vec<cleanx.look.MapItem> {
         }
         items.push(tile("DSC_${4200 + i}.raw", (1400 - i * 11) * MIO, series))
     }
+    items
+}
+
+fn subfolder_items() -> Vec<cleanx.look.MapItem> {
+    let items = map_items()
+    for i in 0..items.len() { items[i].size = items[i].size / (1 + (i * 7) % 5) }
     items
 }
 

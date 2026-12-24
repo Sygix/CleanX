@@ -3,11 +3,6 @@ namespace cleanx.look
 priv const SPACE: str = "\u{a0}"
 priv const ELLIPSIS: str = "…"
 
-const TITLE: ui.Font = ui.Font { scale: 1.1538461, face: ui.FACE_SEMIBOLD, size_pt: 15.0, explicit_face: true }
-const BODY: ui.Font = ui.Font { scale: 1.0, face: ui.FACE_REGULAR, size_pt: 13.0, explicit_face: true }
-const STRONG: ui.Font = ui.Font { scale: 1.0, face: ui.FACE_MEDIUM, size_pt: 13.0, explicit_face: true }
-const SMALL: ui.Font = ui.Font { scale: 0.9230769, face: ui.FACE_REGULAR, size_pt: 12.0, explicit_face: true }
-
 priv fn misleads(c: u32) -> bool {
     c < 0x20 || (c >= 0x7f && c < 0xa0) || c == 0x200e || c == 0x200f
         || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)
@@ -86,6 +81,10 @@ fn paint_fitted<Msg>(mut v: ui.View<Msg>, text: str, at: ui.Rect, font: ui.Font,
         .Some(cut) => paint_line(mut v, cut, at, font, color)
         .None => paint_line(mut v, text, at, font, color)
     }
+}
+
+fn paint_ring<Msg>(mut v: ui.View<Msg>, at: ui.Rect, radius: f32, width: f32, color: ui.Color) {
+    let _ = v.paint_rect(ui.PaintRect { at, fill: ui.Color.clear(), radius, border_w: width, border_color: color })
 }
 
 fn paint_block<Msg>(mut v: ui.View<Msg>, at: ui.Rect, fill: ui.Color, radius: f32) {

@@ -4,9 +4,10 @@ pub const MAX_TILES: u64 = 300
 
 priv const CAPTION_H: f32 = 28.0
 priv const TILE_GAP: f32 = 1.0
+priv const LABEL_FADE: f32 = 40.0
 priv const LABEL_PAD: f32 = 7.0
 priv const LABEL_MIN_W: f32 = 60.0
-priv const NAME_H: f32 = 16.0
+priv const NAME_H: f32 = SMALL_LINE_H
 priv const SIZE_H: f32 = 15.0
 
 pub struct MapItem { pub label: str, pub size: u64, pub series: Series }
@@ -112,8 +113,13 @@ priv fn key_target(items: [MapItem], rects: [cleanx.core.Rect], from: Option<u64
     neighbour(rects, at, side)
 }
 
-priv fn paint_ring<Msg>(mut v: ui.View<Msg>, at: ui.Rect, radius: f32, width: f32, color: ui.Color) {
-    let _ = v.paint_rect(ui.PaintRect { at, fill: ui.Color.clear(), radius, border_w: width, border_color: color })
+priv fn settle<Msg>(mut v: ui.View<Msg>, i: u64, to: cleanx.core.Rect) -> cleanx.core.Rect {
+    cleanx.core.Rect {
+        x: v.spring("x$i", to.x, TILES)
+        y: v.spring("y$i", to.y, TILES)
+        w: v.spring("w$i", to.w, TILES)
+        h: v.spring("h$i", to.h, TILES)
+    }
 }
 
 priv fn paint_tile<Msg>(mut v: ui.View<Msg>, item: MapItem, tile: cleanx.core.Rect, hovered: bool, selected: bool, look: Look) {
@@ -121,15 +127,19 @@ priv fn paint_tile<Msg>(mut v: ui.View<Msg>, item: MapItem, tile: cleanx.core.Re
     let inset = std.f32.min(TILE_GAP, std.f32.min(tile.w, tile.h) * 0.25)
     let area = ui.Rect.new(tile.x + inset, tile.y + inset, tile.w - 2.0 * inset, tile.h - 2.0 * inset)
     let fill = look.fill(item.series)
-    let ink = look.ink(item.series)
-    let radius = std.f32.min(4.0, std.f32.min(area.w, area.h) * 0.25)
-    paint_block(mut v, area, if hovered { ui.Color.over_srgb(fill, opposite(ink), 0.14) } else { fill }, radius)
+    let radius = std.f32.min(SPACE_XS, std.f32.min(area.w, area.h) * 0.25)
+    paint_block(mut v, area, if hovered { ui.Color.over_srgb(fill, opposite(look.ink(item.series)), PRESS_LIFT) } else { fill }, radius)
     if selected {
         let ring = std.f32.min(2.5, std.f32.min(area.w, area.h) * 0.25)
         let inner = ui.Rect.new(area.x + ring, area.y + ring, area.w - 2.0 * ring, area.h - 2.0 * ring)
         paint_ring(mut v, area, radius, ring, look.text)
         paint_ring(mut v, inner, std.f32.max(radius - ring, 0.0), ring * 0.6, look.card)
     }
+}
+
+priv fn arrival(tile: cleanx.core.Rect, goal: cleanx.core.Rect) -> f32 {
+    let away = (tile.x - goal.x).abs() + (tile.y - goal.y).abs() + (tile.w - goal.w).abs() + (tile.h - goal.h).abs()
+    ui.clamp01(1.0 - away / LABEL_FADE)
 }
 
 fn label_area(tile: cleanx.core.Rect) -> Option<ui.Rect> {
@@ -139,10 +149,11 @@ fn label_area(tile: cleanx.core.Rect) -> Option<ui.Rect> {
     .Some(ui.Rect.new(tile.x + pad, tile.y + top, tile.w - 2.0 * pad, NAME_H))
 }
 
-priv fn paint_label<Msg>(mut v: ui.View<Msg>, item: MapItem, tile: cleanx.core.Rect, look: Look) {
+priv fn paint_label<Msg>(mut v: ui.View<Msg>, item: MapItem, tile: cleanx.core.Rect, shown: f32, look: Look) {
     let .Some(area) = label_area(tile) else { return }
-    let ink = look.ink(item.series)
-    paint_fitted(mut v, item.label, area, ui.Font.sized(12.0, ui.FACE_MEDIUM), ink)
+    if !(shown > 0.0) { return }
+    let ink = look.ink(item.series).with_alpha(shown)
+    paint_fitted(mut v, item.label, area, Size.Small.label(), ink)
     if tile.h < NAME_H + SIZE_H + 2.0 * LABEL_PAD { return }
     let size = cleanx.core.format_bytes(item.size)
     if v.measure_text(size, SMALL) > area.w { return }
@@ -157,14 +168,14 @@ priv fn paint_caption<Msg>(mut v: ui.View<Msg>, items: [MapItem], shown: Option<
     v.stack("caption", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: CAPTION_H } }) { mut v =>
         let .Some(at) = shown else {
             let all = "${count_of(items.len(), "élément", "éléments")} · ${cleanx.core.format_bytes(total)}"
-            paint_line(mut v, all, ui.Rect.new(0.0, 8.0, w, 18.0), SMALL, look.quiet)
+            paint_line(mut v, all, ui.Rect.new(0.0, SPACE_S, w, LINE_H), SMALL, look.quiet)
             return
         }
         let figures = describe_tile(items[at], total)
         let figures_w = v.measure_text(figures, STRONG) + 2.0
-        paint_block(mut v, ui.Rect.new(0.0, 12.0, 10.0, 10.0), look.fill(items[at].series), 3.0)
-        paint_fitted(mut v, items[at].label, ui.Rect.new(18.0, 8.0, w - figures_w - 34.0, 18.0), BODY, look.text)
-        paint_line(mut v, figures, ui.Rect.new(w - figures_w, 8.0, figures_w, 18.0), STRONG, look.text)
+        paint_block(mut v, ui.Rect.new(0.0, 12.0, 10.0, 10.0), look.fill(items[at].series), RADIUS_MARK)
+        paint_fitted(mut v, items[at].label, ui.Rect.new(18.0, SPACE_S, w - figures_w - 34.0, LINE_H), BODY, look.text)
+        paint_line(mut v, figures, ui.Rect.new(w - figures_w, SPACE_S, figures_w, LINE_H), STRONG, look.text)
     }
 }
 
@@ -191,7 +202,7 @@ priv fn within(at: Option<u64>, count: u64) -> Option<u64> {
     if at is .Some(i) && i < count { at } else { .None }
 }
 
-pub fn treemap<Msg>(
+pub fn treemap<Msg: std.Clone>(
     mut v: ui.View<Msg>,
     key: str,
     name: str,
@@ -205,7 +216,8 @@ pub fn treemap<Msg>(
     let total: u64 = 0
     for item in items { total = total.saturating_add(item.size) }
     if total == 0 {
-        notice(mut v, key, .Folder, "Rien à afficher", "Aucun fichier n’occupe d’espace ici.", look)
+        let nothing = EmptyState { sign: .Folder, title: "Rien à afficher", detail: "Aucun fichier n’occupe d’espace ici." }
+        empty_state(mut v, key, nothing, .None, look)
         return
     }
     let map_h = size.h - CAPTION_H
@@ -214,13 +226,14 @@ pub fn treemap<Msg>(
     v.col(key, ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
         v.stack("map", ui.Box { w: .Fill, h: .Fixed { pt: map_h } }) { mut v =>
             for i in 0..items.len() {
-                paint_tile(mut v, items[i], rects[i], known.hovered == .Some(i), known.selected == .Some(i), look)
-                paint_label(mut v, items[i], rects[i], look)
+                let tile = settle(mut v, i, rects[i])
+                paint_tile(mut v, items[i], tile, known.hovered == .Some(i), known.selected == .Some(i), look)
+                paint_label(mut v, items[i], tile, arrival(tile, rects[i]), look)
             }
             let hit = v.style(ui.Style {
-                font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+                font: HIDDEN
                 bg: .Some(ui.Color.clear())
-                radius: 4.0
+                radius: SPACE_XS
                 pad: ui.Insets.zero()
             })
             v.button_box("tiles", name, .Fill, .Fill, hit, send(.Pick(known.selected ?? largest(items))))

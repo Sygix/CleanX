@@ -1,0 +1,39 @@
+namespace cleanx.look
+
+pub struct VolumeCard {
+    pub name: str
+    pub place: str
+    pub total: u64
+    pub used: u64
+    pub available: u64
+}
+
+pub fn VolumeCard.nearly_full(c: VolumeCard) -> bool { c.total > 0 && c.available < c.total / 10 }
+
+priv const SCAN_ROOM: f32 = 100.0
+
+pub fn volume_card<Msg>(mut v: ui.View<Msg>, key: str, card: VolumeCard, width: f32, look: Look, move scan: Msg) {
+    let frame = Panel {}
+    let inner = width - 2.0 * frame.pad()
+    let full = card.nearly_full()
+    let bytes = "${cleanx.core.format_bytes(card.used)} utilisés sur ${cleanx.core.format_bytes(card.total)}"
+    v.col(key, ui.Box { w: .Fixed { pt: width }, h: .Hug, gap: SPACE_M, style: v.style(frame.style(look)) }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, h: .Hug, gap: SPACE_S, align: .Center }) { mut v =>
+            v.stack("names", ui.Box { w: .Fill, h: .Fixed { pt: TITLE_LINE_H + SMALL_LINE_H } }) { mut v =>
+                let room = inner - SCAN_ROOM
+                paint_fitted(mut v, card.name, ui.Rect.new(0.0, 0.0, room, TITLE_LINE_H), TITLE, look.text)
+                paint_fitted(mut v, card.place, ui.Rect.new(0.0, TITLE_LINE_H, room, SMALL_LINE_H), SMALL, look.quiet)
+                v.describe(0, "${card.name}, ${card.place}")
+            }
+            button(mut v, "scan", "Analyser", Button {}, look, move scan)
+        }
+        v.row("free", ui.Box { w: .Fill, h: .Hug, gap: SPACE_S, align: .Center }) { mut v =>
+            figure(mut v, "available", cleanx.core.format_bytes(card.available), .Rolling, FIGURE, look.text)
+            write(mut v, "word", "disponibles", BODY, look.quiet)
+            v.space()
+            if full { badge(mut v, "warning", Badge { label: "Presque plein", tone: .Warning, sign: .Some(.Warning) }, look) }
+        }
+        meter(mut v, "usage", Meter { value: ratio(card.used, card.total), variant: if full { .Warning } else { .Accent } }, inner, look)
+        write(mut v, "used", bytes, SMALL, look.quiet)
+    }
+}

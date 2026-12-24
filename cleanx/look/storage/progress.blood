@@ -1,0 +1,78 @@
+namespace cleanx.look
+
+priv const NARROW: f32 = 560.0
+priv const CANCEL_ROOM: f32 = 112.0
+priv const UNKNOWN_LEVEL: f32 = 0.5
+
+@derive(Copy, Eq, Show)
+pub enum ScanState { Running, Cancelling }
+
+pub struct ScanProgress {
+    pub place: str
+    pub files: u64
+    pub folders: u64
+    pub bytes: u64
+    pub elapsed_ms: u64
+    pub expected: Option<u64> = .None
+    pub state: ScanState = .Running
+}
+
+fn ScanProgress.level(scan: ScanProgress) -> f32 {
+    match scan.expected {
+        .Some(whole) => 0.08 + 0.87 * ratio(scan.bytes, whole)
+        .None => UNKNOWN_LEVEL
+    }
+}
+
+priv fn count<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: str, look: Look) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+        write(mut v, "label", label, SMALL, look.quiet)
+        figure(mut v, "value", value, .Steady, FIGURE, look.text)
+    }
+}
+
+priv fn counts<Msg>(mut v: ui.View<Msg>, scan: ScanProgress, look: Look) {
+    count(mut v, "files", "Fichiers", cleanx.core.format_count(scan.files), look)
+    count(mut v, "folders", "Dossiers", cleanx.core.format_count(scan.folders), look)
+}
+
+priv fn totals<Msg>(mut v: ui.View<Msg>, scan: ScanProgress, look: Look) {
+    count(mut v, "bytes", "Taille trouvée", cleanx.core.format_bytes(scan.bytes), look)
+    count(mut v, "elapsed", "Temps écoulé", cleanx.core.format_duration_ms(scan.elapsed_ms / 1000 * 1000).replace(",0", ""), look)
+}
+
+priv fn scan_head<Msg>(mut v: ui.View<Msg>, scan: ScanProgress, room: f32, look: Look, move cancel: Msg) {
+    v.row("head", ui.Box { w: .Fill, h: .Hug, gap: SPACE_M, align: .Center }) { mut v =>
+        v.col("names", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            let title = match scan.state { .Running => "Analyse en cours", .Cancelling => "Arrêt en cours" }
+            v.stack("words", ui.Box { w: .Fill, h: .Fixed { pt: TITLE_LINE_H + SMALL_LINE_H } }) { mut v =>
+                paint_line(mut v, title, ui.Rect.new(0.0, 0.0, room, TITLE_LINE_H), TITLE, look.text)
+                paint_fitted(mut v, scan.place, ui.Rect.new(0.0, TITLE_LINE_H, room, SMALL_LINE_H), SMALL, look.quiet)
+                v.describe(0, "$title, ${scan.place}")
+            }
+        }
+        let state: ButtonState = match scan.state { .Running => .Ready, .Cancelling => .Busy }
+        button(mut v, "cancel", "Annuler", Button { state }, look, move cancel)
+    }
+}
+
+pub fn scan_progress<Msg>(mut v: ui.View<Msg>, key: str, scan: ScanProgress, width: f32, look: Look, move cancel: Msg) {
+    let frame = Panel {}
+    let narrow = width < NARROW
+    let liquid = Vessel { level: scan.level(), flow: match scan.state { .Running => .Running, .Cancelling => .Draining }, size: if narrow { .Small } else { .Medium } }
+    v.row(key, ui.Box { w: .Fixed { pt: width }, h: .Hug, gap: SPACE_L, align: .Center, style: v.style(frame.style(look)) }) { mut v =>
+        vessel(mut v, "vessel", liquid, look)
+        v.col("facts", ui.Box { w: .Fill, h: .Hug, gap: SPACE_M }) { mut v =>
+            scan_head(mut v, scan, width - 2.0 * frame.pad() - liquid.side() - SPACE_L - CANCEL_ROOM, look, move cancel)
+            if narrow {
+                v.row("counts", ui.Box { w: .Fill, h: .Hug, gap: SPACE_L }) { mut v => counts(mut v, scan, look) }
+                v.row("totals", ui.Box { w: .Fill, h: .Hug, gap: SPACE_L }) { mut v => totals(mut v, scan, look) }
+            } else {
+                v.row("figures", ui.Box { w: .Fill, h: .Hug, gap: SPACE_L }) { mut v =>
+                    counts(mut v, scan, look)
+                    totals(mut v, scan, look)
+                }
+            }
+        }
+    }
+}

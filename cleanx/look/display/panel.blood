@@ -1,0 +1,65 @@
+namespace cleanx.look
+
+@derive(Copy, Eq, Show)
+pub enum PanelVariant { Raised, Sunken, Outlined }
+
+@derive(Copy, Eq, Show)
+pub struct Panel { pub variant: PanelVariant = .Raised, pub size: Size = .Medium }
+
+fn Panel.pad(p: Panel) -> f32 {
+    match p.size { .Small => SPACE_M, .Medium => SPACE_L, .Large => SPACE_XL }
+}
+
+fn Panel.style(p: Panel, look: Look) -> ui.Style {
+    arriving(ui.Style {
+        bg: .Some(match p.variant { .Raised => look.card, .Sunken => look.page, .Outlined => ui.Color.clear() })
+        border_w: HAIRLINE
+        border: .Some(if p.variant is .Outlined { look.track } else { look.line })
+        radius: RADIUS_SURFACE
+        pad: ui.Insets.all(p.pad())
+    })
+}
+
+pub fn panel<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    title: str,
+    p: Panel,
+    action: Option<Action<Msg>>,
+    look: Look,
+    body: (mut ui.View<Msg>) -> (),
+) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_M, style: v.style(p.style(look)) }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+            write(mut v, "title", title, TITLE, look.text)
+            v.space()
+            if action is .Some(a) { action_button(mut v, "action", a, look) }
+        }
+        body(mut v)
+    }
+}
+
+pub struct Stat { pub label: str, pub value: str, pub hint: str = "" }
+
+pub fn stat_tile<Msg>(mut v: ui.View<Msg>, key: str, stat: Stat, look: Look) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_XS, style: v.style(Panel {}.style(look)) }) { mut v =>
+        write(mut v, "label", stat.label, SMALL, look.quiet)
+        figure(mut v, "value", stat.value, .Rolling, DISPLAY, look.text)
+        if stat.hint != "" { write(mut v, "hint", stat.hint, SMALL, look.quiet) }
+    }
+}
+
+pub struct LegendEntry { pub label: str, pub series: Series }
+
+pub fn legend<Msg>(mut v: ui.View<Msg>, key: str, entries: [LegendEntry], look: Look) {
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: LINE_H }, gap: SPACE_L, align: .Center }) { mut v =>
+        for i in 0..entries.len() {
+            v.row_ix(i, ui.Box { w: .Hug, h: .Hug, gap: SPACE_S, align: .Center }) { mut v =>
+                let swatch = v.style(ui.Style { bg: .Some(look.fill(entries[i].series)), radius: RADIUS_MARK })
+                v.rect("swatch", ui.Box { w: .Fixed { pt: SPACE_S }, h: .Fixed { pt: SPACE_S }, style: swatch })
+                v.decorative()
+                write(mut v, "label", entries[i].label, SMALL, look.quiet)
+            }
+        }
+    }
+}

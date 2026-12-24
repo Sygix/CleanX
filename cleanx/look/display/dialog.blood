@@ -1,0 +1,67 @@
+namespace cleanx.look
+
+pub struct Dialog { pub title: str, pub sign: Sign, pub tone: Tone = .Neutral, pub size: Size = .Medium }
+
+pub fn dialog_body_id(dialog: ui.Id) -> ui.Id { dialog.child("center").child("panel").child("body") }
+
+priv fn dialog_head<Msg>(mut v: ui.View<Msg>, d: Dialog, look: Look) {
+    let inks = d.tone.inks(look)
+    let side = Size.Large.control_h()
+    v.row("head", ui.Box { w: .Fill, h: .Hug, gap: SPACE_M, align: .Center }) { mut v =>
+        let disc = v.style(ui.Style { bg: .Some(inks.soft), corners: .Circle })
+        v.row("disc", ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, align: .Center, justify: .Center, style: disc }) { mut v =>
+            sign(mut v, "sign", d.sign, Size.Large.sign(), inks.ink)
+        }
+        write(mut v, "title", d.title, TITLE, look.text)
+    }
+}
+
+struct OpenDialog { cover: ui.Group, center: ui.Group, panel: ui.Group, content: ui.Group }
+
+fn open_dialog<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, d: Dialog, look: Look, move close: Msg) -> OpenDialog {
+    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(look.scrim), fade_enter: true, fade_exit: true, transition: .Curve(SURFACE) })
+    let cover = v.open_stack(key, ui.Box { w: .Fill, h: .Fill, style: scrim })
+    v.rect("backdrop", ui.Box.fill())
+    v.on_click(close.clone())
+    v.decorative()
+    let center = v.open_col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center })
+    let surface = v.style(arriving(ui.Style {
+        overlay: true
+        blocks_input: true
+        bg: .Some(look.floating)
+        border_w: HAIRLINE
+        border: .Some(look.track)
+        radius: RADIUS_SURFACE
+        pad: ui.Insets.all(SPACE_XL)
+        shadow_blur: SPACE_XXL
+        shadow_dy: SPACE_M
+        shadow_alpha: 0.6
+    }))
+    let panel = v.open_col("panel", ui.Box { w: .Fixed { pt: d.size.dialog_w() }, h: .Hug, gap: SPACE_L, style: surface })
+    v.describe_dialog()
+    v.key(.Escape, ui.Mods {}, move close)
+    dialog_head(mut v, d, look)
+    let content = v.open_col("body", ui.Box { w: .Fill, h: .Hug, gap: SPACE_L })
+    OpenDialog { cover: move cover, center: move center, panel: move panel, content: move content }
+}
+
+fn close_dialog<Msg>(mut v: ui.View<Msg>, move open: OpenDialog) {
+    let OpenDialog { cover, center, panel, content } = move open
+    v.end(move content)
+    v.end(move panel)
+    v.end(move center)
+    v.end(move cover)
+}
+
+pub fn dialog<Msg: std.Clone>(
+    mut v: ui.View<Msg>,
+    key: str,
+    d: Dialog,
+    look: Look,
+    move close: Msg,
+    body: (mut ui.View<Msg>) -> (),
+) {
+    let open = open_dialog(mut v, key, d, look, move close)
+    body(mut v)
+    close_dialog(mut v, move open)
+}

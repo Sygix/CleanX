@@ -1,0 +1,48 @@
+namespace cleanx.look
+
+@derive(Copy, Eq, Show)
+pub enum MeterVariant { Accent, Warning, Quiet, Heat }
+
+@derive(Copy, Eq, Show)
+pub struct Meter { pub value: f32, pub variant: MeterVariant = .Accent, pub size: Size = .Medium }
+
+fn Meter.fill(m: Meter, look: Look) -> ui.Color {
+    match m.variant {
+        .Accent => look.accent
+        .Warning => look.ember
+        .Quiet => look.quiet
+        .Heat => look.heat(m.value)
+    }
+}
+
+priv const DROPLET: f32 = 2.5
+
+priv fn paint_reach<Msg>(mut v: ui.View<Msg>, at: ui.Rect, value: f32, fill: ui.Color) {
+    if !(value > 0.0) { return }
+    let w = std.f32.max(at.w * ui.clamp01(value), DROPLET)
+    let h = std.f32.min(at.h, w)
+    paint_block(mut v, ui.Rect.new(at.x, at.y + (at.h - h) * 0.5, w, h), fill, h * 0.5)
+}
+
+fn paint_level<Msg>(mut v: ui.View<Msg>, at: ui.Rect, value: f32, fill: ui.Color, look: Look) {
+    paint_block(mut v, at, look.track, at.h * 0.5)
+    paint_reach(mut v, at, value, fill)
+}
+
+fn paint_liquid<Msg>(mut v: ui.View<Msg>, at: ui.Rect, value: f32, fill: ui.Color) {
+    let level = ui.clamp01(value)
+    let edge = v.spring("edge", level, LIQUID_EDGE)
+    let body = v.spring("body", level, LIQUID_BODY)
+    if edge != body { paint_reach(mut v, at, std.f32.max(edge, body), fill.with_alpha(FAINT)) }
+    paint_reach(mut v, at, std.f32.min(edge, body), fill)
+}
+
+pub fn meter<Msg>(mut v: ui.View<Msg>, key: str, m: Meter, width: f32, look: Look) {
+    let height = m.size.meter_h()
+    v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height } }) { mut v =>
+        let at = ui.Rect.new(0.0, 0.0, width, height)
+        paint_block(mut v, at, look.track, height * 0.5)
+        paint_liquid(mut v, at, m.value, m.fill(look))
+        v.decorative()
+    }
+}
