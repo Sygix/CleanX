@@ -86,6 +86,14 @@ test "clicking a folder opens it, clicking a file selects it, and the box only t
     assert folder_path(rig) == "/data/films" && row_names(rig.state) == ["long.mkv", "court.mkv"]
 }
 
+test "Space ticks a folder without opening it" {
+    let rig = provide { Quiet } { opened(small_disk()) }
+    let w = scene_of(rig)
+    act(mut w, mut rig, .Focus { id: row(0) })
+    type_key(mut w, mut rig, .Space)
+    assert folder_path(rig) == "/data" && marked_ids(rig.state) == [node_at(rig.state, "/data/films")]
+}
+
 test "a folder of 100,000 entries builds only the rows in view, at the top and at the end" {
     let rig = provide { Quiet } { opened(wide_disk(100_000)) }
     let w = scene_of(rig)
