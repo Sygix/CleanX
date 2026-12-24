@@ -1,0 +1,15 @@
+namespace cleanx.scan
+
+@derive(Eq, Show)
+pub struct Subfolders { pub path: Vec<u8>, pub names: Vec<Vec<u8>> }
+
+pub fn subfolders(path: [u8]) -> Subfolders needs { Source } fails { ScanFailure } {
+    let Root { folder, path: resolved, .. } = Source.root(path)?
+    let listing = Listing {}
+    while Source.read(folder, mut listing) {}
+    Source.close(move folder)
+    let names: Vec<Vec<u8>> = [entry.name.clone() for entry in listing.entries if entry.kind is .Dir]
+    if names.is_empty() && listing.errno is .Some(errno) { fail .Unreadable { errno } }
+    names.sort_by { a, b => std.bytes.cmp(a, b) }
+    Subfolders { path: resolved, names }
+}

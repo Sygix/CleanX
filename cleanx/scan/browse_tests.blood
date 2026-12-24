@@ -1,0 +1,26 @@
+namespace cleanx.scan
+
+priv fn named(name: [u8], kind: cleanx.core.Kind) -> cleanx.core.Entry {
+    cleanx.core.Entry { name: name.to_vec(), kind, disk: 1, apparent: 1, id: cleanx.core.Identity { dev: 1, ino: 1 } }
+}
+
+test "browsing a folder lists only its folders, in name order, whatever the number of reads" {
+    let tree = MemoryTree.new(named(b"", .Dir))
+    for name in ["z", "file", "b", "link", "a", "m"] {
+        let kind: cleanx.core.Kind = if name == "file" { .File } else if name == "link" { .Symlink } else { .Dir }
+        let _ = tree.add(0, named(std.bytes.of_str(name), kind))
+    }
+    provide { Source.Memory(tree) } {
+        let expected: Vec<Vec<u8>> = [b"a", b"b", b"m", b"z"]
+        assert subfolders(b"/data")? == Subfolders { path: b"/data", names: expected }
+    }
+}
+
+test "a folder that cannot be read at all is a failure, not an empty folder" {
+    let tree = MemoryTree.new(named(b"", .Dir))
+    tree.interrupt(0, 5)
+    provide { Source.Memory(tree) } {
+        let found = try subfolders(b"/data")
+        assert found is .Err(.Unreadable { errno: 5 })
+    }
+}
