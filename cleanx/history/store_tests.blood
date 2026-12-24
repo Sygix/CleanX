@@ -1,0 +1,272 @@
+namespace cleanx.history
+
+bundle Disk = { std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Test }
+
+priv fn sample_scan(path: [u8], at: u64) -> ScanRecord {
+    ScanRecord {
+        path: path.to_vec()
+        started_at: std.time.Timestamp { ns: at.to_i64() }
+        duration_ms: 21
+        outcome: .Partial
+        bytes: 22
+        files: 23
+        folders: 24
+        errors: 25
+    }
+}
+
+priv fn sample_cleanup(at: i64) -> CleanupRecord {
+    CleanupRecord {
+        at: std.time.Timestamp { ns: at }
+        mode: .Permanent
+        counts: CleanupCounts { trashed: 1, deleted: 2, partly_deleted: 3, changed: 4, refused: 5, failed: 6 }
+        bytes_freed: 7
+        bytes_trashed: 8
+    }
+}
+
+priv fn tamper(path: str, sql: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_rw(path)?
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec(sql)?
+}
+
+priv fn permissions(path: str) -> u16 needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.stat(path)?.mode & 511
+}
+
+test "events and settings are still there after reopening" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("history")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("h.db")?
+        let store = Store.open(path)?
+        assert store.recent(10)?.is_empty()
+        assert store.settings()? == Settings { size_mode: .Disk, delete_mode: .Trash, theme: .System }
+        let chosen = Settings { size_mode: .Apparent, delete_mode: .Permanent, theme: .Dark }
+        store.save_settings(chosen)?
+        store.record_scan(sample_scan(b"/data", 5))?
+        store.record_cleanup(sample_cleanup(-6))?
+
+        let reopened = Store.open(path)?
+        let expected: Vec<Event> = [.Cleanup(sample_cleanup(-6)), .Scan(sample_scan(b"/data", 5))]
+        assert reopened.recent(10)? == expected
+        assert reopened.recent(1)?.len() == 1
+        assert reopened.settings()? == chosen
+    }
+}
+
+test "every byte and the largest counts survive a round trip" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("history")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let store = Store.open(dir.join("h.db")?)?
+        let bytes: Vec<u8> = [b.to_u8() for b in 0..256]
+        for outcome in OUTCOMES {
+            let scan = ScanRecord { outcome, bytes: std.u64.MAX, ..sample_scan(bytes, std.i64.MAX.to_u64()) }
+            store.record_scan(scan)?
+            let expected: Vec<Event> = [.Scan(move scan)]
+            assert store.recent(1)? == expected
+        }
+        store.record_scan(sample_scan([], 0))?
+        let expected: Vec<Event> = [.Scan(sample_scan([], 0))]
+        assert store.recent(1)? == expected
+    }
+}
+
+test "only the newest 200 events are kept, newest first" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("history")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("h.db")?
+        let store = Store.open(path)?
+        tamper(path, "INSERT INTO events(kind, at_ns, path, duration_ms, outcome, bytes, files, folders, errors) WITH d(x) AS (VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) SELECT 'scan', a.x * 100 + b.x * 10 + c.x, x'2f', 21, 'partial', 22, 23, 24, 25 FROM d a, d b, d c WHERE a.x < 2 ORDER BY 2")?
+        for at in 200..203 { store.record_scan(sample_scan(b"/", at))? }
+        let kept = store.recent(1000)?
+        let expected: Vec<Event> = [.Scan(sample_scan(b"/", 202 - i)) for i in 0..200]
+        assert kept == expected
+        store.record_cleanup(sample_cleanup(-1))?
+        let last = store.recent(200)?
+        assert last.len() == 200
+        assert last[0] == .Cleanup(sample_cleanup(-1))
+        assert last[199] == .Scan(sample_scan(b"/", 4))
+    }
+}
+
+test "an event that cannot be trimmed is not recorded" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("history")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("h.db")?
+        let store = Store.open(path)?
+        for at in 0..200 { store.record_scan(sample_scan(b"/", at))? }
+        tamper(path, "CREATE TRIGGER keep BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'kept'); END")?
+        assert (try store.record_scan(sample_scan(b"/", 200))) is .Err(.Damaged)
+        assert store.recent(1)?[0] == .Scan(sample_scan(b"/", 199))
+    }
+}
+
+test "clearing erases the paths from the file and keeps the settings" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("history")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("h.db")?
+        let store = Store.open(path)?
+        let chosen = Settings { theme: .Light }
+        store.save_settings(chosen)?
+        for at in 0..50 { store.record_scan(sample_scan(b"/home/secret-folder", at))? }
+        let needle: [u8; 13] = b"secret-folder"
+        let before = std.sys.Fs.read(path)?
+        assert before.view_of().find(0, before.len(), needle) < before.len()
+        store.clear()?
+        let after = std.sys.Fs.read(path)?
+        assert after.view_of().find(0, after.len(), needle) == after.len()
+        assert store.recent(10)?.is_empty()
+        assert store.settings()? == chosen
+        store.record_scan(sample_scan(b"/next", 1))?
+        assert store.recent(10)?.len() == 1
+    }
+}
+
+test "an unknown stored setting falls back alone" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("history")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("h.db")?
+        let store = Store.open(path)?
+        store.save_settings(Settings { size_mode: .Apparent, delete_mode: .Permanent, theme: .Dark })?
+        tamper(path, "UPDATE settings SET value = 'sepia' WHERE name = 'theme'; UPDATE settings SET value = 'shred' WHERE name = 'delete_mode'; INSERT INTO settings VALUES('later', 'x')")?
+        assert store.settings()? == Settings { size_mode: .Apparent, delete_mode: .Trash, theme: .System }
+    }
+}
+
+test "a damaged file is reported and left byte for byte as it was" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("history")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let good_path = dir.join("good.db")?
+        let store = Store.open(good_path)?
+        for at in 0..200 { store.record_scan(sample_scan(b"/some/quite/long/path/so/that/pages/fill", at))? }
+        let good = std.sys.Fs.read(good_path)?
+        let foreign_path = dir.join("foreign.db")?
+        tamper(foreign_path, "CREATE TABLE notes(body TEXT); INSERT INTO notes VALUES('mine')")?
+
+        let garbage: Vec<u8> = [(b * 7).to_u8() for b in 0..5000]
+        let short: Vec<u8> = b"SQLite"
+        let half = good.view_of()[..good.len() / 2].to_vec()
+        let scrambled = good.clone()
+        for i in 4096..4196 { scrambled[i] = 255 }
+        let cases: Vec<Vec<u8>> = [garbage, short, half, scrambled, std.sys.Fs.read(foreign_path)?]
+        let path = dir.join("bad.db")?
+        for bytes in cases {
+            std.sys.Fs.write(path, bytes.clone())?
+            assert (try Store.open(path)) is .Err(.Damaged)
+            assert std.sys.Fs.read(path)? == bytes
+            std.sys.Fs.write(good_path, bytes.clone())?
+            assert (try store.record_scan(sample_scan(b"/", 1))) is .Err(.Damaged)
+            assert (try store.clear()) is .Err(.Damaged)
+            assert std.sys.Fs.read(good_path)? == bytes
+        }
+    }
+}
+
+test "a file from a newer version is refused and left as it was" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("history")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("h.db")?
+        let store = Store.open(path)?
+        tamper(path, "PRAGMA user_version = 99")?
+        let before = std.sys.Fs.read(path)?
+        assert (try Store.open(path)) is .Err(.Newer(99))
+        assert (try store.record_scan(sample_scan(b"/", 1))) is .Err(.Newer(99))
+        assert (try store.clear()) is .Err(.Newer(99))
+        assert std.sys.Fs.read(path)? == before
+    }
+}
+
+test "migration runs only the missing steps and a failing step changes nothing" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("history")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("h.db")?
+        let db = bsqlite.Database.open_rw(path)?
+        defer bsqlite.Database.close(move db)
+        let steps: [str; 3] = [
+            "CREATE TABLE t(a INTEGER); INSERT INTO t VALUES(1)",
+            "ALTER TABLE t ADD COLUMN b INTEGER DEFAULT 5",
+            "DELETE FROM t; SELECT nothing FROM nowhere",
+        ]
+        migrate(mut db, steps[..1])?
+        migrate(mut db, steps[..1])?
+        migrate(mut db, steps[..2])?
+        assert select_int(mut db, "SELECT sum(a * 10 + b) FROM t")? == 15
+        assert select_int(mut db, "PRAGMA user_version")? == 2
+
+        run(mut db, "BEGIN IMMEDIATE")?
+        assert (try migrate(mut db, steps)) is .Err(.Damaged)
+        run(mut db, "ROLLBACK")?
+        assert select_int(mut db, "SELECT count(*) FROM t")? == 1
+        assert select_int(mut db, "PRAGMA user_version")? == 2
+    }
+}
+
+test "missing folders and the file are private to the user" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("history")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let store = Store.open(dir.join("a/b/h.db")?)?
+        assert permissions(dir.join("a")?)? == 448
+        assert permissions(dir.join("a/b")?)? == 448
+        store.record_scan(sample_scan(b"/", 1))?
+        store.clear()?
+        assert permissions(dir.join("a/b/h.db")?)? == 384
+        assert std.sys.Fs.list(dir.join("a/b")?)?.len() == 1
+    }
+}
+
+test "two open stores see each other's events and settings" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("history")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("h.db")?
+        let left = Store.open(path)?
+        let right = Store.open(path)?
+        left.record_scan(sample_scan(b"/left", 1))?
+        right.record_scan(sample_scan(b"/right", 2))?
+        left.save_settings(Settings { theme: .Dark })?
+        let expected: Vec<Event> = [.Scan(sample_scan(b"/right", 2)), .Scan(sample_scan(b"/left", 1))]
+        assert left.recent(10)? == expected
+        assert right.recent(10)? == expected
+        assert right.settings()?.theme == .Dark
+    }
+}
+
+test "a lock that is never released fails instead of hanging and loses nothing" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("history")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("h.db")?
+        let store = Store.open(path)?
+        store.record_scan(sample_scan(b"/kept", 1))?
+        {
+            let holder = bsqlite.Database.open_rw(path)?
+            defer bsqlite.Database.close(move holder)
+            let _ = holder.exec("BEGIN IMMEDIATE")?
+            assert (try store.record_scan(sample_scan(b"/lost", 2))) is .Err(.Locked)
+            assert (try store.recent(1)) is .Err(.Locked)
+            assert std.sys.Clock.now() >= LOCK_PATIENCE_NS
+        }
+        store.record_scan(sample_scan(b"/after", 3))?
+        let expected: Vec<Event> = [.Scan(sample_scan(b"/after", 3)), .Scan(sample_scan(b"/kept", 1))]
+        assert store.recent(10)? == expected
+    }
+}
+
+test "a path that cannot hold a file is reported" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("history")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        assert (try Store.open(dir.path())) is .Err(.Inaccessible)
+    }
+}

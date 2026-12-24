@@ -59,7 +59,12 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 
 ## `cleanx.history`
 
-- `Store.open(path: str) -> Store fails { StoreError }`, `record_scan`, `record_cleanup`, `recent(n) -> Vec<Event>`, `clear`, `settings`, `save_settings`. It keeps the last 200 events and never the tree. A damaged file fails `Damaged` and is not overwritten.
+- `Store.open(path: str) -> Store`, `record_scan(ScanRecord)`, `record_cleanup(CleanupRecord)`, `recent(n) -> Vec<Event>` (newest first), `clear`, `settings`, `save_settings`. All need `{ std.sys.Fs, std.sys.Clock }` and fail `StoreError`.
+- It keeps the last 200 events and never the tree. `clear` also rewrites the file, so that erased paths do not stay in free pages.
+- `Store` holds only the path: each call opens the file, does one transaction and closes it. Nothing stays locked between calls. A call waits up to 5 seconds for another window, then fails `Locked`. A write waits for the disk (half a second was measured on a busy one), so never call the store from the window's thread.
+- The caller gives the times, read from `std.sys.Clock.wall()`.
+- `StoreError` is `Damaged`, `Newer { version }`, `Locked`, `Full` or `Inaccessible`. A damaged file or one from a newer version is never written to.
+- To change the schema, append a step to `MIGRATIONS` in `history/schema.blood`; never edit an existing step. The number of steps is the file's `user_version`.
 
 ## Rules
 

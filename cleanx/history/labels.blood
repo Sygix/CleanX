@@ -1,0 +1,44 @@
+namespace cleanx.history
+
+priv const OUTCOMES: [ScanOutcome; 4] = [.Complete, .Partial, .Cancelled, .Failed]
+priv const DELETE_MODES: [DeleteMode; 2] = [.Trash, .Permanent]
+priv const THEMES: [Theme; 3] = [.System, .Light, .Dark]
+priv const SIZE_MODES: [cleanx.core.SizeMode; 2] = [.Disk, .Apparent]
+
+priv fn outcome_label(outcome: ScanOutcome) -> str {
+    match outcome {
+        .Complete => "complete"
+        .Partial => "partial"
+        .Cancelled => "cancelled"
+        .Failed => "failed"
+    }
+}
+
+priv fn delete_mode_label(mode: DeleteMode) -> str {
+    match mode {
+        .Trash => "trash"
+        .Permanent => "permanent"
+    }
+}
+
+priv fn theme_label(theme: Theme) -> str {
+    match theme {
+        .System => "system"
+        .Light => "light"
+        .Dark => "dark"
+    }
+}
+
+priv fn size_mode_label(mode: cleanx.core.SizeMode) -> str {
+    match mode {
+        .Disk => "disk"
+        .Apparent => "apparent"
+    }
+}
+
+priv fn labelled<T: std.Copy>(all: [T], label: T -> str, text: str) -> Option<T> {
+    for value in all {
+        if label(value) == text { return .Some(value) }
+    }
+    .None
+}

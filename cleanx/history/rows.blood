@@ -1,0 +1,95 @@
+namespace cleanx.history
+
+priv const INSERT_SCAN: str = "INSERT INTO events(kind, at_ns, path, duration_ms, outcome, bytes, files, folders, errors) VALUES('scan', ?, ?, ?, ?, ?, ?, ?, ?)"
+priv const INSERT_CLEANUP: str = "INSERT INTO events(kind, at_ns, mode, trashed, deleted, partly_deleted, changed, refused, failed, bytes_freed, bytes_trashed) VALUES('cleanup', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+priv const SELECT_RECENT: str = "SELECT kind, at_ns, path, duration_ms, outcome, bytes, files, folders, errors, mode, trashed, deleted, partly_deleted, changed, refused, failed, bytes_freed, bytes_trashed FROM events ORDER BY id DESC LIMIT ?"
+
+priv fn count_value(n: u64) -> bsqlite.OwnedVal { .Int(n.to_i64()) }
+
+priv fn scan_values(scan: ScanRecord) -> Vec<bsqlite.OwnedVal> {
+    [
+        .Int(scan.started_at.ns),
+        bsqlite.OwnedVal.blob(scan.path),
+        count_value(scan.duration_ms),
+        bsqlite.OwnedVal.text(outcome_label(scan.outcome)),
+        count_value(scan.bytes),
+        count_value(scan.files),
+        count_value(scan.folders),
+        count_value(scan.errors),
+    ]
+}
+
+priv fn cleanup_values(cleanup: CleanupRecord) -> Vec<bsqlite.OwnedVal> {
+    let counts = cleanup.counts
+    [
+        .Int(cleanup.at.ns),
+        bsqlite.OwnedVal.text(delete_mode_label(cleanup.mode)),
+        count_value(counts.trashed),
+        count_value(counts.deleted),
+        count_value(counts.partly_deleted),
+        count_value(counts.changed),
+        count_value(counts.refused),
+        count_value(counts.failed),
+        count_value(cleanup.bytes_freed),
+        count_value(cleanup.bytes_trashed),
+    ]
+}
+
+priv fn int_at(cells: [bsqlite.OwnedVal], column: u64) -> i64 fails { StoreError } {
+    let .Some(value) = cells[column].as_i64() else { fail .Damaged }
+    value
+}
+
+priv fn count_at(cells: [bsqlite.OwnedVal], column: u64) -> u64 fails { StoreError } {
+    int_at(cells, column)?.to_u64()
+}
+
+priv fn text_at(cells: [bsqlite.OwnedVal], column: u64) -> str fails { StoreError } {
+    let .Some(value) = cells[column].as_str() else { fail .Damaged }
+    value
+}
+
+priv fn time_at(cells: [bsqlite.OwnedVal], column: u64) -> std.time.Timestamp fails { StoreError } {
+    std.time.Timestamp { ns: int_at(cells, column)? }
+}
+
+priv fn scan_from(cells: [bsqlite.OwnedVal]) -> ScanRecord fails { StoreError } {
+    let .Some(path) = cells[2].as_blob() else { fail .Damaged }
+    let .Some(outcome) = labelled(OUTCOMES, outcome_label, text_at(cells, 4)?) else { fail .Damaged }
+    ScanRecord {
+        path: path.to_vec()
+        started_at: time_at(cells, 1)?
+        duration_ms: count_at(cells, 3)?
+        outcome
+        bytes: count_at(cells, 5)?
+        files: count_at(cells, 6)?
+        folders: count_at(cells, 7)?
+        errors: count_at(cells, 8)?
+    }
+}
+
+priv fn cleanup_from(cells: [bsqlite.OwnedVal]) -> CleanupRecord fails { StoreError } {
+    let .Some(mode) = labelled(DELETE_MODES, delete_mode_label, text_at(cells, 9)?) else { fail .Damaged }
+    CleanupRecord {
+        at: time_at(cells, 1)?
+        mode
+        counts: CleanupCounts {
+            trashed: count_at(cells, 10)?
+            deleted: count_at(cells, 11)?
+            partly_deleted: count_at(cells, 12)?
+            changed: count_at(cells, 13)?
+            refused: count_at(cells, 14)?
+            failed: count_at(cells, 15)?
+        }
+        bytes_freed: count_at(cells, 16)?
+        bytes_trashed: count_at(cells, 17)?
+    }
+}
+
+priv fn event_from(cells: [bsqlite.OwnedVal]) -> Event fails { StoreError } {
+    match text_at(cells, 0)? {
+        "scan" => .Scan(scan_from(cells)?)
+        "cleanup" => .Cleanup(cleanup_from(cells)?)
+        _ => fail .Damaged
+    }
+}

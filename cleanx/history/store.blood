@@ -1,0 +1,72 @@
+namespace cleanx.history
+
+pub struct Store { priv path: str }
+
+pub fn Store.open(path: str) -> Store needs { std.sys.Fs, std.sys.Clock } fails { StoreError } {
+    let db = begin_current(path)?
+    defer bsqlite.Database.close(move db)
+    run(mut db, "COMMIT")?
+    Store { path: path.clone() }
+}
+
+pub fn Store.record_scan(s: Store, scan: ScanRecord) needs { std.sys.Fs, std.sys.Clock } fails { StoreError } {
+    record(s.path, INSERT_SCAN, scan_values(scan))?
+}
+
+pub fn Store.record_cleanup(s: Store, cleanup: CleanupRecord) needs { std.sys.Fs, std.sys.Clock } fails { StoreError } {
+    record(s.path, INSERT_CLEANUP, cleanup_values(cleanup))?
+}
+
+priv fn record(path: str, insert: str, values: [bsqlite.OwnedVal]) needs { std.sys.Fs, std.sys.Clock } fails { StoreError } {
+    let db = begin_current(path)?
+    defer bsqlite.Database.close(move db)
+    run_with(mut db, insert, values)?
+    let oldest_kept = db.last_insert_rowid() - KEPT_EVENTS.to_i64()
+    run_with(mut db, "DELETE FROM events WHERE id <= ?", [.Int(oldest_kept)])?
+    run(mut db, "COMMIT")?
+}
+
+pub fn Store.recent(s: Store, n: u64) -> Vec<Event> needs { std.sys.Fs, std.sys.Clock } fails { StoreError } {
+    let db = begin_current(s.path)?
+    defer bsqlite.Database.close(move db)
+    let found = select(mut db, SELECT_RECENT, [count_value(std.num.min(n, KEPT_EVENTS))])?
+    let events: Vec<Event> = Vec.with_capacity(found.len())
+    for row in found.rows { events.push(event_from(row.vals)?) }
+    run(mut db, "COMMIT")?
+    events
+}
+
+pub fn Store.clear(s: Store) needs { std.sys.Fs, std.sys.Clock } fails { StoreError } {
+    let db = begin_current(s.path)?
+    defer bsqlite.Database.close(move db)
+    run(mut db, "DELETE FROM events; COMMIT; VACUUM MAIN")?
+}
+
+pub fn Store.settings(s: Store) -> Settings needs { std.sys.Fs, std.sys.Clock } fails { StoreError } {
+    let db = begin_current(s.path)?
+    defer bsqlite.Database.close(move db)
+    let found = select(mut db, "SELECT name, value FROM settings", [])?
+    run(mut db, "COMMIT")?
+    let settings = Settings {}
+    for row in found.rows {
+        let value = text_at(row.vals, 1)?
+        match text_at(row.vals, 0)? {
+            "size_mode" => settings.size_mode = labelled(SIZE_MODES, size_mode_label, value) ?? settings.size_mode
+            "delete_mode" => settings.delete_mode = labelled(DELETE_MODES, delete_mode_label, value) ?? settings.delete_mode
+            "theme" => settings.theme = labelled(THEMES, theme_label, value) ?? settings.theme
+            _ => ()
+        }
+    }
+    settings
+}
+
+pub fn Store.save_settings(s: Store, settings: Settings) needs { std.sys.Fs, std.sys.Clock } fails { StoreError } {
+    let db = begin_current(s.path)?
+    defer bsqlite.Database.close(move db)
+    run_with(mut db, "INSERT OR REPLACE INTO settings(name, value) VALUES('size_mode', ?), ('delete_mode', ?), ('theme', ?)", [
+        bsqlite.OwnedVal.text(size_mode_label(settings.size_mode)),
+        bsqlite.OwnedVal.text(delete_mode_label(settings.delete_mode)),
+        bsqlite.OwnedVal.text(theme_label(settings.theme)),
+    ])?
+    run(mut db, "COMMIT")?
+}

@@ -1,0 +1,6 @@
+Package {
+    name: "cleanx.history"
+    caps: [.Clock, .Fs, .Stdio]
+    deps: [Dep { name: "cleanx.core" }, Dep { name: "bsqlite", caps: [.Clock, .Fs, .Stdio] }]
+    test_caps: [.Env]
+}

@@ -1,0 +1,117 @@
+namespace cleanx.history
+
+priv const LOCK_PATIENCE_NS: u64 = 5_000_000_000
+priv const LOCK_RETRY: std.time.Duration = std.time.Duration { ns: 10_000_000 }
+priv const PRIVATE_DIR: u32 = 448
+priv const PRIVATE_FILE: u32 = 384
+
+priv const MIGRATIONS: [str; 1] = [
+    """
+    CREATE TABLE events(
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL,
+        at_ns INTEGER NOT NULL,
+        path BLOB,
+        duration_ms INTEGER,
+        outcome TEXT,
+        bytes INTEGER,
+        files INTEGER,
+        folders INTEGER,
+        errors INTEGER,
+        mode TEXT,
+        trashed INTEGER,
+        deleted INTEGER,
+        partly_deleted INTEGER,
+        changed INTEGER,
+        refused INTEGER,
+        failed INTEGER,
+        bytes_freed INTEGER,
+        bytes_trashed INTEGER
+    ) STRICT;
+    CREATE TABLE settings(name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+    """,
+]
+
+priv fn store_error(error: bsqlite.Error) -> StoreError {
+    match error {
+        .Busy => .Locked
+        .Full => .Full
+        .Io | .BrokenPipe => .Inaccessible
+        _ => .Damaged
+    }
+}
+
+priv fn run(mut db: bsqlite.Database, sql: str) needs { std.sys.Fs } fails { StoreError } {
+    let _ = try { db.exec(sql)? } catch { e => fail store_error(e) }
+}
+
+priv fn run_with(mut db: bsqlite.Database, sql: str, params: [bsqlite.OwnedVal]) needs { std.sys.Fs } fails { StoreError } {
+    let _ = try { db.exec_params(sql, params)? } catch { e => fail store_error(e) }
+}
+
+priv fn select(mut db: bsqlite.Database, sql: str, params: [bsqlite.OwnedVal]) -> bsqlite.RowSet needs { std.sys.Fs } fails { StoreError } {
+    try { db.returning_params(sql, params)? } catch { e => fail store_error(e) }
+}
+
+priv fn select_int(mut db: bsqlite.Database, sql: str) -> i64 needs { std.sys.Fs } fails { StoreError } {
+    let rows = select(mut db, sql, [])?
+    let .Some(cell) = rows.cell(0, 0) else { fail .Damaged }
+    let .Some(value) = cell.as_i64() else { fail .Damaged }
+    value
+}
+
+priv fn make_private_dirs(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = std.path.parent(path) ?? ""
+    if parent.is_empty() || std.sys.Fs.exists(parent)? { return }
+    make_private_dirs(parent)?
+    let made = try std.sys.Fs.create_dir_mode(parent, PRIVATE_DIR)
+    if made is .Err(e) && !(e.kind is .Exists) { fail e }
+}
+
+priv fn make_private_file(path: str) needs { std.sys.Fs } fails { StoreError } {
+    try {
+        if std.sys.Fs.exists(path)? { return }
+        make_private_dirs(path)?
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreate, PRIVATE_FILE)?
+        std.sys.Fs.close(move fd)?
+    } catch { std.sys.IoError { .. } => fail .Inaccessible }
+}
+
+priv fn try_begin(path: str) -> bsqlite.Database needs { std.sys.Fs } fails { StoreError } {
+    let db = try { bsqlite.Database.open_rw(path)? } catch { e => fail store_error(e) }
+    errdefer bsqlite.Database.close(move db)
+    run(mut db, "BEGIN IMMEDIATE")?
+    db
+}
+
+priv fn begin(path: str) -> bsqlite.Database needs { std.sys.Fs, std.sys.Clock } fails { StoreError } {
+    let deadline = std.sys.Clock.now() + LOCK_PATIENCE_NS
+    loop {
+        match move (try try_begin(path)) {
+            .Ok(db) => return db
+            .Err(e) => {
+                if !(e is .Locked) || std.sys.Clock.now() >= deadline { fail e }
+            }
+        }
+        std.sys.Clock.sleep(LOCK_RETRY)
+    }
+}
+
+priv fn migrate(mut db: bsqlite.Database, steps: [str]) needs { std.sys.Fs } fails { StoreError } {
+    let version = select_int(mut db, "PRAGMA user_version")?
+    let newest = steps.len().to_i64()
+    if version == newest { return }
+    if version > newest { fail .Newer(version) }
+    if version < 0 { fail .Damaged }
+    if version == 0 && select_int(mut db, "SELECT count(*) FROM sqlite_schema")? != 0 { fail .Damaged }
+    for step in steps[version.to_u64()..] { run(mut db, step)? }
+    run(mut db, "PRAGMA user_version = $newest")?
+}
+
+priv fn begin_current(path: str) -> bsqlite.Database needs { std.sys.Fs, std.sys.Clock } fails { StoreError } {
+    make_private_file(path)?
+    let db = begin(path)?
+    errdefer bsqlite.Database.close(move db)
+    migrate(mut db, MIGRATIONS)?
+    db
+}
