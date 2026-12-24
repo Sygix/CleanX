@@ -1,0 +1,32 @@
+namespace cleanx.app.tour
+
+priv fn way_on(stop: Stop) -> ui.Id {
+    match stop {
+        .Browser => cleanx.app.browser_close_id()
+        .Gaps => cleanx.app.gaps_close_id()
+        .Partial => cleanx.app.gaps_id()
+        .Tree | .Filtered => cleanx.app.sort_id()
+        .Nowhere | .None | .Empty | .Settings => ui.key("root")
+        .Scan | .ScanVolume | .Survey => cleanx.app.cancel_scan_id()
+        .Cleaning => cleanx.app.cancel_clean_id()
+        .Review | .Refused => cleanx.app.clean_id()
+        .Confirm | .Changed => cleanx.app.confirm_cancel_id()
+        .Trashed | .Erased => cleanx.app.report_close_id()
+        .Forget => cleanx.app.clear_cancel_id()
+        .Home | .First | .Volumes | .Notices => cleanx.app.browse_id()
+    }
+}
+
+test "every stop reaches its own screen or dialog, whose way on is inside the smallest window" {
+    provide { std.sys.Clock.Test, std.tasks.PoolTasks } {
+        for stop in STOPS {
+            let state = visit(Request { stop: stop.0, width: 900.0, height: 600.0 })
+            let w = ui.Scene.open<cleanx.app.Msg>(4096, 900.0, 600.0)
+            w.prefer(.Instant)
+            let shell = ui.FakeShell {}
+            let _ = w.step_with(state, mut shell, ui.OutlineText {}, cleanx.app.draw)
+            let .Some(at) = w.rect_of(way_on(stop.0)) else { assert stop.1 == ""; return }
+            assert at.w > 0.0 && at.x >= 0.0 && at.y >= 0.0 && at.x + at.w <= 900.0 && at.y + at.h <= 600.0
+        }
+    }
+}
