@@ -10,12 +10,29 @@ priv const SLOT_GAP: f32 = SPACE_S
 priv const SIZE_W: f32 = 78.0
 priv const METER_H: f32 = 6.0
 priv const SHARE_W: f32 = 64.0
+priv const SHORT_SHARE_W: f32 = 36.0
+priv const SHARE_FROM_W: f32 = 400.0
+priv const FULL_FROM_W: f32 = 480.0
 
 @derive(Copy, Eq, Show)
 pub enum Disclosure { Leaf, Closed, Open }
 
 @derive(Copy, Eq, Show)
-pub enum RowEvent { Select, Toggle, Check, Previous, Next, Parent }
+pub enum RowEvent {
+    Select
+    Open
+    Toggle
+    Check
+    Previous
+    Next
+    Parent
+    PageUp
+    PageDown
+    First
+    Last
+    Leave { back: bool }
+    Scroll { dy: f32 }
+}
 
 pub struct TreeRow {
     pub name: str
@@ -26,10 +43,12 @@ pub struct TreeRow {
     pub size: u64
     pub share: f32
     pub selected: bool = false
+    pub checkable: bool = true
+    pub note: str = ""
 }
 
 @derive(Copy)
-struct RowPlan { arrow: f32, check: f32, icon: f32, name: f32, name_w: f32, share: f32, size: f32 }
+struct RowPlan { arrow: f32, check: f32, icon: f32, name: f32, name_w: f32, share: f32, share_w: f32, size: f32 }
 
 fn plan_row(depth: u64, width: f32) -> RowPlan {
     let arrow = EDGE + std.f32.min(depth.to_f32() * INDENT, width * MAX_INDENT)
@@ -37,32 +56,40 @@ fn plan_row(depth: u64, width: f32) -> RowPlan {
     let icon = check + SLOT + SLOT_GAP
     let name = icon + SLOT + SLOT_GAP
     let size = width - EDGE - SIZE_W
-    let share = size - SLOT_GAP - SHARE_W
-    RowPlan { arrow, check, icon, name, name_w: std.f32.max(share - SPACE_L - name, 0.0), share, size }
+    let share_w = if width < SHARE_FROM_W { 0.0 } else if width < FULL_FROM_W { SHORT_SHARE_W } else { SHARE_W }
+    let share = if share_w == 0.0 { size } else { size - SLOT_GAP - share_w }
+    RowPlan { arrow, check, icon, name, name_w: std.f32.max(share - SPACE_L - name, 0.0), share, share_w, size }
 }
 
 pub fn row_id(list: ui.Id, index: u64) -> ui.Id { list.index(index).child("row") }
 
-priv fn hit(plan: RowPlan, disclosure: Disclosure, x: f32) -> RowEvent {
+priv fn hit(plan: RowPlan, row: TreeRow, x: f32, clicks: u32) -> RowEvent {
     let half = SLOT_GAP * 0.5
-    if x >= plan.check - half && x < plan.check + SLOT + half { return .Check }
-    if !(disclosure is .Leaf) && x >= plan.arrow - half && x < plan.arrow + SLOT + half { return .Toggle }
-    .Select
+    if row.checkable && x >= plan.check - half && x < plan.check + SLOT + half { return .Check }
+    if !(row.disclosure is .Leaf) && x >= plan.arrow - half && x < plan.arrow + SLOT + half { return .Toggle }
+    if clicks == 2 { .Open } else { .Select }
 }
 
-priv fn react_row(event: ui.InputEvent, plan: RowPlan, disclosure: Disclosure) -> Option<RowEvent> {
+priv fn react_row(event: ui.InputEvent, plan: RowPlan, row: TreeRow) -> Option<RowEvent> {
     match event.kind {
-        .Down { button: .Left, .. } => .Some(hit(plan, disclosure, event.x))
+        .Down { button: .Left, clicks } => .Some(hit(plan, row, event.x, clicks))
+        .Wheel { dy, .. } => .Some(.Scroll { dy })
         .Key { key, .. } => match key {
             .Up => .Some(.Previous)
             .Down => .Some(.Next)
-            .Left => .Some(if disclosure is .Open { .Toggle } else { .Parent })
-            .Right => match disclosure {
+            .PageUp => .Some(.PageUp)
+            .PageDown => .Some(.PageDown)
+            .Home => .Some(.First)
+            .End => .Some(.Last)
+            .Enter => .Some(.Open)
+            .Tab => .Some(.Leave { back: event.mods == ui.Mods { shift: true } })
+            .Left => .Some(if row.disclosure is .Open { .Toggle } else { .Parent })
+            .Right => match row.disclosure {
                 .Closed => .Some(.Toggle)
                 .Open => .Some(.Next)
                 .Leaf => .None
             }
-            .Space => .Some(.Check)
+            .Space => if row.checkable { .Some(.Check) } else { .None }
             _ => .None
         }
         _ => .None
@@ -98,14 +125,17 @@ priv fn row_name(row: TreeRow) -> str {
 priv fn paint_tree_row<Msg>(mut v: ui.View<Msg>, row: TreeRow, plan: RowPlan, look: Look) {
     let slot_y = (ROW_H - SLOT) * 0.5
     let text_y = (ROW_H - LINE_H) * 0.5
-    paint_check_box(mut v, plan.check, slot_y, row.check, look)
+    if row.checkable { paint_check_box(mut v, plan.check, slot_y, row.check, look) }
     let font = if row.kind is .Dir { STRONG } else { BODY }
-    paint_fitted(mut v, row.name, ui.Rect.new(plan.name, text_y, plan.name_w, LINE_H), font, look.text)
-    paint_level(mut v, ui.Rect.new(plan.share, (ROW_H - METER_H) * 0.5, SHARE_W, METER_H), row.share, look.accent, look)
+    let note_w = if row.note == "" { 0.0 } else { std.f32.min(v.measure_text(row.note, SMALL) + 1.0, plan.name_w * 0.5) }
+    let name_w = std.f32.max(plan.name_w - (if note_w > 0.0 { note_w + SPACE_S } else { 0.0 }), 0.0)
+    paint_fitted(mut v, row.name, ui.Rect.new(plan.name, text_y, name_w, LINE_H), font, look.text)
+    if note_w > 0.0 { paint_fitted(mut v, row.note, ui.Rect.new(plan.name + plan.name_w - note_w, text_y + 1.0, note_w, SMALL_LINE_H), SMALL, look.ember) }
+    if plan.share_w > 0.0 { paint_level(mut v, ui.Rect.new(plan.share, (ROW_H - METER_H) * 0.5, plan.share_w, METER_H), row.share, look.accent, look) }
     paint_line(mut v, cleanx.core.format_bytes(row.size), ui.Rect.new(plan.size, text_y, SIZE_W, LINE_H), right(BODY), look.text)
     v.canvas_static("signs", ui.Size { w: plan.name, h: ROW_H }) { mut c =>
         if !(row.disclosure is .Leaf) { draw_sign(mut c, if row.disclosure is .Open { .Open } else { .Closed }, Pen.at(plan.arrow, slot_y, SLOT, look.quiet)) }
-        if check_sign(row.check) is .Some(which) { draw_sign(mut c, which, Pen.at(plan.check, slot_y, SLOT, look.on_accent)) }
+        if row.checkable && check_sign(row.check) is .Some(which) { draw_sign(mut c, which, Pen.at(plan.check, slot_y, SLOT, look.on_accent)) }
         draw_sign(mut c, kind_sign(row.kind), Pen.at(plan.icon, slot_y, SLOT, if row.kind is .Dir { look.ember } else { look.quiet }))
     }
 }
@@ -117,7 +147,7 @@ pub fn tree_row<Msg>(mut v: ui.View<Msg>, index: u64, row: TreeRow, width: f32, 
         v.button_box("row", row_name(row), .Fill, .Fill, back, send(.Select))
         v.describe(row_flags(row), "")
         v.on_input { move e =>
-            match react_row(e, plan, row.disclosure) {
+            match react_row(e, plan, row) {
                 .Some(event) => .Send(send(event))
                 .None => .Pass
             }

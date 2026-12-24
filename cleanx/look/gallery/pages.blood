@@ -92,10 +92,28 @@ priv fn draw_simple_rows(mut v: ui.View<Msg>, look: cleanx.look.Look) {
     }
 }
 
+priv const STEPS: [str; 4] = ["home", "camille", "Vidéos", "Vacances 2025"]
+
+priv fn draw_lines(mut v: ui.View<Msg>, look: cleanx.look.Look) {
+    let half = (ROOM - 32.0 - GAP) / 2.0
+    v.row("path", line(GAP)) { mut v =>
+        cleanx.look.breadcrumb(mut v, "whole", STEPS, half, look) { _at => .Nothing }
+        cleanx.look.breadcrumb(mut v, "short", STEPS, 220.0, look) { _at => .Nothing }
+        cleanx.look.chip(mut v, "chip", ".mp4", look, .Nothing)
+    }
+    v.row("entries", line(GAP)) { mut v =>
+        let kept = cleanx.look.Entry { title: "Projets/moteur-3d/target", detail: "130 fichiers", trailing: "2,4 Gio", sign: .Folder }
+        cleanx.look.entry(mut v, "action", kept, .Some(cleanx.look.Action { label: "Retirer", msg: Msg.Nothing, variant: .Ghost }), half, look)
+        let left = cleanx.look.Entry { title: "Machines virtuelles/disque 2.qcow2", detail: "Laissé en place", trailing: "22,8 Gio", sign: .Warning, tone: .Warning }
+        cleanx.look.entry(mut v, "plain", left, .None, half, look)
+    }
+}
+
 fn draw_rows(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {
     let list = rows(g.row)
     cleanx.look.panel(mut v, "tree", "TreeRow", cleanx.look.Panel {}, .None, look) { mut v => draw_tree(mut v, list, look) }
     cleanx.look.panel(mut v, "simple", "Row", cleanx.look.Panel {}, .None, look) { mut v => draw_simple_rows(mut v, look) }
+    cleanx.look.panel(mut v, "lines", "Breadcrumb, Chip et Entry", cleanx.look.Panel {}, .None, look) { mut v => draw_lines(mut v, look) }
 }
 
 fn draw_charts(mut v: ui.View<Msg>, g: Gallery, look: cleanx.look.Look) {

@@ -15,6 +15,8 @@ pub struct ScanProgress {
     pub elapsed_ms: u64
     pub expected: Option<u64> = .None
     pub state: ScanState = .Running
+    pub title: str = "Analyse en cours"
+    pub size: Size = .Medium
 }
 
 fn ScanProgress.level(scan: ScanProgress) -> f32 {
@@ -38,13 +40,14 @@ priv fn counts<Msg>(mut v: ui.View<Msg>, scan: ScanProgress, look: Look) {
 
 priv fn totals<Msg>(mut v: ui.View<Msg>, scan: ScanProgress, look: Look) {
     count(mut v, "bytes", "Taille trouvée", cleanx.core.format_bytes(scan.bytes), look)
-    count(mut v, "elapsed", "Temps écoulé", cleanx.core.format_duration_ms(scan.elapsed_ms / 1000 * 1000).replace(",0", ""), look)
+    let whole = if scan.elapsed_ms < 1000 { "0\u{a0}s" } else { cleanx.core.format_duration_ms(scan.elapsed_ms / 1000 * 1000).replace(",0", "") }
+    count(mut v, "elapsed", "Temps écoulé", whole, look)
 }
 
 priv fn scan_head<Msg>(mut v: ui.View<Msg>, scan: ScanProgress, room: f32, look: Look, move cancel: Msg) {
     v.row("head", ui.Box { w: .Fill, h: .Hug, gap: SPACE_M, align: .Center }) { mut v =>
         v.col("names", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-            let title = match scan.state { .Running => "Analyse en cours", .Cancelling => "Arrêt en cours" }
+            let title = match scan.state { .Running => scan.title.clone(), .Cancelling => "Arrêt en cours" }
             v.stack("words", ui.Box { w: .Fill, h: .Fixed { pt: TITLE_LINE_H + SMALL_LINE_H } }) { mut v =>
                 paint_line(mut v, title, ui.Rect.new(0.0, 0.0, room, TITLE_LINE_H), TITLE, look.text)
                 paint_fitted(mut v, scan.place, ui.Rect.new(0.0, TITLE_LINE_H, room, SMALL_LINE_H), SMALL, look.quiet)
@@ -59,7 +62,7 @@ priv fn scan_head<Msg>(mut v: ui.View<Msg>, scan: ScanProgress, room: f32, look:
 pub fn scan_progress<Msg>(mut v: ui.View<Msg>, key: str, scan: ScanProgress, width: f32, look: Look, move cancel: Msg) {
     let frame = Panel {}
     let narrow = width < NARROW
-    let liquid = Vessel { level: scan.level(), flow: match scan.state { .Running => .Running, .Cancelling => .Draining }, size: if narrow { .Small } else { .Medium } }
+    let liquid = Vessel { level: scan.level(), flow: match scan.state { .Running => .Running, .Cancelling => .Draining }, size: if narrow { .Small } else { scan.size } }
     v.row(key, ui.Box { w: .Fixed { pt: width }, h: .Hug, gap: SPACE_L, align: .Center, style: v.style(frame.style(look)) }) { mut v =>
         vessel(mut v, "vessel", liquid, look)
         v.col("facts", ui.Box { w: .Fill, h: .Hug, gap: SPACE_M }) { mut v =>

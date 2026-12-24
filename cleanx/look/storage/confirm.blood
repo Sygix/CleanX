@@ -18,10 +18,13 @@ pub struct Confirmation {
     pub items: Vec<DoomedItem>
     pub reclaimable: u64
     pub refused: u64 = 0
+    pub count: Option<u64> = .None
+    pub contents: str = ""
+    pub caution: Option<Banner> = .None
 }
 
 priv fn Confirmation.dialog(ask: Confirmation) -> Dialog {
-    let what = count_of(ask.items.len(), "élément", "éléments")
+    let what = count_of(ask.count ?? ask.items.len(), "élément", "éléments")
     match ask.erasure {
         .Trash => Dialog { title: "Mettre $what à la corbeille ?", sign: .Trash }
         .Permanent { .. } => Dialog { title: "Supprimer définitivement $what ?", sign: .Erase, tone: .Error }
@@ -32,9 +35,9 @@ pub fn confirm_cancel_id(dialog: ui.Id) -> ui.Id {
     control_id(dialog_body_id(dialog).child("actions"), "cancel")
 }
 
-priv fn listed<Msg>(mut v: ui.View<Msg>, items: [DoomedItem], look: Look) {
+priv fn listed<Msg>(mut v: ui.View<Msg>, items: [DoomedItem], count: u64, look: Look) {
     let shown = std.num.min(items.len(), MAX_LISTED)
-    let hidden = items.len() - shown
+    let hidden = count.saturating_sub(shown)
     v.col("items", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { bg: .Some(look.page), radius: RADIUS_CONTROL, pad: ui.Insets.xy(SPACE_M, SPACE_S) }) }) { mut v =>
         let inner = Size.Medium.dialog_w() - 2.0 * SPACE_XL - 2.0 * SPACE_M
         let line_y = (LISTED_H - LINE_H) * 0.5
@@ -84,7 +87,9 @@ priv fn answers<Msg>(mut v: ui.View<Msg>, erasure: Erasure, look: Look, send: An
 
 pub fn confirm_dialog<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, ask: Confirmation, look: Look, send: Answer -> Msg) {
     let open = open_dialog(mut v, key, ask.dialog(), look, send(.Cancel))
-    listed(mut v, ask.items, look)
+    listed(mut v, ask.items, ask.count ?? ask.items.len(), look)
+    if ask.contents != "" { write(mut v, "contents", ask.contents, BODY, look.quiet) }
+    if ask.caution is .Some(caution) { banner(mut v, "caution", caution, .None, look) }
     stakes(mut v, ask, look, send)
     if ask.refused > 0 {
         let kept = "${count_of(ask.refused, "élément protégé ne sera pas touché", "éléments protégés ne seront pas touchés")}."

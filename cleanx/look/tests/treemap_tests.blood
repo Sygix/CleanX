@@ -47,7 +47,7 @@ test "the keyboard walks through the tiles and names the selected one" {
     assert s.sent.len() == 3
     assert s.sent[0] == .Map(.Pick(5))
     assert s.sent[1] == .Map(.Pick(0))
-    assert s.sent[2] == .Map(.Pick(4))
+    assert s.sent[2] == .Map(.Open(4))
 }
 
 test "stepping down by size reaches every item even when sizes are equal" {

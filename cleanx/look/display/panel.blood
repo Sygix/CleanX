@@ -4,9 +4,18 @@ namespace cleanx.look
 pub enum PanelVariant { Raised, Sunken, Outlined }
 
 @derive(Copy, Eq, Show)
-pub struct Panel { pub variant: PanelVariant = .Raised, pub size: Size = .Medium }
+pub struct Panel {
+    pub variant: PanelVariant = .Raised
+    pub size: Size = .Medium
+    pub width: Option<f32> = .None
+    pub height: Option<f32> = .None
+}
 
-fn Panel.pad(p: Panel) -> f32 {
+priv fn fixed_or(length: Option<f32>, other: ui.Sizing) -> ui.Sizing {
+    if length is .Some(pt) { .Fixed { pt } } else { other }
+}
+
+pub fn Panel.pad(p: Panel) -> f32 {
     match p.size { .Small => SPACE_M, .Medium => SPACE_L, .Large => SPACE_XL }
 }
 
@@ -29,12 +38,12 @@ pub fn panel<Msg: std.Clone>(
     look: Look,
     body: (mut ui.View<Msg>) -> (),
 ) {
-    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: SPACE_M, style: v.style(p.style(look)) }) { mut v =>
-        v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+    v.col(key, ui.Box { w: fixed_or(p.width, .Fill), h: fixed_or(p.height, .Hug), gap: SPACE_M, style: v.style(p.style(look)) }) { mut v =>
+        if title != "" || action is .Some(_) { v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
             write(mut v, "title", title, TITLE, look.text)
             v.space()
             if action is .Some(a) { action_button(mut v, "action", a, look) }
-        }
+        } }
         body(mut v)
     }
 }
@@ -52,9 +61,9 @@ pub fn stat_tile<Msg>(mut v: ui.View<Msg>, key: str, stat: Stat, look: Look) {
 pub struct LegendEntry { pub label: str, pub series: Series }
 
 pub fn legend<Msg>(mut v: ui.View<Msg>, key: str, entries: [LegendEntry], look: Look) {
-    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: LINE_H }, gap: SPACE_L, align: .Center }) { mut v =>
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: LINE_H }, gap: SPACE_M, align: .Center }) { mut v =>
         for i in 0..entries.len() {
-            v.row_ix(i, ui.Box { w: .Hug, h: .Hug, gap: SPACE_S, align: .Center }) { mut v =>
+            v.row_ix(i, ui.Box { w: .Hug, h: .Hug, gap: SPACE_XS + HAIRLINE, align: .Center }) { mut v =>
                 let swatch = v.style(ui.Style { bg: .Some(look.fill(entries[i].series)), radius: RADIUS_MARK })
                 v.rect("swatch", ui.Box { w: .Fixed { pt: SPACE_S }, h: .Fixed { pt: SPACE_S }, style: swatch })
                 v.decorative()

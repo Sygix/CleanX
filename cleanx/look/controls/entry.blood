@@ -1,0 +1,37 @@
+namespace cleanx.look
+
+pub struct Entry {
+    pub title: str
+    pub detail: str = ""
+    pub trailing: str = ""
+    pub sign: Sign
+    pub tone: Tone = .Neutral
+}
+
+pub const ENTRY_H: f32 = 44.0
+
+priv const ENTRY_VALUE_W: f32 = 84.0
+
+pub fn entry<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, e: Entry, action: Option<Action<Msg>>, width: f32, look: Look) {
+    let asked = if action is .Some(a) { v.measure_text(a.label, Size.Small.label()) + 2.0 * Size.Small.pad_x() + SPACE_S } else { 0.0 }
+    let value = if e.trailing == "" { 0.0 } else { ENTRY_VALUE_W + SPACE_M }
+    let left = SPACE_M + Size.Medium.sign() + SPACE_M
+    let room = width - left - value - asked - SPACE_M
+    v.row(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: ENTRY_H }, align: .Center }) { mut v =>
+        v.stack("facts", ui.Box { w: .Fixed { pt: width - asked - SPACE_XS }, h: .Fixed { pt: ENTRY_H } }) { mut v =>
+            let block = if e.detail == "" { LINE_H } else { LINE_H + SMALL_LINE_H }
+            let top = (ENTRY_H - block) * 0.5
+            paint_fitted(mut v, e.title, ui.Rect.new(left, top, room, LINE_H), STRONG, look.text)
+            if e.detail != "" { paint_fitted(mut v, e.detail, ui.Rect.new(left, top + LINE_H, room, SMALL_LINE_H), SMALL, look.quiet) }
+            if value > 0.0 {
+                let at = ui.Rect.new(left + room + SPACE_M, (ENTRY_H - LINE_H) * 0.5, ENTRY_VALUE_W, LINE_H)
+                paint_line(mut v, e.trailing, at, right(BODY), look.quiet)
+            }
+            v.describe(0, "${e.title}${if e.detail == "" { "" } else { ", ${e.detail}" }}${if e.trailing == "" { "" } else { ", ${e.trailing}" }}")
+            v.canvas_static("sign", ui.Size { w: left, h: ENTRY_H }) { mut c =>
+                draw_sign(mut c, e.sign, Pen.at(SPACE_M, (ENTRY_H - Size.Medium.sign()) * 0.5, Size.Medium.sign(), e.tone.inks(look).ink))
+            }
+        }
+        if action is .Some(a) { button(mut v, "action", a.label, Button { variant: a.variant, size: .Small, sign: a.sign }, look, a.msg.clone()) }
+    }
+}

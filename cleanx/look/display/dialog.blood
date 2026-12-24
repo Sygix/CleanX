@@ -2,6 +2,8 @@ namespace cleanx.look
 
 pub struct Dialog { pub title: str, pub sign: Sign, pub tone: Tone = .Neutral, pub size: Size = .Medium }
 
+pub fn dialog_room(size: Size) -> f32 { size.dialog_w() - 2.0 * SPACE_XL - 2.0 * HAIRLINE }
+
 pub fn dialog_body_id(dialog: ui.Id) -> ui.Id { dialog.child("center").child("panel").child("body") }
 
 priv fn dialog_head<Msg>(mut v: ui.View<Msg>, d: Dialog, look: Look) {

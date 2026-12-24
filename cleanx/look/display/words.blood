@@ -1,0 +1,36 @@
+namespace cleanx.look
+
+@derive(Copy, Eq, Show)
+pub enum WordsVariant { Display, Figure, Title, Strong, Body, Small }
+
+@derive(Copy, Eq, Show)
+pub struct Words { pub variant: WordsVariant = .Body, pub quiet: bool = false }
+
+priv fn Words.font(w: Words) -> ui.Font {
+    match w.variant { .Display => DISPLAY, .Figure => FIGURE, .Title => TITLE, .Strong => STRONG, .Body => BODY, .Small => SMALL }
+}
+
+fn Words.line_h(w: Words) -> f32 {
+    match w.variant { .Display => 36.0, .Figure => 26.0, .Title => TITLE_LINE_H, .Strong | .Body => LINE_H, .Small => SMALL_LINE_H }
+}
+
+priv fn Words.ink(w: Words, look: Look) -> ui.Color { if w.quiet { look.quiet } else { look.text } }
+
+pub fn words<Msg>(mut v: ui.View<Msg>, key: str, text: str, w: Words, look: Look) {
+    write(mut v, key, text, w.font(), w.ink(look))
+}
+
+pub fn fitted_words<Msg>(mut v: ui.View<Msg>, key: str, text: str, w: Words, width: f32, look: Look) {
+    v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: w.line_h() } }) { mut v =>
+        paint_fitted(mut v, text, ui.Rect.new(0.0, 0.0, width, w.line_h()), w.font(), w.ink(look))
+        v.describe(0, text)
+    }
+}
+
+pub fn paragraph<Msg>(mut v: ui.View<Msg>, key: str, text: str, w: Words, look: Look) {
+    v.text_box(key, text, .Fill, .Hug, v.style(ui.Style { font: w.font(), color: .Some(w.ink(look)) }))
+}
+
+pub fn page_style<Msg>(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(look.page), pad: ui.Insets.all(SPACE_L) })
+}

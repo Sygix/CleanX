@@ -54,7 +54,7 @@ priv fn button_mark<Msg>(mut v: ui.View<Msg>, b: Button, ink: ui.Color, look: Lo
     } else if b.variant is .Danger {
         let side = b.size.control_h()
         let corners = ui.CornerRadii { tl: RADIUS_CONTROL, tr: 0.0, br: 0.0, bl: RADIUS_CONTROL }
-        let cap = v.style(ui.Style { bg: .Some(if b.state is .Disabled { look.track } else { look.text }), radii: .Some(corners) })
+        let cap = v.style(ui.Style { bg: .Some(if b.state is .Disabled { ui.Color.clear() } else { look.text }), radii: .Some(corners) })
         v.row("cap", ui.Box { w: .Fixed { pt: side }, h: .Fill, align: .Center, justify: .Center, style: cap }) { mut v =>
             sign(mut v, "sign", b.sign ?? .Erase, b.size.sign(), if b.state is .Disabled { look.quiet } else { look.accent_press })
         }

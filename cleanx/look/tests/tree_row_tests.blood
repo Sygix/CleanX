@@ -25,6 +25,7 @@ test "the arrow, the checkbox and the rest of the row each do their own thing" {
     assert after(.Closed, .Down { x: plan.check + 8.0, y: 15.0 }) == .Some(.Check)
     assert after(.Closed, .Down { x: plan.name + 20.0, y: 15.0 }) == .Some(.Select)
     assert after(.Leaf, .Down { x: plan.arrow + 8.0, y: 15.0 }) == .Some(.Select)
+    assert after(.Leaf, .Wheel { x: plan.name, y: 15.0, dy: 40.0 }) == .Some(.Scroll { dy: 40.0 })
 }
 
 test "the keyboard moves, opens, closes, checks and selects like a file tree" {
@@ -36,7 +37,13 @@ test "the keyboard moves, opens, closes, checks and selects like a file tree" {
     assert after(.Open, .Key { key: .Left }) == .Some(.Toggle)
     assert after(.Closed, .Key { key: .Left }) == .Some(.Parent)
     assert after(.Leaf, .Key { key: .Space }) == .Some(.Check)
-    assert after(.Leaf, .Key { key: .Enter }) == .Some(.Select)
+    assert after(.Leaf, .Key { key: .Enter }) == .Some(.Open)
+    assert after(.Leaf, .Key { key: .Home }) == .Some(.First)
+    assert after(.Leaf, .Key { key: .End }) == .Some(.Last)
+    assert after(.Leaf, .Key { key: .PageUp }) == .Some(.PageUp)
+    assert after(.Leaf, .Key { key: .PageDown }) == .Some(.PageDown)
+    assert after(.Leaf, .Key { key: .Tab }) == .Some(.Leave { back: false })
+    assert after(.Leaf, .Key { key: .Tab, mods: ui.Mods { shift: true } }) == .Some(.Leave { back: true })
 }
 
 test "a row tells a screen reader what it is and its state" {

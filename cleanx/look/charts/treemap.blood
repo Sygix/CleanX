@@ -16,12 +16,12 @@ pub struct MapItem { pub label: str, pub size: u64, pub series: Series }
 pub struct MapMarks { pub hovered: Option<u64> = .None, pub selected: Option<u64> = .None }
 
 @derive(Copy, Eq, Show)
-pub enum MapEvent { Hover(Option<u64>), Pick(u64) }
+pub enum MapEvent { Hover(Option<u64>), Pick(u64), Open(u64) }
 
 pub fn MapMarks.apply(mut marks: MapMarks, event: MapEvent) {
     match event {
         .Hover(at) => marks.hovered = at
-        .Pick(at) => marks.selected = .Some(at)
+        .Pick(at) | .Open(at) => marks.selected = .Some(at)
     }
 }
 
@@ -186,10 +186,11 @@ priv fn react(event: ui.InputEvent, items: [MapItem], rects: [cleanx.core.Rect],
             if at == marks.hovered { .None } else { .Some(.Hover(at)) }
         }
         .Leave => if marks.hovered is .None { .None } else { .Some(.Hover(.None)) }
-        .Down { button: .Left, .. } => match tile_at(rects, event.x, event.y) {
-            .Some(at) => .Some(.Pick(at))
+        .Down { button: .Left, clicks } => match tile_at(rects, event.x, event.y) {
+            .Some(at) => .Some(if clicks == 2 { .Open(at) } else { .Pick(at) })
             .None => .None
         }
+        .Key { key: .Enter, .. } => if marks.selected is .Some(at) { .Some(.Open(at)) } else { .None }
         .Key { key, .. } => match key_target(items, rects, marks.selected, key) {
             .Some(at) => .Some(.Pick(at))
             .None => .None
@@ -201,6 +202,8 @@ priv fn react(event: ui.InputEvent, items: [MapItem], rects: [cleanx.core.Rect],
 priv fn within(at: Option<u64>, count: u64) -> Option<u64> {
     if at is .Some(i) && i < count { at } else { .None }
 }
+
+pub fn map_id(parent: ui.Id, key: str) -> ui.Id { parent.child(key).child("map").child("tiles") }
 
 pub fn treemap<Msg: std.Clone>(
     mut v: ui.View<Msg>,

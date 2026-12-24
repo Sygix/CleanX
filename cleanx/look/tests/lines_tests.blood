@@ -1,0 +1,50 @@
+namespace cleanx.look.lines_tests
+
+const PATH: [str; 4] = ["home", "camille", "Vidéos", "Vacances 2025"]
+
+fn draw_path(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    cleanx.look.breadcrumb(mut v, "path", PATH, s.width, s.look) { at => .Bar(at) }
+}
+
+fn draw_entry(s: cleanx.look.stage_tests.Stage, mut v: ui.View<cleanx.look.stage_tests.Sent>) {
+    let e = cleanx.look.Entry { title: s.row.name.clone(), detail: "130 fichiers", trailing: "2,4 Gio", sign: .Folder }
+    cleanx.look.entry(mut v, "entry", e, .Some(cleanx.look.Action { label: "Retirer", msg: .Pressed }), s.width, s.look)
+}
+
+test "a path too long for its place keeps the current folder and its nearest parents" {
+    let widths: [f32; 3] = [50.0, 60.0, 70.0]
+    assert cleanx.look.first_shown(widths, 300.0) == 0
+    assert cleanx.look.first_shown(widths, 150.0) == 1
+    assert cleanx.look.first_shown(widths, 10.0) == 2
+}
+
+test "every step of a path leads to its own folder, and the shortened part to the nearest hidden one" {
+    let s = cleanx.look.stage_tests.stage()
+    let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 600.0, 100.0)
+    let text = cleanx.look.stage_tests.painted(mut w, s, draw_path)
+    for name in PATH { assert cleanx.look.stage_tests.says(text, name) }
+    w.input_with(mut s, .Activate { id: cleanx.look.control_id(ui.key("path"), "step 1") }, draw_path, cleanx.look.stage_tests.note)
+    assert s.sent == [cleanx.look.stage_tests.Sent.Bar(1)]
+    s.width = 200.0
+    let narrow = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 600.0, 100.0)
+    let short = cleanx.look.stage_tests.painted(mut narrow, s, draw_path)
+    assert cleanx.look.stage_tests.says(short, "Vacances 2025") && !cleanx.look.stage_tests.says(short, "home")
+    let above = cleanx.look.control_id(ui.key("path"), "above")
+    narrow.input_with(mut s, .Activate { id: above }, draw_path, cleanx.look.stage_tests.note)
+    assert s.sent.len() == 2 && s.sent[1] is .Bar(at) && !cleanx.look.stage_tests.says(short, PATH[at])
+}
+
+test "an entry keeps its name, its figure and its action apart, and says all of them" {
+    for width in [300.0f32, 420.0, 900.0] {
+        let s = cleanx.look.stage_tests.stage()
+        s.width = width
+        s.row.name = cleanx.look.stage_tests.HOSTILE.clone()
+        let w = ui.Scene.open<cleanx.look.stage_tests.Sent>(64, 900.0, 100.0)
+        for line in cleanx.look.stage_tests.painted(mut w, s, draw_entry) {
+            assert line.rect.x >= 0.0 && line.rect.x + line.width <= width && line.width <= line.rect.w + 1.0
+        }
+        assert cleanx.look.stage_tests.spoken(w, ui.key("entry").child("facts")).ends_with(", 130 fichiers, 2,4 Gio")
+        w.input_with(mut s, .Activate { id: cleanx.look.control_id(ui.key("entry"), "action") }, draw_entry, cleanx.look.stage_tests.note)
+        assert s.sent == [cleanx.look.stage_tests.Sent.Pressed]
+    }
+}

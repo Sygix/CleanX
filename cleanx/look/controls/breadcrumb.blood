@@ -1,0 +1,46 @@
+namespace cleanx.look
+
+priv const STEP: f32 = 14.0
+priv const HIDDEN_STEPS: str = "…"
+
+fn first_shown(widths: [f32], room: f32) -> u64 {
+    let used: f32 = 0.0
+    let first = widths.len()
+    while first > 0 {
+        let more = widths[first - 1] + (if first == widths.len() { 0.0 } else { STEP })
+        if first < widths.len() && used + more > room { break }
+        used += more
+        first -= 1
+    }
+    first
+}
+
+pub fn breadcrumb<Msg>(mut v: ui.View<Msg>, key: str, names: [str], width: f32, look: Look, pick: u64 -> Msg) {
+    if names.len() == 0 { return }
+    let size: Size = .Small
+    let last = names.len() - 1
+    let widths: Vec<f32> = []
+    for i in 0..names.len() {
+        let font = if i == last { STRONG } else { size.label() }
+        widths.push(std.f32.ceil(v.measure_text(names[i], font)) + 2.0 * size.pad_x())
+    }
+    let whole = first_shown(widths, width) == 0
+    let first = if whole { 0 } else { first_shown(widths, width - STEP - SPACE_XL) }
+    v.row(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: size.control_h() }, align: .Center }) { mut v =>
+        if first > 0 {
+            button(mut v, "above", HIDDEN_STEPS, Button { variant: .Ghost, size }, look, pick(first - 1))
+            sign(mut v, "after above", .Closed, STEP, look.quiet)
+        }
+        for i in first..names.len() {
+            if i < last {
+                button(mut v, "step $i", names[i], Button { variant: .Ghost, size }, look, pick(i))
+                sign(mut v, "after $i", .Closed, STEP, look.quiet)
+            } else {
+                v.row("here", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.xy(size.pad_x(), 0.0) }) }) { mut v =>
+                    let room = std.f32.min(widths[i] - 2.0 * size.pad_x() + 1.0, width - 2.0 * size.pad_x() - (if first > 0 { STEP + SPACE_XXL } else { 0.0 }))
+                    fitted_words(mut v, "name", names[i], Words { variant: .Strong }, room, look)
+                }
+            }
+        }
+    }
+}
