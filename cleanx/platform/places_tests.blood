@@ -1,0 +1,29 @@
+namespace cleanx.platform
+
+test "a place is located by its real path and identity" {
+    provide { TestDisk } {
+        let tmp = std.r#test.TempDir.with_prefix("places")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let real = at(tmp.path(), b"real")
+        make_folder(real)?
+        make_folder(join_bytes(real, b"locked"))?
+        let locked_dir = std.os.DirFd.open_dir_bytes(join_bytes(real, b"locked"))?
+        defer std.os.DirFd.close_quiet(move locked_dir)
+        std.os.fchmod(locked_dir.raw_fd(), 0)?
+        std.os.symlink("real", tmp.join("link")?)?
+        write_file(at(tmp.path(), b"real/file"), "x")?
+        std.os.symlink("nowhere", tmp.join("dangling")?)?
+        std.os.symlink("loop", tmp.join("loop")?)?
+        provide { Places.Live } {
+            let locked = at(tmp.path(), b"real/locked")
+            assert Places.locate(at(tmp.path(), b"link/locked"))? == Located { path: locked.clone(), id: .Some(expected(locked)?) }
+            assert Places.locate(at(tmp.path(), b"link/later//Trash"))? == Located { path: at(tmp.path(), b"real/later//Trash"), id: .None }
+            assert Places.locate(at(tmp.path(), b"real/file/x"))?.id is .None
+            assert Places.locate(at(tmp.path(), b"dangling"))?.id is .None
+            assert Places.locate(b"/")? == Located { path: b"/", id: .Some(expected(b"/")?) }
+            assert (try Places.locate(at(tmp.path(), b"loop"))).err() == .Some(.Os(std.os.ELOOP))
+            assert (try Places.locate(b"relative")).err() == .Some(.Malformed)
+        }
+        std.os.fchmod(locked_dir.raw_fd(), 0o700)?
+    }
+}

@@ -2,10 +2,10 @@ namespace cleanx.cleanup
 
 priv fn is_folder(tree: cleanx.core.Tree, id: cleanx.core.NodeId) -> bool { tree.kind(id) is .Dir }
 
-priv fn has_chosen_ancestor(tree: cleanx.core.Tree, id: cleanx.core.NodeId, chosen: Set<cleanx.core.NodeId>) -> bool {
+priv fn has_accepted_ancestor(tree: cleanx.core.Tree, id: cleanx.core.NodeId, accepted: Set<cleanx.core.NodeId>) -> bool {
     let above = tree.parent(id)
     while above is .Some(folder) {
-        if chosen.contains(folder) { return true }
+        if accepted.contains(folder) { return true }
         above = tree.parent(folder)
     }
     false
@@ -38,55 +38,49 @@ priv fn check_entry(tree: cleanx.core.Tree, id: cleanx.core.NodeId, parent: clea
     }
 }
 
-priv fn check_below(tree: cleanx.core.Tree, id: cleanx.core.NodeId) fails { Refusal } {
+priv fn check_below(tree: cleanx.core.Tree, id: cleanx.core.NodeId, guard: Guard) fails { Refusal } {
     let pending: Vec<cleanx.core.NodeId> = [id]
     while pending.try_pop() is .Some(folder) {
         for child in tree.children(folder) {
             check_entry(tree, child, folder, .Holds)?
+            check_landmark(guard, tree, child, .Holds)?
             if is_folder(tree, child) { pending.push(child) }
         }
     }
 }
 
-priv fn check_node(
-    os: std.os.Os, tree: cleanx.core.Tree, id: cleanx.core.NodeId, rules: [Rule], mounts: [Rule]
-) -> Item fails { Refusal } {
+priv fn check_node(tree: cleanx.core.Tree, id: cleanx.core.NodeId, guard: Guard) -> Item fails { Refusal } {
     let .Some(parent) = tree.parent(id) else { fail .ScanRoot }
     let path = tree.path(id)
-    check_path(os, path, rules, mounts)?
+    check_path(guard.os, path, guard.rules, guard.mounts)?
+    check_landmark(guard, tree, id, .Same)?
+    check_landmarks_above(guard, tree, id)?
     check_above(tree, id)?
     check_entry(tree, id, parent, .Same)?
-    check_below(tree, id)?
+    check_below(tree, id, guard)?
     let found = tree.identity(id)
     let expect = cleanx.platform.Expected { dev: found.dev, ino: found.ino, dir: is_folder(tree, id) }
     Item { id, parent, path, expect, size: tree.size(id, .Disk) }
 }
 
 pub fn plan(tree: cleanx.core.Tree, ids: [cleanx.core.NodeId], guard: Guard) -> Plan {
-    plan_on(std.os.target(), tree, ids, guard)
-}
-
-priv fn plan_on(os: std.os.Os, tree: cleanx.core.Tree, ids: [cleanx.core.NodeId], guard: Guard) -> Plan {
     let chosen: Set<cleanx.core.NodeId> = Set.new()
     for id in ids { chosen.insert(id) }
     let ordered = chosen.items_view().to_vec()
     ordered.sort_by { a, b => a.ix.cmp(b.ix) }
-    let result = Plan { accepted: [], rejected: [], freeable: 0, rules: [] }
-    let mounts: Vec<Rule> = []
-    let unclear: Option<Refusal> = try {
-        result.rules = guard_rules(os, guard)?
-        mounts = mount_rules(os, guard.mounts)?
-        .None
-    } catch { why => .Some(why) }
+    let accepted: Set<cleanx.core.NodeId> = Set.new()
+    let result = Plan {
+        accepted: [], rejected: [], freeable: 0, rules: guard.rules.clone(), places: guard.places.clone(), os: guard.os
+    }
     for id in ordered {
         if !tree.contains(id) {
             result.rejected.push(RefusedItem { id, why: .NotInTree })
             continue
         }
-        if has_chosen_ancestor(tree, id, chosen) { continue }
+        if has_accepted_ancestor(tree, id, accepted) { continue }
         try {
-            if unclear is .Some(why) { fail why.clone() }
-            result.accepted.push(check_node(os, tree, id, result.rules, mounts)?)
+            result.accepted.push(check_node(tree, id, guard)?)
+            let _ = accepted.insert(id)
         } catch { why => result.rejected.push(RefusedItem { id, why }) }
     }
     let kept = [item.id for item in result.accepted]

@@ -10,7 +10,7 @@ priv fn six_items() -> Plan {
     }
     let built = build(b"/data", sketches)
     let ids = built.ids.view_of()[1..].to_vec()
-    plan_on(.Linux, built.tree, ids, some_guard())
+    plan(built.tree, ids, linux(Safe {}))
 }
 
 priv fn fakes(outcomes: Vec<cleanx.platform.FakeOutcome>) -> Vec<cleanx.platform.FakeEntry> {
@@ -73,7 +73,7 @@ test "each answer of the trash becomes its own outcome and nothing is deleted in
         .Refused(.Displaced(b"/trash/files/e")), .Refused(.Os(28))
     ])
     provide {
-        std.sys.Clock.Fixed, cleanx.platform.Mounts.Memory(simple_mounts())
+        std.sys.Clock.Fixed, cleanx.platform.Places.Memory([]), cleanx.platform.Mounts.Memory(simple_mounts())
         cleanx.platform.Trash.Memory(entries), cleanx.platform.Remover.Memory(all_done())
     } {
         let progress = Progress.new()
@@ -98,7 +98,7 @@ test "each answer of the remover becomes its own outcome and only freed bytes ar
         .Refused(.Os(1)), .Done(500)
     ])
     provide {
-        std.sys.Clock.Fixed, cleanx.platform.Mounts.Memory(simple_mounts())
+        std.sys.Clock.Fixed, cleanx.platform.Places.Memory([]), cleanx.platform.Mounts.Memory(simple_mounts())
         cleanx.platform.Trash.Memory(all_done()), cleanx.platform.Remover.Memory(entries)
     } {
         let report = execute(six_items(), .Permanent, Progress.new())
@@ -117,7 +117,7 @@ test "each answer of the remover becomes its own outcome and only freed bytes ar
 
 test "a removal that got nowhere is a failure and one that lost its place still counts what it freed" {
     provide {
-        std.sys.Clock.Fixed, cleanx.platform.Mounts.Memory(simple_mounts())
+        std.sys.Clock.Fixed, cleanx.platform.Places.Memory([]), cleanx.platform.Mounts.Memory(simple_mounts())
         cleanx.platform.Trash.Memory([]), StubbornRemover
     } {
         let report = execute(six_items(), .Permanent, Progress.new())
@@ -132,7 +132,7 @@ test "a removal that got nowhere is a failure and one that lost its place still 
 
 test "nothing is touched when the mounts cannot be read" {
     provide {
-        std.sys.Clock.Fixed, NoMounts
+        std.sys.Clock.Fixed, cleanx.platform.Places.Memory([]), NoMounts
         cleanx.platform.Trash.Memory(all_done()), cleanx.platform.Remover.Memory(all_done())
     } {
         for mode in [Mode.Trash, Mode.Permanent] {
@@ -151,7 +151,7 @@ test "the mounts are read again before each item" {
         .Some(plain.clone()), .Some([b"/", b"/data/b/deep/disk"]), .None, .Some([b"/", b"/data/d"]), .Some([b"/", b"/data/ee"]), .Some(plain)
     ]
     provide {
-        std.sys.Clock.Fixed, MountsOverTime(reads)
+        std.sys.Clock.Fixed, cleanx.platform.Places.Memory([]), MountsOverTime(reads)
         cleanx.platform.Trash.Memory(all_done()), cleanx.platform.Remover.Memory(all_done())
     } {
         let report = execute(six_items(), .Trash, Progress.new())
@@ -164,9 +164,9 @@ test "the mounts are read again before each item" {
 
 test "the folders protected by the plan are checked again" {
     let planned = six_items()
-    planned.rules = guard_rules(.Linux, Guard { data: b"/data/c/cleanx", ..some_guard() })?
+    planned.rules = linux(Safe { data: b"/data/c/cleanx" }).rules.clone()
     provide {
-        std.sys.Clock.Fixed, cleanx.platform.Mounts.Memory(simple_mounts())
+        std.sys.Clock.Fixed, cleanx.platform.Places.Memory([]), cleanx.platform.Mounts.Memory(simple_mounts())
         cleanx.platform.Trash.Memory(all_done()), cleanx.platform.Remover.Memory(all_done())
     } {
         let report = execute(planned, .Permanent, Progress.new())
@@ -179,7 +179,7 @@ test "cancelling stops before the next item and says which ones were not attempt
     let shared = Shared.new(Progress.new())
     defer Shared.release(move shared)
     provide {
-        std.sys.Clock.Fixed, cleanx.platform.Mounts.Memory(simple_mounts())
+        std.sys.Clock.Fixed, cleanx.platform.Places.Memory([]), cleanx.platform.Mounts.Memory(simple_mounts())
         TrashThenCancel(shared.share()), cleanx.platform.Remover.Memory([])
     } {
         let report = Shared.with(shared) { progress => execute(six_items(), .Trash, progress) }
@@ -209,4 +209,51 @@ test "a cleanup that could not match the disk names the outermost folders to sca
         report.entries.push(ItemReport { item, outcome: outcome.clone(), freed: 0 })
     }
     assert numbers(report.to_rescan()) == [12, 20]
+}
+
+priv layer HomeReplacedAfter(turns: u64): cleanx.platform.Places {
+    let asked: Atomic<u64> = Atomic.new<u64>(0)
+    fn locate(path: [u8]) -> cleanx.platform.Located fails { cleanx.platform.PlatformError } {
+        let replaced = path.eq(b"/home/me") && asked.fetch_add(1, .Relaxed) >= turns
+        let id: Option<cleanx.platform.Expected> = if replaced {
+            .Some(cleanx.platform.Expected { dev: 1, ino: 3, dir: true })
+        } else {
+            .None
+        }
+        cleanx.platform.Located { path: path.to_vec(), id }
+    }
+}
+
+test "a protected folder that changed stops every item that follows" {
+    provide {
+        std.sys.Clock.Fixed, HomeReplacedAfter(2), cleanx.platform.Mounts.Memory(simple_mounts())
+        cleanx.platform.Trash.Memory([]), cleanx.platform.Remover.Memory(all_done())
+    } {
+        let report = execute(six_items(), .Permanent, Progress.new())
+        for i in 2..6 { assert report.entries[i].outcome == .Refused(.PlaceChanged(b"/home/me")) }
+        assert letters(cleanx.platform.Remover.Log.removed()) == "ab"
+    }
+}
+
+test "a protected folder that cannot be identified any more stops the cleanup" {
+    let broken: Vec<cleanx.platform.FakePlace> = [cleanx.platform.FakePlace { path: b"/home/me", found: .Err(.Os { errno: 5 }) }]
+    provide {
+        std.sys.Clock.Fixed, cleanx.platform.Places.Memory(broken), cleanx.platform.Mounts.Memory(simple_mounts())
+        cleanx.platform.Trash.Memory([]), cleanx.platform.Remover.Memory(all_done())
+    } {
+        for entry in execute(six_items(), .Permanent, Progress.new()).entries {
+            assert entry.outcome == .Refused(.PlaceUnreadable { at: b"/home/me", error: .Os { errno: 5 } })
+        }
+        assert cleanx.platform.Remover.Log.removed().len() == 0
+    }
+}
+
+test "a trash folder created by the cleanup itself does not stop it" {
+    let created: Vec<cleanx.platform.FakePlace> = [found(b"/home/me/.local/share/Trash", b"/home/me/.local/share/Trash", 99)]
+    provide {
+        std.sys.Clock.Fixed, cleanx.platform.Places.Memory(created), cleanx.platform.Mounts.Memory(simple_mounts())
+        cleanx.platform.Trash.Memory(all_done()), cleanx.platform.Remover.Memory([])
+    } {
+        assert execute(six_items(), .Trash, Progress.new()).gone().len() == 6
+    }
 }

@@ -1,0 +1,107 @@
+namespace cleanx.cleanup
+
+priv fn found(path: [u8], real: [u8], ino: u64) -> cleanx.platform.FakePlace {
+    cleanx.platform.FakePlace {
+        path: path.to_vec()
+        found: .Ok(cleanx.platform.Located { path: real.to_vec(), id: .Some(cleanx.platform.Expected { dev: 1, ino, dir: true }) })
+    }
+}
+
+priv fn homes(root: [u8]) -> Built {
+    let sketches: Vec<Sketch> = [
+        Sketch { parent: 0, name: b"", ino: 1 }
+        Sketch { parent: 0, name: b"homes", ino: 2 }
+        Sketch { parent: 1, name: b"me", ino: 3 }
+        Sketch { parent: 2, name: b"doc", ino: 4 }
+        Sketch { parent: 0, name: b"system", ino: 5 }
+        Sketch { parent: 4, name: b"share", ino: 6 }
+        Sketch { parent: 0, name: b"own", ino: 7 }
+        Sketch { parent: 6, name: b"db", dir: false, ino: 8 }
+    ]
+    build(root, sketches)
+}
+
+priv fn read_for(tree: cleanx.core.Tree) -> Guard
+    needs { cleanx.platform.Mounts, cleanx.platform.Places }
+    fails { GuardError }
+{
+    Guard.read(tree, b"/home/me", [b"/home/me/Trash"], b"/home/me/cleanx")?
+}
+
+priv fn answer(built: Built, at: u64, guard: Guard) -> Option<Refusal> {
+    let made = plan(built.tree, [built.ids[at]], guard)
+    if made.refused().len() == 0 { .None } else { .Some(made.refused()[0].why.clone()) }
+}
+
+priv fn protected(what: Protected, relation: Relation, at: [u8]) -> Option<Refusal> {
+    .Some(.Protected { what, relation, at: at.to_vec() })
+}
+
+test "protected folders reached by a second path are recognised" {
+    let known: Vec<cleanx.platform.FakePlace> = [
+        found(b"/home/me", b"/home/me", 3), found(b"/usr", b"/usr", 5), found(b"/home/me/cleanx", b"/home/me/cleanx", 7)
+    ]
+    let built = homes(b"/mnt/top")
+    provide { cleanx.platform.Mounts.Memory([b"/", b"/mnt/top"]), cleanx.platform.Places.Memory(known) } {
+        let guard = read_for(built.tree)?
+        assert answer(built, 1, guard) == protected(.Home, .Holds, b"/home/me")
+        assert answer(built, 2, guard) == protected(.Home, .Same, b"/home/me")
+        assert answer(built, 3, guard) is .None
+        assert answer(built, 4, guard) == protected(.SystemFolder, .Same, b"/usr")
+        assert answer(built, 5, guard) == protected(.SystemFolder, .Inside, b"/usr")
+        assert answer(built, 7, guard) == protected(.CleanxData, .Inside, b"/home/me/cleanx")
+    }
+}
+
+test "a scan that starts inside a second path to a system folder erases nothing" {
+    let known: Vec<cleanx.platform.FakePlace> = [found(b"/usr", b"/usr", 50), found(b"/mnt/top", b"/mnt/top", 50)]
+    let built = homes(b"/mnt/top/share")
+    provide { cleanx.platform.Mounts.Memory([b"/"]), cleanx.platform.Places.Memory(known) } {
+        assert answer(built, 1, read_for(built.tree)?) == protected(.SystemFolder, .Inside, b"/usr")
+    }
+}
+
+test "a home given through a link is protected at both of its paths" {
+    let known: Vec<cleanx.platform.FakePlace> = [found(b"/home/me", b"/data/homes/me", 90)]
+    let built = homes(b"/data")
+    provide { cleanx.platform.Mounts.Memory([b"/"]), cleanx.platform.Places.Memory(known) } {
+        let guard = read_for(built.tree)?
+        assert answer(built, 1, guard) == protected(.Home, .Holds, b"/data/homes/me")
+        assert answer(built, 2, guard) == protected(.Home, .Same, b"/data/homes/me")
+        assert answer(built, 3, guard) is .None
+        assert guard.rules.any({ rule => rule.what is .Home && rule.at.view_of().eq(b"/home/me") })
+    }
+}
+
+test "a system folder that is a link protects what it points to" {
+    let known: Vec<cleanx.platform.FakePlace> = [found(b"/nix", b"/data/system", 5), found(b"/opt", b"/data/homes", 2)]
+    let built = homes(b"/data")
+    provide { cleanx.platform.Mounts.Memory([b"/"]), cleanx.platform.Places.Memory(known) } {
+        let guard = read_for(built.tree)?
+        assert answer(built, 5, guard) == protected(.SystemFolder, .Inside, b"/nix")
+        assert answer(built, 1, guard) == protected(.SystemFolder, .Same, b"/opt")
+        assert answer(built, 2, guard) is .None
+    }
+}
+
+test "a guard is not built when a place or the mounts cannot be read" {
+    let error: cleanx.platform.PlatformError = .Os { errno: 13 }
+    let built = homes(b"/data/x")
+    for path in [b"/home/me".to_vec(), b"/home/me/Trash".to_vec(), b"/usr".to_vec(), b"/".to_vec(), b"/data".to_vec()] {
+        let known: Vec<cleanx.platform.FakePlace> = [cleanx.platform.FakePlace { path: path.clone(), found: .Err(error) }]
+        provide { cleanx.platform.Mounts.Memory([b"/"]), cleanx.platform.Places.Memory(known) } {
+            assert (try read_for(built.tree)).err() == .Some(.Unreadable { path: path.clone(), error })
+        }
+    }
+    provide { NoMounts, cleanx.platform.Places.Memory([]) } {
+        assert (try read_for(built.tree)).err() == .Some(.MountsUnreadable(.Malformed))
+    }
+}
+
+test "the strictest rule wins when two protected folders are the same one" {
+    let known: Vec<cleanx.platform.FakePlace> = [found(b"/home/me", b"/home/me", 5), found(b"/usr", b"/usr", 5)]
+    let built = homes(b"/data")
+    provide { cleanx.platform.Mounts.Memory([b"/"]), cleanx.platform.Places.Memory(known) } {
+        assert answer(built, 5, read_for(built.tree)?) == protected(.SystemFolder, .Inside, b"/usr")
+    }
+}

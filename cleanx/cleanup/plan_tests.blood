@@ -1,9 +1,10 @@
 namespace cleanx.cleanup
 
 priv const NAMES: [str; 9] = ["a", "ab", "a.b", "a-", "usr", "home", "var", "tmp", ".Trash-7"]
+priv const SYSTEM: [str; 7] = ["/", "/usr", "/home", "/var", "/tmp", "/var/tmp", "/var/home"]
 priv const ROOTS: [str; 5] = ["/", "/a", "/home/", "/var/tmp", "/a//ab"]
 
-priv struct Scene { root: Vec<u8>, sketches: Vec<Sketch>, guard: Guard, picked: Vec<u64> }
+priv struct Scene { root: Vec<u8>, sketches: Vec<Sketch>, safe: Safe, picked: Vec<u64> }
 
 priv fn draw_path(mut t: std.Tape, scene: Scene) -> Vec<u8> {
     let path = if t.bool() {
@@ -34,21 +35,66 @@ priv fn draw_scene(mut t: std.Tape) -> Scene {
         sketches.push(Sketch { parent, name, dir: t.pick(4) > 0, dev, ino: 256 + at, gap })
     }
     let root = std.bytes.of_str(ROOTS[t.pick(ROOTS.len())])
-    let empty = Guard { mounts: [b"/"], home: b"/", trash: [], data: b"/" }
-    let scene = Scene { root, sketches, guard: empty, picked: [] }
+    let scene = Scene { root, sketches, safe: Safe {}, picked: [] }
     let home = draw_path(mut t, scene)
     let data = draw_path(mut t, scene)
     let mounts: Vec<Vec<u8>> = [b"/"]
     for _ in 0..t.pick(3) { mounts.push(draw_path(mut t, scene)) }
     let trash = [draw_path(mut t, scene) for _ in 0..t.pick(2)]
-    scene.guard = Guard { mounts, home, trash, data }
+    let seen: Vec<Place> = []
+    let above_root: Vec<cleanx.core.Identity> = []
+    for k in 0..t.pick(3) {
+        let what: Protected = [Protected.Home, .TrashFolder, .SystemFolder, .SystemFolder][t.pick(4)]
+        let path = if what is .SystemFolder { std.bytes.of_str(SYSTEM[t.pick(SYSTEM.len())]) } else { draw_path(mut t, scene) }
+        let outside = t.pick(4) == 0
+        let one = scene.sketches[t.pick(scene.sketches.len())]
+        let id = if outside { cleanx.core.Identity { dev: 9, ino: k } } else { cleanx.core.Identity { dev: one.dev, ino: one.ino } }
+        if outside { above_root.push(id) }
+        seen.push(seen_at(what, path, path, .Some(id)))
+    }
+    scene.safe = Safe { mounts, home, trash, data, seen, above_root }
     scene.picked = [t.pick(scene.sketches.len()) for _ in 0..t.uint_span(1, 7)]
     scene
 }
 
 priv fn plan_scene(scene: Scene, built: Built) -> Plan {
     let ids = [built.ids[p] for p in scene.picked]
-    plan_on(.Linux, built.tree, ids, scene.guard)
+    plan(built.tree, ids, linux(scene.safe))
+}
+
+priv fn sketch_identity(s: Sketch) -> cleanx.core.Identity { cleanx.core.Identity { dev: s.dev, ino: s.ino } }
+
+priv fn is_marked(place: Place, id: cleanx.core.Identity) -> bool {
+    if place.found.id is .Some(found) { found.dev == id.dev && found.ino == id.ino } else { false }
+}
+
+priv fn marks_at(safe: Safe, id: cleanx.core.Identity) -> Vec<Place> { [p.clone() for p in safe.seen if is_marked(p, id)] }
+
+priv fn is_shut(path: [u8]) -> bool {
+    let parts = split(path)
+    if parts.len() == 0 { return false }
+    let top = parts[0].view_of()
+    if top.eq(b"usr") { return true }
+    top.eq(b"var") && !(parts.len() > 1 && (parts[1].view_of().eq(b"tmp") || parts[1].view_of().eq(b"home")))
+}
+
+priv fn is_below_mark(scene: Scene, at: u64) -> bool {
+    let chain: Vec<cleanx.core.Identity> = []
+    let cur = at
+    while cur != 0 {
+        cur = scene.sketches[cur].parent
+        chain.push(sketch_identity(scene.sketches[cur]))
+    }
+    for id in scene.safe.above_root { chain.push(id) }
+    let opened = false
+    for id in chain {
+        let marks = marks_at(scene.safe, id)
+        if marks.any({ p => p.what is .TrashFolder }) { return true }
+        let shut = marks.any({ p => is_shut(p.path) })
+        if shut && !opened { return true }
+        if marks.len() > 0 && !shut { opened = true }
+    }
+    false
 }
 
 priv fn is_system(parts: Vec<Vec<u8>>) -> bool {
@@ -76,23 +122,29 @@ priv fn is_separate(sketches: [Sketch], at: u64) -> bool {
 priv fn must_refuse(scene: Scene, at: u64) -> bool {
     if at == 0 { return true }
     let path = sketch_path(scene.root, scene.sketches, at)
-    let guard = scene.guard
-    if is_system(split(path)) || in_mount_trash(split(path), guard.mounts) { return true }
-    if related(.Same, path, guard.home) || related(.Holds, path, guard.home) { return true }
-    if overlaps(path, guard.data) || guard.trash.any({ folder => overlaps(path, folder) }) { return true }
-    if guard.mounts.any({ m => related(.Same, path, m) || related(.Holds, path, m) }) { return true }
+    let safe = scene.safe
+    if is_system(split(path)) || in_mount_trash(split(path), safe.mounts) { return true }
+    if related(.Same, path, safe.home) || related(.Holds, path, safe.home) { return true }
+    if overlaps(path, safe.data) || safe.trash.any({ folder => overlaps(path, folder) }) { return true }
+    if safe.mounts.any({ m => related(.Same, path, m) || related(.Holds, path, m) }) { return true }
     for i in 0..scene.sketches.len() {
         let below = i == at || is_inside(scene.sketches, i, at)
         let gap = scene.sketches[i].gap != .None
         if gap && (below || is_inside(scene.sketches, at, i)) { return true }
         if below && is_separate(scene.sketches, i) { return true }
+        if below && marks_at(safe, sketch_identity(scene.sketches[i])).len() > 0 { return true }
+    }
+    if is_below_mark(scene, at) { return true }
+    for place in safe.seen {
+        if place.what is .Home && (related(.Same, path, place.path) || related(.Holds, path, place.path)) { return true }
+        if place.what is .TrashFolder && overlaps(path, place.path) { return true }
     }
     false
 }
 
-priv fn outermost(scene: Scene) -> Vec<u64> {
+priv fn judged(scene: Scene) -> Vec<u64> {
     [i for i in 0..scene.sketches.len()
-        if scene.picked.contains(i) && !scene.picked.any({ p => is_inside(scene.sketches, i, p) })]
+        if scene.picked.contains(i) && !scene.picked.any({ p => is_inside(scene.sketches, i, p) && !must_refuse(scene, p) })]
 }
 
 priv fn sorted_ids(ids: Vec<cleanx.core.NodeId>) -> Vec<u32> {
@@ -106,7 +158,7 @@ test "a selection is accepted exactly when nothing protected is at, above or bel
         let scene = draw_scene(mut t)
         let built = build(scene.root, scene.sketches)
         let made = plan_scene(scene, built)
-        let wanted = outermost(scene)
+        let wanted = judged(scene)
         let kept = [built.ids[i] for i in wanted if !must_refuse(scene, i)]
         let dropped = [built.ids[i] for i in wanted if must_refuse(scene, i)]
         sorted_ids([item.id for item in made.items()]) == sorted_ids(kept)
@@ -129,6 +181,18 @@ test "accepted items never overlap" {
     }
 }
 
+priv fn is_place(scene: Scene, what: Protected, at: Vec<u8>) -> bool {
+    let safe = scene.safe
+    match what {
+        .Home => at == safe.home || safe.seen.any({ p => p.what is .Home && p.path == at })
+        .CleanxData => at == safe.data
+        .TrashFolder => safe.trash.contains(at) || safe.seen.any({ p => p.what is .TrashFolder && p.path == at })
+            || safe.mounts.any({ m => split(at).len() == split(m).len() + 1 && in_mount_trash(split(at), [m.clone()]) })
+        .SystemFolder => SYSTEM.any({ s => split(s) == split(at) })
+        _ => true
+    }
+}
+
 test "every refusal names a place that is really there" {
     verify.property(seed: 23, trials: 500) { mut t =>
         let scene = draw_scene(mut t)
@@ -138,11 +202,9 @@ test "every refusal names a place that is really there" {
             let path = built.tree.path(refused.id)
             let honest = match refused.why {
                 .ScanRoot => refused.id == cleanx.core.ROOT
-                .Protected { what, at, .. } if what is .SystemFolder => is_system(split(at)) && at == path
-                .Protected { what, at, .. } if what is .TrashFolder && at == path => {
-                    scene.guard.trash.any({ folder => overlaps(path, folder) }) || in_mount_trash(split(path), scene.guard.mounts)
+                .Protected { what, relation, at } => {
+                    is_place(scene, what, at) && (related(relation, path, at) || scene.safe.seen.any({ p => p.path == at }))
                 }
-                .Protected { relation, at, .. } => related(relation, path, at)
                 _ => false
             }
             if !honest { return false }
@@ -163,8 +225,8 @@ test "the order and repetition of the selection do not change the plan" {
             shuffled.push(left[at])
             if t.pick(4) > 0 { left.swap_remove(at) ?? cleanx.core.ROOT }
         }
-        let one = plan_on(.Linux, built.tree, ids, scene.guard)
-        let two = plan_on(.Linux, built.tree, shuffled, scene.guard)
+        let one = plan(built.tree, ids, linux(scene.safe))
+        let two = plan(built.tree, shuffled, linux(scene.safe))
         one.items().to_vec() == two.items().to_vec() && one.refused().to_vec() == two.refused().to_vec()
             && one.reclaimable() == two.reclaimable()
     }
@@ -178,7 +240,7 @@ test "an item carries the identity, kind and size found by the scan" {
         Sketch { parent: 0, name: b"loose", dir: false, dev: 5, ino: 9, disk: 40, nlink: 2 }
     ]
     let built = build(b"/data", sketches)
-    let made = plan_on(.Linux, built.tree, [built.ids[1], built.ids[3]], some_guard())
+    let made = plan(built.tree, [built.ids[1], built.ids[3]], linux(Safe {}))
     assert made.refused().len() == 0
     assert made.items().to_vec() == [
         Item {
@@ -197,28 +259,22 @@ test "an entry that left the tree is refused" {
     let sketches: Vec<Sketch> = [Sketch { parent: 0, name: b"", ino: 1 }, Sketch { parent: 0, name: b"x", ino: 2 }]
     let built = build(b"/data", sketches)
     built.tree.remove(built.ids[1], .Moved)
-    let made = plan_on(.Linux, built.tree, [built.ids[1], cleanx.core.NodeId { ix: 50 }], some_guard())
+    let made = plan(built.tree, [built.ids[1], cleanx.core.NodeId { ix: 50 }], linux(Safe {}))
     assert made.items().len() == 0
     assert [r.why.clone() for r in made.refused()] == [Refusal.NotInTree, Refusal.NotInTree]
 }
 
-test "nothing is accepted when the guard or a path is not clear" {
+test "a guard with an unclear path cannot be built" {
+    let vague: Vec<Safe> = [Safe { home: b"" }, Safe { data: b"cleanx" }, Safe { trash: [b"/home/me/../Trash"] }]
+    for safe in vague { assert (try guard_on(.Linux, safe)).err() is .Some(.Unclear(_)) }
+    assert (try guard_on(.Linux, Safe { mounts: [b"/", b"disk"] })).err() is .Some(.MountsUnreadable(_))
+}
+
+test "a tree whose path is not clear gives nothing to erase" {
     let sketches: Vec<Sketch> = [Sketch { parent: 0, name: b"", ino: 1 }, Sketch { parent: 0, name: b"x", ino: 2 }]
-    let built = build(b"/data", sketches)
-    let vague: Vec<Guard> = [
-        Guard { home: b"", ..some_guard() }
-        Guard { data: b"cleanx", ..some_guard() }
-        Guard { trash: [b"/home/me/../Trash"], ..some_guard() }
-        Guard { mounts: [b"/", b"disk"], ..some_guard() }
-    ]
-    for guard in vague {
-        let made = plan_on(.Linux, built.tree, [built.ids[1]], guard)
-        assert made.items().len() == 0
-        assert made.refused()[0].why is .UnclearGuard(_)
-    }
     for root in [b"data".to_vec(), b"/data/../usr".to_vec(), b"/data/.".to_vec(), b"/da\0ta".to_vec()] {
         let odd = build(root, sketches)
-        let made = plan_on(.Linux, odd.tree, [odd.ids[1]], some_guard())
+        let made = plan(odd.tree, [odd.ids[1]], linux(Safe {}))
         assert made.items().len() == 0
         assert made.refused()[0].why == .UnclearPath
     }

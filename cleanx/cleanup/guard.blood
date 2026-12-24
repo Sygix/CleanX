@@ -1,0 +1,137 @@
+namespace cleanx.cleanup
+
+@derive(Eq, Show)
+pub enum GuardError {
+    Unclear { path: Vec<u8> }
+    Unreadable { path: Vec<u8>, error: cleanx.platform.PlatformError }
+    MountsUnreadable { error: cleanx.platform.PlatformError }
+}
+
+@derive(Eq, Show)
+priv struct Place {
+    what: Protected
+    path: Vec<u8>
+    found: cleanx.platform.Located
+}
+
+priv struct Landmark { what: Protected, reach: Reach, at: Vec<u8> }
+
+pub struct Guard {
+    priv os: std.os.Os
+    priv places: Vec<Place>
+    priv rules: Vec<Rule>
+    priv mounts: Vec<Rule>
+    priv landmarks: Map<cleanx.core.Identity, Landmark>
+    priv above_root: Vec<cleanx.core.Identity>
+}
+
+priv fn identity_at(found: cleanx.platform.Located) -> Option<cleanx.core.Identity> {
+    if found.id is .Some(id) { .Some(cleanx.core.Identity { dev: id.dev, ino: id.ino }) } else { .None }
+}
+
+priv fn is_ours(what: Protected) -> bool { what is .TrashFolder | .CleanxData }
+
+priv fn reach_of(os: std.os.Os, place: Place, given: [u8], real: [u8]) -> Reach {
+    if is_ours(place.what) { return .Everything }
+    if is_closed(os, real) || (place.what is .SystemFolder && is_closed(os, given)) { .Everything } else { .FolderOnly }
+}
+
+priv fn strength(what: Protected, reach: Reach) -> u8 {
+    if is_ours(what) { return 3 }
+    match reach {
+        .Everything => 2
+        .FolderOnly => 1
+    }
+}
+
+priv fn assemble(
+    os: std.os.Os, mounts: [Vec<u8>], move places: Vec<Place>, move above_root: Vec<cleanx.core.Identity>
+) -> Guard fails { GuardError } {
+    let .Some(points) = mount_rules(os, mounts) else { fail .MountsUnreadable(.Malformed) }
+    let guard = Guard { os, places: [], rules: [], mounts: points, landmarks: Map.new(), above_root }
+    for place in places {
+        let .Some(given) = path_key(os, place.path) else { fail .Unclear(place.path.clone()) }
+        let .Some(real) = path_key(os, place.found.path) else { fail .Unclear(place.found.path.clone()) }
+        let reach = reach_of(os, place, given, real)
+        if identity_at(place.found) is .Some(id) {
+            let known = if guard.landmarks.get_view(id) is .Some(mark) { strength(mark.what, mark.reach) } else { 0 }
+            if strength(place.what, reach) > known {
+                guard.landmarks.insert(id, Landmark { what: place.what, reach, at: place.path.clone() })
+            }
+        }
+        if place.what is .SystemFolder { continue }
+        if real != given { guard.rules.push(Rule { what: place.what, reach, at: place.found.path.clone(), key: real }) }
+        guard.rules.push(Rule { what: place.what, reach, at: place.path.clone(), key: given })
+    }
+    guard.places = places
+    guard
+}
+
+priv fn locate(what: Protected, path: [u8]) -> Place needs { cleanx.platform.Places } fails { GuardError } {
+    if path_key(std.os.target(), path) is .None { fail .Unclear(path.to_vec()) }
+    let found = try { cleanx.platform.Places.locate(path)? } catch {
+        error => fail .Unreadable { path: path.to_vec(), error }
+    }
+    Place { what, path: path.to_vec(), found }
+}
+
+priv fn identities_above(root: [u8]) -> Vec<cleanx.core.Identity> needs { cleanx.platform.Places } fails { GuardError } {
+    let above: Vec<cleanx.core.Identity> = []
+    let end = root.len()
+    while end > 1 {
+        while end > 0 && root[end - 1] != '/' { end -= 1 }
+        while end > 1 && root[end - 1] == '/' { end -= 1 }
+        if end == 0 { break }
+        if identity_at(locate(.SystemFolder, root[..end])?.found) is .Some(id) { above.push(id) }
+    }
+    above
+}
+
+pub fn Guard.read(tree: cleanx.core.Tree, home: [u8], trash: [Vec<u8>], data: [u8]) -> Guard
+    needs { cleanx.platform.Mounts, cleanx.platform.Places }
+    fails { GuardError }
+{
+    let places: Vec<Place> = [locate(.Home, home)?, locate(.CleanxData, data)?]
+    for folder in trash { places.push(locate(.TrashFolder, folder)?) }
+    places.push(locate(.SystemFolder, b"/")?)
+    for folder in LINUX_CLOSED { places.push(locate(.SystemFolder, folder)?) }
+    for folder in LINUX_OPEN { places.push(locate(.SystemFolder, folder)?) }
+    let above = identities_above(tree.path(cleanx.core.ROOT))?
+    let mounts = try { cleanx.platform.Mounts.all()? } catch { error => fail .MountsUnreadable(error) }
+    assemble(std.os.target(), mounts, places, above)?
+}
+
+priv fn check_places(places: [Place]) needs { cleanx.platform.Places } fails { Refusal } {
+    for place in places {
+        let now = try { cleanx.platform.Places.locate(place.path)? } catch {
+            error => fail .PlaceUnreadable { at: place.path.clone(), error }
+        }
+        let just_made = is_ours(place.what) && place.found.id is .None && now.path == place.found.path
+        if now != place.found && !just_made { fail .PlaceChanged(place.path.clone()) }
+    }
+}
+
+priv fn check_landmark(guard: Guard, tree: cleanx.core.Tree, id: cleanx.core.NodeId, relation: Relation) fails { Refusal } {
+    if guard.landmarks.get_view(tree.identity(id)) is .Some(mark) {
+        fail .Protected { what: mark.what, relation, at: mark.at.clone() }
+    }
+}
+
+priv fn check_landmarks_above(guard: Guard, tree: cleanx.core.Tree, id: cleanx.core.NodeId) fails { Refusal } {
+    let above: Vec<cleanx.core.Identity> = []
+    let folder = tree.parent(id)
+    while folder is .Some(at) {
+        above.push(tree.identity(at))
+        folder = tree.parent(at)
+    }
+    above.append_copy(guard.above_root)
+    let opened = false
+    for found in above {
+        let .Some(mark) = guard.landmarks.get_view(found) else { continue }
+        if mark.reach is .FolderOnly {
+            opened = true
+        } else if is_ours(mark.what) || !opened {
+            fail .Protected { what: mark.what, relation: .Inside, at: mark.at.clone() }
+        }
+    }
+}

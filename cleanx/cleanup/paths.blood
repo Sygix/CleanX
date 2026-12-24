@@ -6,9 +6,26 @@ priv fn is_separator(os: std.os.Os, b: u8) -> bool { b == '/' || (os is .Windows
 
 priv fn is_drive(part: [u8]) -> bool { part.len() == 2 && std.text.is_ascii_alpha(part[0]) && part[1] == ':' }
 
+priv fn prefix_len(os: std.os.Os, path: [u8]) -> u64 {
+    if os is .Windows && path.starts_with(b"\\\\?\\") { 4 } else { 0 }
+}
+
+priv fn leading_part(os: std.os.Os, path: [u8], key: [u8]) -> [u8] from { path } {
+    let names: u64 = 0
+    for b in key {
+        if b == '/' { names += 1 }
+    }
+    let at = prefix_len(os, path)
+    for _ in 0..names {
+        while at < path.len() && is_separator(os, path[at]) { at += 1 }
+        while at < path.len() && !is_separator(os, path[at]) { at += 1 }
+    }
+    path[..at]
+}
+
 priv fn path_key(os: std.os.Os, path: [u8]) -> Option<Vec<u8>> {
     let on_windows = os is .Windows
-    let at: u64 = if on_windows && path.starts_with(b"\\\\?\\") { 4 } else { 0 }
+    let at = prefix_len(os, path)
     if !on_windows && (path.len() == 0 || path[0] != '/') { return .None }
     if path.find_byte(0, path.len(), 0) < path.len() { return .None }
     let key: Vec<u8> = Vec.with_capacity(path.len() + 1)

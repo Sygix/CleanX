@@ -13,9 +13,14 @@ pub fn Progress.done(p: Progress) -> u64 { p.finished.load(.Relaxed) }
 
 priv struct Done { outcome: Outcome, freed: u64 = 0 }
 
-priv fn check_again(os: std.os.Os, item: Item, rules: [Rule]) needs { cleanx.platform.Mounts } fails { Refusal } {
+priv fn check_again(plan: Plan, item: Item)
+    needs { cleanx.platform.Mounts, cleanx.platform.Places }
+    fails { Refusal }
+{
+    check_places(plan.places)?
     let points = try { cleanx.platform.Mounts.all()? } catch { error => fail .MountsUnreadable(error) }
-    check_path(os, item.path, rules, mount_rules(os, points)?)?
+    let .Some(mounts) = mount_rules(plan.os, points) else { fail .MountsUnreadable(.Malformed) }
+    check_path(plan.os, item.path, plan.rules, mounts)?
 }
 
 priv fn outcome_of(error: cleanx.platform.EntryError) -> Outcome {
@@ -54,10 +59,10 @@ priv fn delete(item: Item) -> Done needs { cleanx.platform.Remover } {
     Done { outcome, freed: bytes }
 }
 
-priv fn attempt(os: std.os.Os, item: Item, mode: Mode, rules: [Rule]) -> Done
-    needs { cleanx.platform.Mounts, cleanx.platform.Trash, cleanx.platform.Remover }
+priv fn attempt(plan: Plan, item: Item, mode: Mode) -> Done
+    needs { cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover }
 {
-    try { check_again(os, item, rules)? } catch { why => return Done { outcome: .Refused(why) } }
+    try { check_again(plan, item)? } catch { why => return Done { outcome: .Refused(why) } }
     match mode {
         .Trash => move_to_trash(item)
         .Permanent => delete(item)
@@ -65,14 +70,14 @@ priv fn attempt(os: std.os.Os, item: Item, mode: Mode, rules: [Rule]) -> Done
 }
 
 pub fn execute(plan: Plan, mode: Mode, progress: Progress) -> Report
-    needs { cleanx.platform.Mounts, cleanx.platform.Trash, cleanx.platform.Remover, std.sys.Clock }
+    needs { cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover, std.sys.Clock }
 {
     let report = Report { at: std.sys.Clock.wall(), mode, entries: [] }
     for item in plan.accepted {
         let done = if progress.stop.load(.Relaxed) {
             Done { outcome: .NotAttempted }
         } else {
-            attempt(std.os.target(), item, mode, plan.rules)
+            attempt(plan, item, mode)
         }
         if !(done.outcome is .NotAttempted) { let _ = progress.finished.fetch_add(1, .Relaxed) }
         let Done { outcome, freed } = move done

@@ -1,0 +1,70 @@
+namespace cleanx.platform
+
+@derive(Eq, Show)
+pub struct Located { pub path: Vec<u8>, pub id: Option<Expected> }
+
+pub shareable service Places {
+    fn locate(path: [u8]) -> Located fails { PlatformError };
+}
+
+pub layer Places.Live: Places needs { std.os.Libc } {
+    fn locate(path: [u8]) -> Located fails { PlatformError } {
+        if !(std.os.target() is .Linux) { fail .Unsupported }
+        if split_path(path) is .None { fail .Malformed }
+        try { locate_real(path)? } catch {
+            std.os.Errno { code } => fail .Os { errno: code }
+        }
+    }
+}
+
+pub struct FakePlace {
+    pub path: Vec<u8>
+    pub found: Result<Located, PlatformError>
+}
+
+pub layer Places.Memory(move places: Vec<FakePlace>): Places {
+    fn locate(path: [u8]) -> Located fails { PlatformError } {
+        for place in places {
+            if place.path.view_of().eq(path) { return place.found.clone()? }
+        }
+        Located { path: path.to_vec(), id: .None }
+    }
+}
+
+priv const REAL_PATH_MAX: u64 = 4096
+
+priv fn real_path(place: std.os.DirFd) -> Vec<u8> needs { std.os.Libc } fails { std.os.Errno } {
+    let path = Vec.zeroed_u8(REAL_PATH_MAX)
+    let len = std.os.readlinkat(place, "/proc/self/fd/${place.raw_fd()}", mut path)?
+    if len >= REAL_PATH_MAX { fail std.os.Errno { code: std.os.ENAMETOOLONG } }
+    path.truncate(len)
+    path
+}
+
+priv fn open_place(path: [u8]) -> Option<std.os.DirFd> needs { std.os.Libc } fails { std.os.Errno } {
+    let root = std.os.DirFd.open_dir_bytes(b"/")?
+    defer std.os.DirFd.close_quiet(move root)
+    try { .Some(std.os.DirFd.from_raw(std.os.into_raw(root.open_at_bytes(path, O_PATH, 0)?))) } catch {
+        std.os.Errno { code } => {
+            if code == std.os.ENOENT || code == std.os.ENOTDIR { .None } else { fail std.os.Errno { code } }
+        }
+    }
+}
+
+priv fn locate_real(path: [u8]) -> Located needs { std.os.Libc } fails { std.os.Errno } {
+    let len = path.len()
+    loop {
+        let found = open_place(path[..len])?
+        if move found is .Some(place) {
+            defer std.os.DirFd.close_quiet(move place)
+            let real = real_path(place)?
+            if len == path.len() { return Located { path: real, id: .Some(identity_of(stat_handle(place)?)) } }
+            let missing = path[len..]
+            if missing[0] == '/' { missing = missing[1..] }
+            return Located { path: join_bytes(real, missing), id: .None }
+        }
+        if len == 1 { fail std.os.Errno { code: std.os.ENOENT } }
+        while len > 1 && path[len - 1] == '/' { len -= 1 }
+        while len > 1 && path[len - 1] != '/' { len -= 1 }
+    }
+}

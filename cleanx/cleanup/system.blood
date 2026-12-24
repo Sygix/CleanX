@@ -37,19 +37,29 @@ priv fn closest(key: [u8], folders: [str]) -> u64 {
     best
 }
 
-priv fn system_relation(os: std.os.Os, key: [u8]) -> Option<Relation> {
-    let below = if os is .Windows { key[DRIVE_LEN..] } else { key }
-    if below.len() == 0 { return .Some(.Same) }
-    let (closed, open) = match os {
+priv fn closest_places(os: std.os.Os, below: [u8]) -> (u64, u64) {
+    match os {
         .Linux | .Wasm => (closest(below, LINUX_CLOSED), closest(below, LINUX_OPEN))
         .MacOs => (closest(below, MACOS_CLOSED), closest(below, MACOS_OPEN))
         .Windows => (closest(below, WINDOWS_CLOSED), closest(below, WINDOWS_OPEN))
     }
-    if below.len() == std.num.max(closed, open) {
-        .Some(.Same)
-    } else if closed > open {
-        .Some(.Inside)
-    } else {
-        .None
+}
+
+priv fn drive_len(os: std.os.Os) -> u64 { if os is .Windows { DRIVE_LEN } else { 0 } }
+
+priv fn is_closed(os: std.os.Os, key: [u8]) -> bool {
+    let (closed, open) = closest_places(os, key[drive_len(os)..])
+    closed > open
+}
+
+priv fn check_system(os: std.os.Os, path: [u8], key: [u8]) fails { Refusal } {
+    let drive = drive_len(os)
+    let (closed, open) = closest_places(os, key[drive..])
+    let place = std.num.max(closed, open) + drive
+    if place == key.len() {
+        fail .Protected { what: .SystemFolder, relation: .Same, at: path.to_vec() }
+    }
+    if closed > open {
+        fail .Protected { what: .SystemFolder, relation: .Inside, at: leading_part(os, path, key[..place]).to_vec() }
     }
 }

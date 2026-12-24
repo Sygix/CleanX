@@ -1,12 +1,5 @@
 namespace cleanx.cleanup
 
-pub struct Guard {
-    pub mounts: Vec<Vec<u8>>
-    pub home: Vec<u8>
-    pub trash: Vec<Vec<u8>>
-    pub data: Vec<u8>
-}
-
 @derive(Copy, Eq, Show)
 pub enum Protected { Mount, SystemFolder, Home, TrashFolder, CleanxData, Unreadable, Subvolume }
 
@@ -18,10 +11,11 @@ pub enum Refusal {
     ScanRoot
     NotInTree
     UnclearPath
-    UnclearGuard { path: Vec<u8> }
     Protected { what: Protected, relation: Relation, at: Vec<u8> }
     MountsUnreadable { error: cleanx.platform.PlatformError }
     MountFound
+    PlaceUnreadable { at: Vec<u8>, error: cleanx.platform.PlatformError }
+    PlaceChanged { at: Vec<u8> }
 }
 
 @derive(Eq, Show)
@@ -41,6 +35,8 @@ pub struct Plan {
     priv rejected: Vec<RefusedItem>
     priv freeable: u64
     priv rules: Vec<Rule>
+    priv places: Vec<Place>
+    priv os: std.os.Os
 }
 
 pub fn Plan.items(p: Plan) -> [Item] { p.accepted }

@@ -83,9 +83,35 @@ priv fn is_inside(sketches: [Sketch], at: u64, dir: u64) -> bool {
     false
 }
 
-priv fn some_guard() -> Guard {
-    Guard {
-        mounts: [b"/", b"/data/disk"], home: b"/home/me"
-        trash: [b"/home/me/.local/share/Trash"], data: b"/home/me/.local/share/cleanx"
+priv struct Safe {
+    mounts: Vec<Vec<u8>> = [b"/", b"/data/disk"]
+    home: Vec<u8> = b"/home/me"
+    trash: Vec<Vec<u8>> = [b"/home/me/.local/share/Trash"]
+    data: Vec<u8> = b"/home/me/.local/share/cleanx"
+    seen: Vec<Place> = []
+    above_root: Vec<cleanx.core.Identity> = []
+}
+
+priv fn seen_at(what: Protected, path: [u8], real: [u8], id: Option<cleanx.core.Identity>) -> Place {
+    let expected: Option<cleanx.platform.Expected> = if id is .Some(known) {
+        .Some(cleanx.platform.Expected { dev: known.dev, ino: known.ino, dir: true })
+    } else {
+        .None
     }
+    Place { what, path: path.to_vec(), found: cleanx.platform.Located { path: real.to_vec(), id: expected } }
+}
+
+priv fn guard_on(os: std.os.Os, safe: Safe) -> Guard fails { GuardError } {
+    let places: Vec<Place> = [seen_at(.Home, safe.home, safe.home, .None), seen_at(.CleanxData, safe.data, safe.data, .None)]
+    for folder in safe.trash { places.push(seen_at(.TrashFolder, folder, folder, .None)) }
+    for place in safe.seen { places.push(place.clone()) }
+    assemble(os, safe.mounts, places, safe.above_root.clone())?
+}
+
+priv fn linux(safe: Safe) -> Guard { solid_guard(.Linux, safe) }
+
+priv fn solid_guard(os: std.os.Os, safe: Safe) -> Guard {
+    let built = (try guard_on(os, safe)).ok()
+    assert built.is_some()
+    built.unwrap_or(Guard { os, places: [], rules: [], mounts: [], landmarks: Map.new(), above_root: [] })
 }

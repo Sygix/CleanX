@@ -13,24 +13,13 @@ priv struct Rule {
 priv const SHARED_TRASH: [str; 3] = [".trash", ".trashes", "$$recycle.bin"]
 priv const PRIVATE_TRASH: str = ".trash-"
 
-priv fn rule_for(os: std.os.Os, what: Protected, reach: Reach, path: [u8]) -> Rule fails { Refusal } {
-    let .Some(key) = path_key(os, path) else { fail .UnclearGuard(path.to_vec()) }
-    Rule { what, reach, at: path.to_vec(), key }
-}
-
-priv fn guard_rules(os: std.os.Os, guard: Guard) -> Vec<Rule> fails { Refusal } {
-    let rules: Vec<Rule> = [
-        rule_for(os, .Home, .FolderOnly, guard.home)?
-        rule_for(os, .CleanxData, .Everything, guard.data)?
-    ]
-    for folder in guard.trash { rules.push(rule_for(os, .TrashFolder, .Everything, folder)?) }
-    rules
-}
-
-priv fn mount_rules(os: std.os.Os, mounts: [Vec<u8>]) -> Vec<Rule> fails { Refusal } {
+priv fn mount_rules(os: std.os.Os, mounts: [Vec<u8>]) -> Option<Vec<Rule>> {
     let rules: Vec<Rule> = []
-    for point in mounts { rules.push(rule_for(os, .Mount, .FolderOnly, point)?) }
-    rules
+    for point in mounts {
+        let key = path_key(os, point)?
+        rules.push(Rule { what: .Mount, reach: .FolderOnly, at: point.clone(), key })
+    }
+    .Some(rules)
 }
 
 priv fn is_trash_name(name: [u8]) -> bool {
@@ -41,10 +30,11 @@ priv fn is_trash_name(name: [u8]) -> bool {
     lower.view_of().starts_with(PRIVATE_TRASH)
 }
 
-priv fn in_disk_trash(key: [u8], mount: [u8]) -> bool {
-    if key.len() <= mount.len() || !is_within(key, mount) { return false }
+priv fn disk_trash(key: [u8], mount: [u8]) -> Option<[u8]> from { key } {
+    if key.len() <= mount.len() || !is_within(key, mount) { return .None }
     let from = mount.len() + 1
-    is_trash_name(key[from..key.find_byte(from, key.len(), '/')])
+    let end = key.find_byte(from, key.len(), '/')
+    if is_trash_name(key[from..end]) { .Some(key[..end]) } else { .None }
 }
 
 priv fn check_rules(key: [u8], rules: [Rule]) fails { Refusal } {
@@ -57,12 +47,12 @@ priv fn check_rules(key: [u8], rules: [Rule]) fails { Refusal } {
 
 priv fn check_path(os: std.os.Os, path: [u8], rules: [Rule], mounts: [Rule]) fails { Refusal } {
     let .Some(key) = path_key(os, path) else { fail .UnclearPath }
-    if system_relation(os, key) is .Some(found) {
-        fail .Protected { what: .SystemFolder, relation: found, at: path.to_vec() }
-    }
+    check_system(os, path, key)?
     check_rules(key, rules)?
     check_rules(key, mounts)?
-    if mounts.any({ mount => in_disk_trash(key, mount.key) }) {
-        fail .Protected { what: .TrashFolder, relation: .Inside, at: path.to_vec() }
+    for mount in mounts {
+        let .Some(trash) = disk_trash(key, mount.key) else { continue }
+        let found: Relation = if trash.len() == key.len() { .Same } else { .Inside }
+        fail .Protected { what: .TrashFolder, relation: found, at: leading_part(os, path, trash).to_vec() }
     }
 }

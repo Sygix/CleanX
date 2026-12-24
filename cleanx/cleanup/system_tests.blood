@@ -1,15 +1,16 @@
 namespace cleanx.cleanup
 
-priv fn check_on(os: std.os.Os, path: str) fails { Refusal } {
-    let guard = if os is .Windows {
-        Guard { mounts: [b"C:\\", b"D:\\"], home: b"C:\\Users\\me", trash: [], data: b"C:\\Users\\me\\AppData\\Local\\CleanX" }
+priv fn refusal_on(os: std.os.Os, path: str) -> Option<Refusal> {
+    let safe = if os is .Windows {
+        Safe { mounts: [b"C:\\", b"D:\\"], home: b"C:\\Users\\me", trash: [], data: b"C:\\Users\\me\\AppData\\Local\\CleanX" }
     } else {
-        Guard { mounts: [b"/"], home: b"/none/me", trash: [], data: b"/none/me/data" }
+        Safe { mounts: [b"/", b"/data/disk"], home: b"/none/me", trash: [], data: b"/none/me/data" }
     }
-    check_path(os, std.bytes.of_str(path), guard_rules(os, guard)?, mount_rules(os, guard.mounts)?)?
+    let guard = solid_guard(os, safe)
+    (try check_path(os, std.bytes.of_str(path), guard.rules, guard.mounts)).err()
 }
 
-priv fn refused_on(os: std.os.Os, path: str) -> bool { (try check_on(os, path)).is_err() }
+priv fn refused_on(os: std.os.Os, path: str) -> bool { refusal_on(os, path).is_some() }
 
 test "Linux system folders are refused and the places people clean are not" {
     for path in [
@@ -58,4 +59,21 @@ test "Windows system folders are refused on every drive and with either separato
 test "the closest system folder wins whatever the order of the table" {
     assert closest(b"/a/b/c", ["/a/b", "/a", "/a/bb"]) == 4
     assert closest(b"/ab", ["/a"]) == 0
+}
+
+test "a refusal names the protected place and not the item inside it" {
+    let cases: Vec<(std.os.Os, str, Protected, Relation, str)> = [
+        (.Linux, "//usr//share/doc", .SystemFolder, .Inside, "//usr")
+        (.Linux, "/var/lib/rpm", .SystemFolder, .Inside, "/var")
+        (.Linux, "/var/tmp", .SystemFolder, .Same, "/var/tmp")
+        (.Linux, "/data/disk/.Trash-1000/files/x", .TrashFolder, .Inside, "/data/disk/.Trash-1000")
+        (.Linux, "/data/disk/.Trash", .TrashFolder, .Same, "/data/disk/.Trash")
+        (.MacOs, "/System/Library/Fonts", .SystemFolder, .Inside, "/System")
+        (.Windows, "\\\\?\\C:\\Windows\\System32\\x", .SystemFolder, .Inside, "\\\\?\\C:\\Windows")
+        (.Windows, "D:\\Program Files/x", .SystemFolder, .Inside, "D:\\Program Files")
+    ]
+    for case in cases {
+        let (os, path, what, relation, at) = case
+        assert refusal_on(os, path) == .Some(.Protected { what, relation, at: std.bytes.of_str(at) })
+    }
 }
