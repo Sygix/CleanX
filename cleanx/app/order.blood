@@ -1,9 +1,15 @@
 namespace cleanx.app
 
-pub struct Surveyed { pub path: Vec<u8>, pub is_folder: bool, pub before: cleanx.core.Contents }
+pub struct Surveyed { pub item: cleanx.cleanup.Item, pub before: cleanx.core.Contents }
+
+pub enum Locks {
+    Folders { locked: Vec<cleanx.access.Locked> }
+    Root { path: Vec<u8> }
+}
 
 pub enum Study {
-    Plan { guard: cleanx.cleanup.Guard }
+    Plan { guard: cleanx.cleanup.Guard, refused: Vec<cleanx.cleanup.RefusedItem> }
+    Complete { reading: cleanx.access.Reading }
     Forget { gone: Vec<cleanx.cleanup.Gone> }
     Measure { mode: cleanx.core.SizeMode }
 }
@@ -11,10 +17,11 @@ pub enum Study {
 pub enum Order {
     ReadVolumes
     ReadFolder { request: u64, path: Vec<u8> }
-    ReadGuard { request: u64, root: Vec<u8> }
+    ReadGuard { request: u64, root: Vec<u8>, items: Vec<cleanx.cleanup.Item> }
     Study { request: u64, analysis: Analysis, study: Study }
     Scan { ticket: u64, path: Vec<u8>, mode: cleanx.core.SizeMode }
     Look { ticket: u64, place: Place, mode: cleanx.core.SizeMode }
+    Unlock { ticket: u64, locks: Locks, mode: cleanx.core.SizeMode }
     Arrange { run: ScanRun, place: Place }
     Discard { analysis: Analysis }
     Survey { ticket: u64, items: Vec<Surveyed> }
@@ -47,7 +54,14 @@ pub struct ScanRun {
     pub found: Found
 }
 
+pub enum Unlocked {
+    Folders(cleanx.access.Reading)
+    Root(ScanRun)
+    Failed(cleanx.access.AccessError)
+}
+
 pub enum Lesson {
+    Completed(cleanx.access.Added)
     Planned(Review)
     Refreshed
 }
@@ -55,10 +69,11 @@ pub enum Lesson {
 pub enum News {
     Volumes { found: Result<Vec<cleanx.platform.Volume>, cleanx.platform.PlatformError> }
     Folder { request: u64, found: Result<cleanx.scan.Subfolders, cleanx.scan.ScanFailure> }
-    Guard { request: u64, found: Result<cleanx.cleanup.Guard, GuardFailure> }
+    Guard { request: u64, found: Result<cleanx.cleanup.Guard, GuardFailure>, refused: Vec<cleanx.cleanup.RefusedItem> }
     Studied { request: u64, analysis: Analysis, lesson: Lesson }
     Glimpsed { ticket: u64, seen: Option<Analysis>, took_ms: u64 }
     Scanned(ScanRun)
+    Unlocked { ticket: u64, found: Unlocked }
     Surveyed { ticket: u64, survey: Survey }
     Cleaned { ticket: u64, report: cleanx.cleanup.Report }
     History { found: Result<Vec<PastEvent>, cleanx.history.StoreError> }

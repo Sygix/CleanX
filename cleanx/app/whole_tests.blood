@@ -1,0 +1,63 @@
+namespace cleanx.app
+
+priv fn set_mode(path: str, mode: u32) needs { std.os.Libc } fails { std.os.Errno } {
+    let dir = std.os.DirFd.open_dir_bytes(std.bytes.of_str(path))?
+    defer std.os.DirFd.close_quiet(move dir)
+    std.os.fchmod(dir.raw_fd(), mode)?
+}
+
+priv fn exists(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.read(path)?.len() == 3 } catch { std.sys.IoError { .. } => false } }
+
+priv fn refused_names(s: State) -> Vec<str> {
+    match s.cleanup {
+        .Ready(review) => [one.name.clone() for one in review.refused]
+        .Asking(question) => [one.name.clone() for one in question.review.refused]
+        _ => []
+    }
+}
+
+bundle Everything = {
+    RealDisk, cleanx.platform.Rights.Live, std.sys.Process.Test, NoAdministrator, cleanx.platform.Mounts.Live, cleanx.platform.Places.Live,
+    cleanx.platform.Remover.Live
+}
+
+test "nothing of a folder that cannot be erased whole is touched, and the others go" {
+    provide { Everything } {
+        if std.os.current_euid() == .Some(0) { return }
+        for mode in [cleanx.cleanup.Mode.Permanent, .Trash] {
+            let tmp = std.r#test.TempDir.with_prefix("whole")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            for folder in ["data/free", "data/holder/in", "data/closed", "Trash"] { std.sys.Fs.make_dir_all(tmp.join(folder)?)? }
+            for file in ["free/f", "holder/first", "holder/in/f", "closed/x"] { std.sys.Fs.write(tmp.join("data/$file")?, b"abc")? }
+            let (inner, closed) = (tmp.join("data/holder/in")?, tmp.join("data/closed")?)
+            set_mode(inner, 0o500)?
+            set_mode(closed, 0o500)?
+            let rig = Rig { state: State.new(.Some(b"/home/me")) }
+            provide {
+                cleanx.platform.Volumes.Memory([]), cleanx.platform.Trash.Live(.Only { folder: std.bytes.of_str(tmp.join("Trash")?) })
+                Journal.Memory(cleanx.history.Settings {}, .None)
+            } {
+                scan_of(mut rig, std.bytes.of_str(tmp.join("data")?))
+                settle(mut rig)
+                for name in ["free", "holder", "closed/x"] { send(mut rig, .Mark { id: node_at(rig.state, tmp.join("data/$name")?) }) }
+                send(mut rig, .Go { screen: .Cleanup })
+                settle(mut rig)
+                assert refused_names(rig.state) == ["closed/x"]
+                send(mut rig, .Clean { mode })
+                settle(mut rig)
+                if mode == .Permanent {
+                    assert refused_names(rig.state) == ["holder", "closed/x"] || refused_names(rig.state) == ["closed/x", "holder"]
+                    send(mut rig, .Answer { answer: .Acknowledge(true) })
+                    send(mut rig, .Answer { answer: .Confirm })
+                    settle(mut rig)
+                }
+            }
+            set_mode(closed, 0o700)?
+            if mode == .Permanent { set_mode(inner, 0o700)? } else { set_mode(tmp.join("Trash/files/holder/in")?, 0o700)? }
+            assert rig.state.cleanup is .Finished { .. }
+            assert !exists(tmp.join("data/free/f")?) && exists(tmp.join("data/closed/x")?)
+            let holder = if mode == .Permanent { "data/holder" } else { "Trash/files/holder" }
+            assert exists(tmp.join("$holder/first")?) && exists(tmp.join("$holder/in/f")?)
+        }
+    }
+}

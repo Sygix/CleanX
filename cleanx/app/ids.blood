@@ -29,7 +29,12 @@ pub fn cancel_clean_id() -> ui.Id { cleanx.look.control_id(list_id().child("work
 pub fn rows_id() -> ui.Id { screen_id(.Analysis).child("body").child("files").child("list").child("rows") }
 pub fn sort_id() -> ui.Id { cleanx.look.control_id(screen_id(.Analysis).child("body").child("files").child("head"), "size") }
 pub fn map_id() -> ui.Id { cleanx.look.map_id(screen_id(.Analysis).child("body").child("map"), "treemap") }
-pub fn gaps_id() -> ui.Id { cleanx.look.control_id(screen_id(.Analysis).child("partial").child("banner"), "action") }
+priv fn access_line_id() -> ui.Id { screen_id(.Analysis).child("access") }
+pub fn gaps_id() -> ui.Id { cleanx.look.control_id(access_line_id(), "see") }
+pub fn access_id() -> ui.Id { cleanx.look.control_id(access_line_id(), "allow") }
+pub fn access_stop_id() -> ui.Id { cleanx.look.control_id(access_line_id(), "cancel") }
+pub fn opening_stop_id() -> ui.Id { cleanx.look.control_id(screen_id(.Analysis).child("opening").child("middle").child("access"), "cancel") }
+pub fn access_refuse_id() -> ui.Id { answer_id("access", "without") }
 pub fn gaps_close_id() -> ui.Id { answer_id("gaps", "close") }
 pub fn erase_id() -> ui.Id { cleanx.look.control_id(list_id().child("actions"), "erase") }
 pub fn confirm_cancel_id() -> ui.Id { cleanx.look.confirm_cancel_id(ui.key(ROOT_KEY).child("confirm")) }

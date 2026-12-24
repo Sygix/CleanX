@@ -17,6 +17,7 @@ priv fn draw_analysis(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
         }
         return
     }
+    if draw_opening(s, look, mut v) { return }
     let .Some(a) = s.analysis else {
         if s.lent is .Some(_) {
             draw_middle(look, cleanx.look.EmptyState { sign: .Retry, title: "Mise à jour des résultats", detail: "Encore un instant." }, .None, mut v)
@@ -28,7 +29,7 @@ priv fn draw_analysis(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     }
     let shape = shape_of(s)
     draw_summary(s, a, shape.room, look, mut v)
-    if !a.unreadable.is_empty() { draw_partial(a, look, mut v) }
+    draw_access_line(s, look, mut v)
     draw_place(a, shape, look, mut v)
 }
 
@@ -63,14 +64,6 @@ priv fn draw_summary(s: State, a: Analysis, room: f32, look: cleanx.look.Look, m
         }
         v.space()
         cleanx.look.button(mut v, "again", "Analyser à nouveau", cleanx.look.Button { sign: .Some(.Retry), state: button_state(s.can_scan()) }, look, .Rescan)
-    }
-}
-
-priv fn draw_partial(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) {
-    let detail = "${amount(a.unreadable.len(), "dossier n’a pas pu être lu", "dossiers n’ont pas pu être lus")}. La place réellement occupée est plus grande."
-    let see = cleanx.look.Action { label: "Voir la liste", msg: Msg.ShowGaps { open: true } }
-    v.stack("partial", ui.Box { h: .Fixed(BANNER_H) }) { mut v =>
-        cleanx.look.banner(mut v, "banner", cleanx.look.Banner { variant: .Warning, title: "Résultat incomplet", detail }, .Some(see), look)
     }
 }
 
@@ -120,6 +113,7 @@ priv fn draw_marked(a: Analysis, width: f32, look: cleanx.look.Look, mut v: ui.V
 }
 
 priv fn draw_gaps(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    draw_access_question(s, look, mut v)
     let .Some(a) = s.analysis else { return }
     if !s.showing_gaps { return }
     let title = amount(a.unreadable.len(), "dossier illisible", "dossiers illisibles")

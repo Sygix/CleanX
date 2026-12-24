@@ -4,6 +4,8 @@ priv fn go(mut s: State, screen: Screen, mut cmds: ui.Cmds<Msg>, mut orders: Vec
     if screen != s.screen { s.spared = [] }
     s.screen = screen
     s.showing_gaps = false
+    s.access.asking = .None
+    s.insists = false
     if screen == .Home { refresh_home(mut s, mut orders) }
     s.explore { mut a => a.unpoint() }
     if screen == .Cleanup { review(mut s, mut orders) }
@@ -37,15 +39,22 @@ priv fn last_review(mut s: State) -> Option<Review> {
     }
 }
 
+priv fn doomed_item(tree: cleanx.core.Tree, id: cleanx.core.NodeId) -> cleanx.cleanup.Item {
+    let found = tree.identity(id)
+    let expect = cleanx.platform.Expected { dev: found.dev, ino: found.ino, dir: tree.kind(id) is .Dir }
+    cleanx.cleanup.Item { id, parent: tree.parent(id) ?? cleanx.core.ROOT, path: tree.path(id), expect, size: tree.size(id, .Disk) }
+}
+
 priv fn review(mut s: State, mut orders: Vec<Order>) {
-    if !(s.job is .Idle) || s.cleanup is .Finished { .. } | .Asking(_) { return }
+    if !(s.job is .Idle | .Unlocking(_)) || s.cleanup is .Finished { .. } | .Asking(_) { return }
     let before = last_review(mut s)
     let .Some(a) = s.analysis else { return }
     if a.marked.is_empty() { return }
     let root = a.tree.path(cleanx.core.ROOT)
+    let items = [doomed_item(a.tree, id) for id in a.marked.items()]
     let request = take_ticket(mut s)
     s.cleanup = .Waiting { request, before }
-    orders.push(.ReadGuard { request, root })
+    orders.push(.ReadGuard { request, root, items })
 }
 
 priv fn item_shown(s: State, id: cleanx.core.NodeId) -> Option<Item> {
@@ -70,6 +79,7 @@ priv fn spare(mut s: State, id: cleanx.core.NodeId) {
 }
 
 priv fn withdraw(mut s: State, mut orders: Vec<Order>) {
+    s.insists = false
     if s.job is .Surveying(second) {
         orders.push(.StopScan { ticket: second.ticket })
         s.job = .Idle
@@ -110,6 +120,7 @@ priv fn question(review: Review, survey: Survey) -> cleanx.look.Confirmation {
     let listed = std.num.min(review.items.len(), MAX_DOOMED)
     let cautions: Vec<str> = []
     if !survey.changed.is_empty() { cautions.push(change_words(survey.before.bytes, survey.now.bytes)) }
+    if !review.refused.is_empty() { cautions.push("${amount(review.refused.len(), "élément restera", "éléments resteront")} en place.") }
     if survey.unreadable > 0 { cautions.push("${amount(survey.unreadable, "dossier n’a pas pu être relu", "dossiers n’ont pas pu être relus")}.") }
     cleanx.look.Confirmation {
         items: [cleanx.look.DoomedItem { label: item.name.clone(), size: survey.sizes[item.at] } for item in review.items[..listed]]

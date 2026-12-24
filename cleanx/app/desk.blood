@@ -17,7 +17,7 @@ pub struct Desk {
     priv window: std.sync.Atomic<u64>
     priv absent: std.sync.Atomic<u64>
     priv pending: std.sync.Atomic<u64>
-    priv unwritten: std.sync.Atomic<u64>
+    priv unfinished: std.sync.Atomic<u64>
     priv owner: u64
 }
 
@@ -36,7 +36,7 @@ pub fn Desk.open() -> Desk {
         window: std.sync.Atomic.new(0)
         absent: std.sync.Atomic.new(0)
         pending: std.sync.Atomic.new(0)
-        unwritten: std.sync.Atomic.new(0)
+        unfinished: std.sync.Atomic.new(0)
         owner: std.perf.thread_id()
     }
 }
@@ -51,6 +51,8 @@ pub fn Controls.close(move c: Controls) {
 }
 
 pub fn Controls.scan_counts(c: Controls) -> cleanx.scan.Counts { Shared.with(c.dials) { d => d.scan.counts() } }
+pub fn Controls.is_granted(c: Controls) -> bool { Shared.with(c.dials) { d => d.access.is_granted() } }
+pub fn Controls.unlocked_counts(c: Controls) -> cleanx.scan.Counts { Shared.with(c.dials) { d => d.access.counts() } }
 pub fn Controls.items_done(c: Controls) -> u64 { Shared.with(c.dials) { d => d.cleanup.done() } }
 
 pub fn Controls.stop(c: Controls, ticket: u64) {
@@ -58,6 +60,7 @@ pub fn Controls.stop(c: Controls, ticket: u64) {
     Shared.with(c.dials) { d =>
         d.scan.cancel()
         d.cleanup.cancel()
+        d.access.cancel()
     }
 }
 
@@ -68,7 +71,7 @@ priv fn Controls.start(mut c: Controls, ticket: u64) {
 
 pub fn lane_of(order: Order) -> Lane {
     match order {
-        .Scan { .. } | .Survey { .. } | .StopScan { .. } | .Clean { .. } | .StopCleaning { .. } | .ReadGuard { .. } => .Work
+        .Scan { .. } | .Unlock { .. } | .Survey { .. } | .StopScan { .. } | .Clean { .. } | .StopCleaning { .. } | .ReadGuard { .. } => .Work
         .Study { .. } | .Look { .. } | .Arrange { .. } | .Discard { .. } => .Study
         .ReadVolumes => .Volumes
         .ReadFolder { .. } | .ReadMotion | .OpenTrash => .Folders
@@ -91,14 +94,16 @@ priv fn drop_errand(move errand: Errand) {
     let_go(move dials)
 }
 
-priv fn Desk.count(desk: Desk, lane: Lane) {
+priv fn holds_exit(order: Order) -> bool { lane_of(order) == .Journal || order is .Unlock { .. } }
+
+priv fn Desk.count(desk: Desk, holds: bool) {
     let _ = desk.pending.fetch_add(1, .AcqRel)
-    if lane == .Journal { let _ = desk.unwritten.fetch_add(1, .AcqRel) }
+    if holds { let _ = desk.unfinished.fetch_add(1, .AcqRel) }
 }
 
-priv fn Desk.uncount(desk: Desk, lane: Lane) {
+priv fn Desk.uncount(desk: Desk, holds: bool) {
     let _ = desk.pending.fetch_sub(1, .AcqRel)
-    if lane == .Journal { let _ = desk.unwritten.fetch_sub(1, .AcqRel) }
+    if holds { let _ = desk.unfinished.fetch_sub(1, .AcqRel) }
 }
 
 pub fn Desk.give(desk: Desk, mut controls: Controls, move order: Order) {
@@ -107,15 +112,16 @@ pub fn Desk.give(desk: Desk, mut controls: Controls, move order: Order) {
             controls.stop(ticket)
             return
         }
-        .Scan { ticket, .. } | .Survey { ticket, .. } | .Clean { ticket, .. } => controls.start(ticket)
+        .Scan { ticket, .. } | .Unlock { ticket, .. } | .Survey { ticket, .. } | .Clean { ticket, .. } => controls.start(ticket)
         _ => ()
     }
     let lane = lane_of(order)
-    desk.count(lane)
+    let holds = holds_exit(order)
+    desk.count(holds)
     match move queue(desk, lane).send(Errand { order, dials: controls.dials.share() }) {
         .Ok(_) => ()
         .Err(.Closed { item }) | .Err(.Full { item }) => {
-            desk.uncount(lane)
+            desk.uncount(holds)
             drop_errand(move item)
         }
     }
@@ -123,12 +129,12 @@ pub fn Desk.give(desk: Desk, mut controls: Controls, move order: Order) {
 
 priv fn serve(desk: Desk, own: OwnFolders, move errand: Errand)
     needs {
-        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover,
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator,
         Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     let Errand { order, dials } = move errand
-    let lane = lane_of(order)
+    let holds = holds_exit(order)
     let answer: Option<News> = .None
     let waiting: Option<Order> = .Some(order)
     Shared.with(dials) { d =>
@@ -136,7 +142,7 @@ priv fn serve(desk: Desk, own: OwnFolders, move errand: Errand)
     }
     let_go(move dials)
     if move answer is .Some(news) { let _ = desk.news.send(news) }
-    desk.uncount(lane)
+    desk.uncount(holds)
 }
 
 priv fn bit(lane: Lane) -> u64 {
@@ -151,7 +157,7 @@ priv fn bit(lane: Lane) -> u64 {
 
 pub fn Desk.tend(desk: Desk, own: OwnFolders, lane: Lane)
     needs {
-        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover,
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator,
         Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks, HostWindow
     }
 {
@@ -169,7 +175,7 @@ pub fn Desk.tend(desk: Desk, own: OwnFolders, lane: Lane)
 
 pub fn Desk.serve_absent(desk: Desk, own: OwnFolders) -> bool
     needs {
-        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover,
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator,
         Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
@@ -195,9 +201,9 @@ pub fn Desk.wait_until_heard(desk: Desk) needs { std.sys.Clock } {
 
 pub fn Desk.is_stalled(desk: Desk) -> bool { desk.work.len() > 0 }
 
-pub fn Desk.finish_writing(desk: Desk, patience_ns: u64) needs { std.sys.Clock } {
+pub fn Desk.finish_last(desk: Desk, patience_ns: u64) needs { std.sys.Clock } {
     let start = std.sys.Clock.now()
-    while desk.unwritten.load(.Acquire) > 0 && std.sys.Clock.now().saturating_sub(start) < patience_ns {
+    while desk.unfinished.load(.Acquire) > 0 && std.sys.Clock.now().saturating_sub(start) < patience_ns {
         std.sys.Clock.sleep(std.time.millis(1))
     }
 }

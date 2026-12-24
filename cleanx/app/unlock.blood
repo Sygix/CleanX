@@ -1,0 +1,126 @@
+namespace cleanx.app
+
+pub fn Analysis.complete(mut a: Analysis, move reading: cleanx.access.Reading) -> cleanx.access.Added {
+    let added = reading.add_to(mut a.tree)
+    a.unreadable = a.tree.unreadable()
+    refresh_marks(mut a)
+    refresh_all(mut a)
+    added
+}
+
+priv fn unlocked(own: OwnFolders, ticket: u64, move locks: Locks, mode: cleanx.core.SizeMode, progress: cleanx.access.Progress) -> Unlocked
+    needs { cleanx.access.Administrator, cleanx.platform.Mounts, cleanx.platform.Places, std.sys.Clock }
+{
+    match move locks {
+        .Folders { locked } => match move (try cleanx.access.read_locked(locked, progress)) {
+            .Ok(reading) => .Folders(reading)
+            .Err(why) => .Failed(why)
+        }
+        .Root { path } => unlocked_root(own, ticket, path, mode, progress)
+    }
+}
+
+priv fn unlocked_root(own: OwnFolders, ticket: u64, move path: Vec<u8>, mode: cleanx.core.SizeMode, progress: cleanx.access.Progress) -> Unlocked
+    needs { cleanx.access.Administrator, cleanx.platform.Mounts, cleanx.platform.Places, std.sys.Clock }
+{
+    let started_at = std.sys.Clock.wall()
+    let start = std.sys.Clock.now()
+    let reading = cleanx.access.read_locked([cleanx.access.locked_root(path)], progress) catch { why => return .Failed(why) }
+    let duration_ms = std.sys.Clock.now().saturating_sub(start) / 1_000_000
+    let found: Found = match move (try reading.into_tree()) {
+        .Ok(tree) => .Tree(analysis_of(own, tree, mode, duration_ms))
+        .Err(why) => .Failed(why)
+    }
+    .Root(ScanRun { ticket, path, started_at, duration_ms, counts: progress.counts(), found })
+}
+
+pub fn State.shows_access(s: State) -> bool {
+    let unread = if s.analysis is .Some(a) { !a.unreadable.is_empty() } else { false }
+    unread || s.access.end != .None || s.job is .Unlocking(_)
+}
+
+pub fn State.can_ask_access(s: State) -> bool { s.job is .Idle && !s.access.impossible && !s.access.locked.is_empty() }
+
+priv fn ask_access(mut s: State, move asking: Asking, mut cmds: ui.Cmds<Msg>) {
+    s.access.asking = .Some(asking)
+    cmds.focus(access_refuse_id())
+}
+
+priv fn decline_access(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let asked = std.mem.replace(mut s.access.asking, .None)
+    if move asked is .Some(asking) { return_from(mut s, asking is .Root { .. }, mut cmds) }
+}
+
+priv fn return_from(mut s: State, was_root: bool, mut cmds: ui.Cmds<Msg>) {
+    if s.screen != .Analysis { return }
+    if was_root && s.analysis is .None && s.lent is .None {
+        s.screen = .Home
+        cmds.focus(start_id())
+    } else if s.can_ask_access() {
+        cmds.focus(access_id())
+    } else {
+        focus_list(mut s, mut cmds)
+    }
+}
+
+priv fn authorize(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    let .Some(asking) = move std.mem.replace(mut s.access.asking, .None) else { return }
+    if !(s.job is .Idle) { return }
+    let ticket = take_ticket(mut s)
+    let mode = s.settings.size_mode
+    s.access.end = .None
+    match move asking {
+        .Folders => {
+            s.job = .Unlocking(Unlock { ticket, root: .None, count: s.access.locked.len() })
+            orders.push(.Unlock { ticket, locks: .Folders { locked: s.access.locked.clone() }, mode })
+            cmds.focus(access_stop_id())
+        }
+        .Root { path } => {
+            s.job = .Unlocking(Unlock { ticket, root: .Some(path.clone()), count: 1 })
+            orders.push(.Unlock { ticket, locks: .Root { path }, mode })
+            cmds.focus(opening_stop_id())
+        }
+    }
+}
+
+priv fn hear_unlocked(mut s: State, ticket: u64, move found: Unlocked, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
+    let root: Option<Vec<u8>> = .None
+    let is_awaited = false
+    if s.job is .Unlocking(unlock) && unlock.ticket == ticket {
+        is_awaited = true
+        root = unlock.root.clone()
+    }
+    if !is_awaited {
+        if move found is .Root(run) && move run.found is .Tree(analysis) { orders.push(.Discard { analysis }) }
+        return
+    }
+    s.job = .Idle
+    match move found {
+        .Folders(reading) => {
+            s.access.waiting = .Some(reading)
+            complete_analysis(mut s, mut orders)
+        }
+        .Root(run) => end_scan(mut s, run, true, mut cmds, mut orders)
+        .Failed(why) => fail_access(mut s, root, why, mut cmds)
+    }
+}
+
+priv fn fail_access(mut s: State, move root: Option<Vec<u8>>, why: cleanx.access.AccessError, mut cmds: ui.Cmds<Msg>) {
+    if why == .NoPolkit { s.access.impossible = true }
+    let is_silent = why is .Dismissed | .Cancelled
+    let was_root = root is .Some(_)
+    if !is_silent {
+        match move root {
+            .Some(path) => notify(mut s, .AccessFailed { path, why })
+            .None => { s.access.end = .Failed(why) }
+        }
+    }
+    return_from(mut s, was_root, mut cmds)
+}
+
+priv fn complete_analysis(mut s: State, mut orders: Vec<Order>) {
+    if s.analysis is .None { return }
+    let .Some(reading) = move std.mem.replace(mut s.access.waiting, .None) else { return }
+    if !(s.cleanup is .Finished { .. }) { s.cleanup = .Empty }
+    let _ = lend(mut s, .Complete { reading }, mut orders)
+}

@@ -30,7 +30,7 @@ priv fn scan_of(mut rig: Rig, path: [u8]) {
 priv fn answer_to(move order: Order) -> Option<News>
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     let dials = Dials.new()
@@ -41,7 +41,7 @@ priv fn answer_to(move order: Order) -> Option<News>
 priv fn settle(mut rig: Rig)
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     while !rig.orders.is_empty() {
@@ -113,7 +113,17 @@ priv fn total(s: State) -> u64 { if s.analysis is .Some(a) { a.tree.size(cleanx.
 
 priv fn asks_to_erase(rig: Rig) -> bool { rig.orders.any({ order => order is .Clean { .. } }) }
 
-bundle Quiet = { std.tasks.PoolTasks, std.sys.Clock.Test, std.sys.Process.Test }
+priv layer EveryRight: cleanx.platform.Rights {
+    fn may_part(_path: [u8], _expect: cleanx.platform.Expected, _how: cleanx.platform.Parting) -> bool fails { cleanx.platform.EntryError } { true }
+}
+
+priv layer NoAdministrator: cleanx.access.Administrator {
+    fn converse(_request: [u8], _progress: cleanx.access.Progress, mut _reply: cleanx.access.ReplyReader) -> std.sys.Exit fails { cleanx.access.AccessError } {
+        fail .NoPolkit
+    }
+}
+
+bundle Quiet = { std.tasks.PoolTasks, std.sys.Clock.Test, std.sys.Process.Test, EveryRight, NoAdministrator }
 
 priv fn review_id() -> ui.Id { cleanx.look.control_id(screen_id(.Analysis).child("choice"), "review") }
 

@@ -1,7 +1,7 @@
 namespace cleanx.app
 
 bundle RealDisk = {
-    std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Live, std.os.Libc, std.tasks.PoolTasks, cleanx.scan.Source.Live
+    std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Live, std.os.Libc, std.tasks.PoolTasks, cleanx.scan.Source.Live, cleanx.platform.Rights.Live
 }
 
 priv fn chosen(root: [u8]) -> Vec<Surveyed>
@@ -16,7 +16,7 @@ priv fn chosen(root: [u8]) -> Vec<Surveyed>
     surveyed(tree, cleanx.cleanup.plan(tree, all, guard))
 }
 
-priv fn look_again(items: Vec<Surveyed>) -> Survey needs { cleanx.scan.Source, std.tasks.Tasks } {
+priv fn look_again(items: Vec<Surveyed>) -> Survey needs { cleanx.scan.Source, cleanx.platform.Rights, std.tasks.Tasks } {
     let progress = cleanx.scan.Progress.new()
     defer progress.close()
     survey_again(items, progress)

@@ -23,6 +23,7 @@ A scan stays on the disk it started from. Other disks mounted inside the folder 
 - Click a type under the map to list its largest files. Click it again, or its cross above the list, to see every type.
 - The search field looks at the names in this folder and below.
 - What cannot be cleaned has no box, and says why: **protégé**, **verrouillé** or **autre disque**.
+- Some folders belong to the system or to someone else. **Autoriser…** asks your system for an administrator’s password, then CleanX reads their names and sizes, and nothing more. It never sees the password, and these folders cannot be cleaned.
 
 You can explore while the scan is still running. Sizes then count what was found so far, and **en cours** marks the folders that are not finished. The boxes appear at the end. If you cancel, this partial view is not kept.
 

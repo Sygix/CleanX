@@ -8,6 +8,7 @@ priv fn elsewhere(s: State) -> Option<str> {
     match s.job {
         .Idle => .None
         .Scanning(_) => if s.screen == .Analysis { .None } else { .Some("Analyse en cours") }
+        .Unlocking(_) => if s.screen == .Analysis { .None } else { .Some("Lecture en cours") }
         .Surveying(_) => if s.screen == .Cleanup { .None } else { .Some("Vérification en cours") }
         .Cleaning(_) => if s.screen == .Cleanup { .None } else { .Some("Nettoyage en cours") }
     }

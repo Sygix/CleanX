@@ -210,7 +210,11 @@ Each job has a ticket. News with another ticket than the current job's is droppe
 
 **Reduced motion.** `motion.blood` asks `gsettings` for `enable-animations` on Linux, on a helper, with one second to answer. No answer means normal motion.
 
-**History and settings.** `Journal` (`journal.blood`) wraps `cleanx.history`. Its failures become notices and never stop a scan or a cleanup. Settings can change only after the stored ones were read, so a failed read never overwrites them.
+**Refusals before a deletion.** `ReadGuard` also checks, on the `Work` lane, that each ticked item may leave its folder; the plan then refuses the others. Before a permanent deletion, `survey_again` looks inside each folder with `cleanx.scan.look_again`. What it refuses goes to `State.barred`, the plan is made again without it, and the look starts over on the rest before the question is asked. The trash moves a folder in one step, so the contents of a folder never stop it. `whole_tests.blood` proves both on real folders.
+
+**Administrator reading.** `unlock.blood` has the logic, `draw_access.blood` the line, the dialog and the page of a locked folder. `State.access` holds the locked folders, the open question and how the last reading ended. A scan that ends `Denied` asks the same question instead of showing an error; no scan asks while it runs. `Job.Unlocking` is the reading: a new scan, **Arrêter** or closing stops it, and a reply with another ticket is dropped. The answer joins the tree on the `Study` lane; if the tree is away, it waits in `Access.waiting`. `wind_up` waits for the helper to end, as it does for the journal. Folders read this way are `Barrier.Measured`: a size, a lock and no box.
+
+**History and settings.** `Journal` (`journal.blood`) wraps `cleanx.history`. Its failures become notices and never stop a scan or a cleanup. A scan that failed is not recorded. Settings can change only after the stored ones were read, so a failed read never overwrites them.
 
 **Options.** `cleanx [--data <folder>] [<folder to scan>]`. `--data` also moves the trash to `<folder>/Trash`. Without a screen, `--data` is required, so that a trial run never writes to the user's history or trash.
 

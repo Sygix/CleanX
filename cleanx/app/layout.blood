@@ -31,7 +31,7 @@ pub fn shape_of(s: State) -> Shape {
     let growing = s.growing is .Some(_)
     let taken = 2.0 * PAGE_PAD + HEADER_H + (if growing { SCAN_H } else { SUMMARY_H }) + TOOLS_H + FOOTER_H + 4.0 * GAP
     taken += (s.notices.len() + if s.responsive { 0 } else { 1 }).to_f32() * (BANNER_H + GAP)
-    if !growing && s.analysis is .Some(a) && !a.unreadable.is_empty() { taken += BANNER_H + GAP }
+    if !growing && s.shows_access() { taken += BANNER_H + GAP }
     let body_h = std.f32.max(s.height - taken, MIN_BODY_H)
     let list_w = std.f32.floor((room - COLUMN_GAP) * LIST_PART)
     Shape {

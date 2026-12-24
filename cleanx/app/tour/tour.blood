@@ -4,14 +4,15 @@ priv const BASE: str = "/home/camille"
 
 @derive(Copy, Eq, Show)
 pub enum Stop {
-    Home, First, Volumes, Browser, Notices, None, Scan, ScanVolume, Tree, Filtered, Partial, Gaps, Nowhere
+    Home, First, Volumes, Browser, Notices, None, Scan, ScanVolume, Tree, Filtered, Partial, Asked, Reading, Read, Denied, Opening, Gaps, Nowhere
     Begun, Exploring, Empty, Review, Refused, Survey, Confirm, Changed, Cleaning, Trashed, Erased, Settings, Forget
 }
 
-const STOPS: [(Stop, str); 26] = [
+const STOPS: [(Stop, str); 31] = [
     (.Home, "accueil"), (.First, "accueil-premier"), (.Volumes, "accueil-lecture"), (.Browser, "accueil-parcourir")
     (.Notices, "accueil-messages"), (.None, "analyse-vide"), (.Scan, "analyse-en-cours"), (.ScanVolume, "analyse-volume")
-    (.Tree, "analyse"), (.Filtered, "analyse-filtre"), (.Partial, "analyse-partielle"), (.Gaps, "analyse-illisibles")
+    (.Tree, "analyse"), (.Filtered, "analyse-filtre"), (.Partial, "analyse-partielle"), (.Asked, "analyse-autorisation"), (.Reading, "analyse-lecture"), (.Read, "analyse-lue")
+    (.Denied, "dossier-verrouille"), (.Opening, "dossier-lecture"), (.Gaps, "analyse-illisibles")
     (.Nowhere, "analyse-sans-resultat"), (.Begun, "analyse-debut"), (.Exploring, "analyse-exploration"), (.Empty, "nettoyage-vide"), (.Review, "nettoyage"), (.Refused, "nettoyage-refus")
     (.Survey, "nettoyage-verification"), (.Confirm, "nettoyage-confirmation"), (.Changed, "nettoyage-change")
     (.Cleaning, "nettoyage-en-cours"), (.Trashed, "nettoyage-corbeille"), (.Erased, "nettoyage-definitif")
@@ -37,7 +38,7 @@ priv fn Trip.tell(mut t: Trip, move news: cleanx.app.News) {
 fn Trip.settle(mut t: Trip)
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, cleanx.app.Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, cleanx.app.Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     while !t.orders.is_empty() {
@@ -83,7 +84,7 @@ priv fn scanning(stop: Stop) -> cleanx.app.Walk {
 fn Trip.reach(mut t: Trip, stop: Stop)
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, cleanx.app.Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, cleanx.app.Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     if stop == .Volumes { return }
@@ -125,7 +126,7 @@ fn Trip.reach(mut t: Trip, stop: Stop)
 priv fn Trip.reach_analysis(mut t: Trip, stop: Stop)
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, cleanx.app.Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, cleanx.app.Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     match stop {
@@ -137,6 +138,13 @@ priv fn Trip.reach_analysis(mut t: Trip, stop: Stop)
             t.send(.KeepCategory { category: .Videos })
         }
         .Partial => t.send(.OpenFolder { id: t.find("Projets") })
+        .Asked | .Denied => t.send(.AskAccess)
+        .Reading | .Opening | .Read => {
+            t.mark(CHOSEN[..1])
+            t.send(.AskAccess)
+            t.send(.Authorize)
+            if stop is .Read { t.settle() } else { t.watch_reading() }
+        }
         .Gaps => t.send(.ShowGaps { open: true })
         .Begun => t.explore(3)
         .Exploring => t.explore(24)
@@ -151,6 +159,15 @@ priv fn Trip.reach_analysis(mut t: Trip, stop: Stop)
             t.settle()
             t.reach_cleanup(stop)
         }
+    }
+}
+
+priv fn Trip.watch_reading(mut t: Trip) {
+    t.orders.clear()
+    if move std.mem.replace(mut t.state.job, .Idle) is .Unlocking(unlock) {
+        unlock.granted = true
+        unlock.counts = cleanx.scan.Counts { files: 1_204, folders: 37, bytes: 6 * GO }
+        t.state.job = .Unlocking(unlock)
     }
 }
 
@@ -194,7 +211,7 @@ priv fn Trip.explore(mut t: Trip, folders: u64) {
 priv fn Trip.reach_cleanup(mut t: Trip, stop: Stop)
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, cleanx.app.Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, cleanx.app.Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     if stop is .Review { t.send(.Mark { id: t.find(CHOSEN[1]) }); t.settle() }
@@ -243,7 +260,7 @@ priv fn Trip.look_again(mut t: Trip, added: u64) {
                 survey.now.bytes += added
                 survey.now.files += 2
                 survey.sizes[0] += added
-                survey.changed.push(items[0].path.clone())
+                survey.changed.push(items[0].item.path.clone())
             }
             t.tell(.Surveyed { ticket, survey })
         }

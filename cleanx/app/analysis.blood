@@ -23,7 +23,7 @@ pub fn Place.is_wide(p: Place) -> bool { p.listing != .Contents || !p.wanted.is_
 pub enum Lit { Nothing, Row(cleanx.core.NodeId), Tile(cleanx.core.NodeId), Rest }
 
 @derive(Copy, Eq, Show)
-pub enum Barrier { None, Protected, Locked, OtherDisk }
+pub enum Barrier { None, Protected, Locked, Measured, OtherDisk }
 
 @derive(Copy, Eq, Show)
 pub struct Share { pub category: Category, pub size: u64 }
@@ -114,10 +114,12 @@ pub fn Analysis.barrier(a: Analysis, id: cleanx.core.NodeId) -> Barrier {
         .MountPoint => .OtherDisk
     }
     if gap != .None { return gap }
+    if a.tree.is_restricted(id) { return .Measured }
     let .Some(guard) = a.guard else { return .None }
     match cleanx.cleanup.obstacle(a.tree, id, guard) {
         .None => .None
         .Some(.Protected { what: .Unreadable, .. }) => .Locked
+        .Some(.Protected { what: .AdministratorOnly, .. }) => .Measured
         .Some(.Protected { what: .Mount, relation: .Same, .. }) => .OtherDisk
         .Some(_) => .Protected
     }

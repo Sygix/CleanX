@@ -1,7 +1,7 @@
 namespace cleanx.app
 
 priv const NODES: u64 = 2048
-priv const LAST_WRITES_NS: u64 = 6_000_000_000
+priv const LAST_WAIT_NS: u64 = 6_000_000_000
 priv const TICK_MS: i64 = 100
 
 priv fn advanced(move walk: Walk, controls: Controls, now_ns: u64) -> Walk {
@@ -13,6 +13,11 @@ pub fn note_progress(mut s: State, controls: Controls, now_ns: u64) {
     match move std.mem.replace(mut s.job, .Idle) {
         .Idle => ()
         .Scanning(walk) => { s.job = .Scanning(advanced(walk, controls, now_ns)) }
+        .Unlocking(unlock) => {
+            unlock.granted = controls.is_granted()
+            unlock.counts = controls.unlocked_counts()
+            s.job = .Unlocking(unlock)
+        }
         .Surveying(walk) => { s.job = .Surveying(advanced(walk, controls, now_ns)) }
         .Cleaning(sweep) => {
             sweep.done = controls.items_done()
@@ -50,7 +55,7 @@ priv fn give_all(desk: Desk, mut controls: Controls, move orders: Vec<Order>) {
 priv fn show(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders, headless: bool, move first: Vec<Order>) -> bool
     needs {
         ui.WindowHost, HostWindow, cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     give_all(desk, mut controls, move first)
@@ -94,7 +99,7 @@ const HELPERS: [Lane; 7] = [.Work, .Study, .Volumes, .Folders, .Journal, .Work, 
 priv fn end_cleaning(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders)
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     if s.job is .Cleaning(sweep) { controls.stop(sweep.ticket) }
@@ -112,19 +117,19 @@ priv fn end_cleaning(mut s: State, desk: Desk, mut controls: Controls, own: OwnF
 pub fn wind_up(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders)
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     end_cleaning(mut s, desk, mut controls, own)
     let _ = desk.serve_absent(own)
     desk.stop_taking()
-    desk.finish_writing(LAST_WRITES_NS)
+    desk.finish_last(LAST_WAIT_NS)
 }
 
 pub fn run(mut s: State, own: OwnFolders, headless: bool, move first: Vec<Order>) -> u8
     needs {
         ui.WindowHost, HostWindow, cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     let desk = Desk.open()

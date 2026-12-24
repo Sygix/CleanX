@@ -22,8 +22,10 @@ priv fn read_request(args: [str]) -> Request {
 }
 
 priv fn visit(request: Request) -> cleanx.app.State needs { std.sys.Clock, std.tasks.Tasks } {
+    let behind = opened_folders("/home/camille")
     let disk = invented_disk("/home/camille")
-    if request.stop is .Partial | .Gaps { close_folders(mut disk, "/home/camille") }
+    if request.stop is .Partial | .Gaps | .Asked | .Reading | .Read { close_folders(mut disk, "/home/camille") }
+    if request.stop is .Denied | .Opening { disk.tree.root_failure = .Some(.Denied) }
     let protected: Vec<Vec<u8>> = if request.stop is .Refused { [b"/", b"/home/camille/.local/share/jeux"] } else { [b"/"] }
     let changed = std.bytes.of_str("/home/camille/Machines virtuelles/disque 2.qcow2")
     let known = [entry.clone() for entry in disk.known if !(request.stop is .Erased | .Trashed && entry.path == changed)]
@@ -31,6 +33,7 @@ priv fn visit(request: Request) -> cleanx.app.State needs { std.sys.Clock, std.t
         std.sys.Process.Test, cleanx.scan.Source.Memory(disk.tree), cleanx.platform.Volumes.Memory(volumes())
         cleanx.platform.Mounts.Memory(protected), cleanx.platform.Places.Memory([])
         cleanx.platform.Trash.Memory(known.clone()), cleanx.platform.Remover.Memory(known)
+        cleanx.platform.Rights.Memory([]), cleanx.access.Administrator.Memory(cleanx.access.FakeAdministrator { tree: behind })
         cleanx.app.Journal.Memory(cleanx.history.Settings {}, .None)
     } {
         let trip = Trip { state: cleanx.app.State.new(.Some(std.bytes.of_str("/home/camille"))) }

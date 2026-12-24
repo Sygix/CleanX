@@ -41,7 +41,7 @@ test "history and settings failures are shown and stop neither a scan nor a clea
 
 test "a folder that cannot be scanned says why and leaves the previous result" {
     let gone = small_disk()
-    gone.root_failure = .Some(.Denied)
+    gone.root_failure = .Some(.NotFound)
     let rig = Rig { state: State.new(.Some(b"/home/me")) }
     provide { Quiet, Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
         provide { cleanx.scan.Source.Memory(small_disk()) } {
@@ -54,7 +54,7 @@ test "a folder that cannot be scanned says why and leaves the previous result" {
         }
     }
     let told = notice_banner(rig.state.notices[0], rig.state.personal)
-    assert told.title == "« /secret » n’a pas pu être analysé" && told.detail == "Accès refusé."
+    assert told.title == "« /secret » n’a pas pu être analysé" && told.detail == "Ce dossier n’existe pas."
     assert total(rig.state) == 5320 && rig.state.screen == .Analysis
 }
 

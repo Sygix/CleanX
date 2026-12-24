@@ -10,6 +10,9 @@ priv fn expected_bytes(s: State, path: [u8]) -> Option<u64> {
 
 pub fn start_scan(mut s: State, move path: Vec<u8>, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
     if path.is_empty() || !s.can_scan() { return }
+    if s.job is .Unlocking(unlock) { orders.push(.StopScan { ticket: unlock.ticket }) }
+    s.access.asking = .None
+    s.access.end = .None
     let ticket = take_ticket(mut s)
     orders.push(.Scan { ticket, path: path.clone(), mode: s.settings.size_mode })
     s.home.browser = .None

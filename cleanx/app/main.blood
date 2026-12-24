@@ -14,7 +14,8 @@ priv fn start(options: Options) -> u8
     let own = usual_folders(options.data.clone())
     provide {
         cleanx.scan.Source.Live, cleanx.platform.Volumes.Live, cleanx.platform.Mounts.Live, cleanx.platform.Places.Live,
-        cleanx.platform.Trash.Live(own.trash.clone()), cleanx.platform.Remover.Live, Journal.Live(own.data.clone())
+        cleanx.platform.Trash.Live(own.trash.clone()), cleanx.platform.Remover.Live, cleanx.platform.Rights.Live, cleanx.access.Administrator.Live,
+        Journal.Live(own.data.clone())
     } {
         let state = State.new(own.home.clone())
         state.opens_trash = std.os.target() is .Linux && own.trash is .Usual { .. }

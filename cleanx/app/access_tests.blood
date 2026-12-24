@@ -1,0 +1,211 @@
+namespace cleanx.app
+
+priv fn closed_disk() -> cleanx.scan.MemoryTree {
+    let disk = small_disk()
+    let vault = disk.add(0, entry_of("coffre", true, 0, 6))
+    disk.block(vault, .Unreadable { errno: std.os.EACCES })
+    disk
+}
+
+priv fn whole_disk() -> cleanx.access.FakeAdministrator {
+    let disk = cleanx.scan.MemoryTree.new(entry_of("", true, 0, 90))
+    let data = disk.add(0, entry_of("data", true, 0, 1))
+    let vault = disk.add(data, entry_of("coffre", true, 0, 6))
+    let _ = disk.add(vault, entry_of("or", false, 700, 7))
+    cleanx.access.FakeAdministrator { tree: disk }
+}
+
+priv fn refusing(why: cleanx.access.AccessError) -> cleanx.access.FakeAdministrator {
+    cleanx.access.FakeAdministrator { refusal: .Some(why), ..whole_disk() }
+}
+
+priv fn denied_disk() -> cleanx.scan.MemoryTree {
+    let disk = small_disk()
+    disk.root_failure = .Some(.Denied)
+    disk
+}
+
+priv fn settle_with(mut rig: Rig, fake: cleanx.access.FakeAdministrator, disk: cleanx.scan.MemoryTree) needs { std.tasks.Tasks, std.sys.Clock, std.sys.Process, cleanx.platform.Rights } {
+    provide {
+        cleanx.scan.Source.Memory(disk.clone()), cleanx.access.Administrator.Memory(fake.clone()), cleanx.platform.Volumes.Memory([])
+        cleanx.platform.Mounts.Memory([b"/"]), cleanx.platform.Places.Memory([]), cleanx.platform.Trash.Memory([])
+        cleanx.platform.Remover.Memory([]), Journal.Memory(cleanx.history.Settings {}, .None)
+    } { settle(mut rig) }
+}
+
+priv fn scanned_with_vault() -> Rig needs { std.tasks.Tasks, std.sys.Clock, std.sys.Process, cleanx.platform.Rights } {
+    let rig = Rig { state: State.new(.Some(b"/home/me")) }
+    scan_of(mut rig, b"/data")
+    settle_with(mut rig, whole_disk(), closed_disk())
+    rig
+}
+
+priv fn line_title(s: State) -> str { if s.analysis is .Some(a) { access_line(s, a).banner.title } else { "" } }
+
+priv fn stops(rig: Rig, wanted: u64) -> bool {
+    rig.orders.any({ order => if order is .StopScan { ticket } { ticket == wanted } else { false } })
+}
+
+priv fn reading_ticket(s: State) -> u64 { if s.job is .Unlocking(unlock) { unlock.ticket } else { 0 } }
+
+test "locked folders are read only after a yes, and join the tree without moving the user" {
+    provide { Quiet } {
+        let rig = Rig { state: State.new(.Some(b"/home/me")) }
+        scan_of(mut rig, b"/data")
+        send(mut rig, .AskAccess)
+        assert rig.state.access.asking is .None
+        settle_with(mut rig, whole_disk(), closed_disk())
+        assert rig.state.access.asking is .None && line_title(rig.state) == "1\u{a0}dossier verrouillé n’a pas été lu"
+        send(mut rig, .Mark { id: node_at(rig.state, "/data/notes.txt") })
+        send(mut rig, .OpenFolder { id: node_at(rig.state, "/data/films") })
+        rig.orders.clear()
+        send(mut rig, .AskAccess)
+        send(mut rig, .DeclineAccess)
+        assert rig.orders.is_empty() && rig.state.job is .Idle
+        send(mut rig, .AskAccess)
+        send(mut rig, .Authorize)
+        settle_with(mut rig, whole_disk(), closed_disk())
+        assert total(rig.state) == 6020 && rig.state.access.locked.is_empty()
+        assert line_title(rig.state) == "1\u{a0}dossier verrouillé est maintenant compté"
+        let vault = node_at(rig.state, "/data/coffre")
+        let gold = node_at(rig.state, "/data/coffre/or")
+        let films = node_at(rig.state, "/data/films")
+        let notes = node_at(rig.state, "/data/notes.txt")
+        let .Some(a) = rig.state.analysis else { assert false; return }
+        assert a.place.folder == films && a.marked.contains(notes) && a.marked.len() == 1
+        for id in [vault, gold] { assert a.barrier(id) == .Measured && !a.can_mark(id) && a.tree.size(id, .Disk) == 700 }
+    }
+}
+
+test "every failure of the reading has its sentence, except a closed password dialog" {
+    provide { Quiet } {
+        for why in [cleanx.access.AccessError.NoPolkit, .NotAuthorized, .CannotStart, .Broken, .Dismissed] {
+            let rig = scanned_with_vault()
+            send(mut rig, .AskAccess)
+            send(mut rig, .Authorize)
+            settle_with(mut rig, refusing(why), closed_disk())
+            assert rig.state.job is .Idle && total(rig.state) == 5320 && rig.state.access.locked.len() == 1
+            assert (rig.state.access.end == .None) == (why == .Dismissed)
+            assert (access_error_text(why) == "") == (why == .Dismissed)
+            assert rig.state.can_ask_access() == (why != .NoPolkit)
+        }
+    }
+}
+
+test "a reply that comes after a stop, a new scan or the end is ignored, and the helper is told to stop" {
+    provide { Quiet } {
+        for ending in [Msg.Cancel, .Rescan, .Close] {
+            let rig = scanned_with_vault()
+            send(mut rig, .AskAccess)
+            send(mut rig, .Authorize)
+            let ticket = reading_ticket(rig.state)
+            let .Some(order) = rig.orders.try_pop() else { assert false; return }
+            let late: Option<News> = provide { cleanx.scan.Source.Memory(closed_disk()), cleanx.access.Administrator.Memory(whole_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
+                answer_to(move order)
+            }
+            send(mut rig, ending.clone())
+            assert ticket != 0 && stops(rig, ticket) && rig.quit == (ending == .Close)
+            rig.orders.clear()
+            if move late is .Some(news) { tell(mut rig, move news) }
+            assert rig.orders.is_empty() && total(rig.state) == 5320 && rig.state.access.end == .None
+        }
+    }
+}
+
+test "a reading that ends while the tree is away joins it when it is back" {
+    provide { Quiet } {
+        let rig = scanned_with_vault()
+        send(mut rig, .AskAccess)
+        send(mut rig, .Authorize)
+        send(mut rig, .Mark { id: node_at(rig.state, "/data/notes.txt") })
+        rig.state.settings_read = true
+        send(mut rig, .PickSize { mode: .Apparent })
+        assert rig.state.lent is .Some(_)
+        settle_with(mut rig, whole_disk(), closed_disk())
+        assert rig.state.lent is .None && total(rig.state) == 3010
+        let .Some(a) = rig.state.analysis else { assert false; return }
+        assert a.marked.len() == 1 && rig.state.access.end is .Read(_)
+    }
+}
+
+test "a chosen folder that is locked asks at once, is not recorded, and opens after a yes" {
+    provide { Quiet } {
+        let rig = Rig { state: State.new(.Some(b"/home/me")) }
+        scan_of(mut rig, b"/data/coffre")
+        let ends = std.mem.take(mut rig.orders)
+        for order in move ends {
+            let told: Option<News> = provide { cleanx.scan.Source.Memory(denied_disk()), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } { answer_to(move order) }
+            if move told is .Some(news) { tell(mut rig, move news) }
+        }
+        assert rig.state.access.asking is .Some(.Root { .. }) && rig.state.notices.is_empty() && rig.orders.is_empty()
+        let refused = Rig { state: State.new(.Some(b"/home/me")) }
+        scan_of(mut refused, b"/data/coffre")
+        settle_with(mut refused, whole_disk(), denied_disk())
+        send(mut refused, .DeclineAccess)
+        assert refused.state.screen == .Home && refused.state.notices.is_empty()
+        send(mut rig, .Authorize)
+        settle_with(mut rig, whole_disk(), denied_disk())
+        assert total(rig.state) == 700 && rig.state.job is .Idle
+        let .Some(a) = rig.state.analysis else { assert false; return }
+        for id in a.tree.children(cleanx.core.ROOT) { assert !a.can_mark(id) }
+    }
+}
+
+test "a folder that could not be analysed does not enter the history" {
+    provide { Quiet } {
+        for why in [cleanx.scan.ScanFailure.NotFound, .NotAFolder, .Denied, .VirtualFileSystem, .Unreadable { errno: 5 }] {
+            let rig = Rig { state: State.new(.Some(b"/home/me")) }
+            scan_of(mut rig, b"/data")
+            let ticket = if rig.state.job is .Scanning(scan) { scan.ticket } else { 0 }
+            rig.orders.clear()
+            let ended = std.time.Timestamp { ns: 0 }
+            tell(mut rig, .Scanned(ScanRun { ticket, path: b"/data", started_at: ended, duration_ms: 1, counts: cleanx.scan.Counts {}, found: .Failed(why) }))
+            assert !rig.orders.any({ order => order is .RecordScan { .. } | .RecordCancelled { .. } })
+        }
+    }
+}
+
+priv layer Patient(arrived: std.sync.Channel<u64>): cleanx.access.Administrator needs { std.sys.Clock } {
+    fn converse(_request: [u8], progress: cleanx.access.Progress, mut _reply: cleanx.access.ReplyReader) -> std.sys.Exit fails { cleanx.access.AccessError } {
+        let _ = arrived.send(1)
+        while !progress.is_cancelled() { std.sys.Clock.sleep(std.time.millis(1)) }
+        fail .Cancelled
+    }
+}
+
+test "stopping the reading reaches the helper, and leaving waits until it is gone" {
+    let arrived: std.sync.Channel<u64> = std.sync.Channel.unbounded()
+    let gone = false
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, std.sys.Process.Test, EveryRight, HostWindow, cleanx.scan.Source.Memory(small_disk()), Patient(arrived), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {
+        let desk = Desk.open()
+        let controls = Controls.new()
+        scope {
+            let work = fork { desk.tend(own_folders(), .Work) }
+            desk.give(mut controls, .Unlock { ticket: 3, locks: .Root { path: b"/data" }, mode: .Disk })
+            let _ = try arrived.recv()
+            desk.give(mut controls, .StopScan { ticket: 3 })
+            desk.stop_taking()
+            desk.finish_last(5_000_000_000)
+            gone = !desk.is_working()
+            std.tasks.Task.join_ok(move work)
+        }
+        controls.close()
+        desk.close()
+    }
+    std.sync.Channel.release(move arrived)
+    assert gone
+}
+
+test "the reply of a stopped reading does not end the next one" {
+    provide { Quiet } {
+        let rig = scanned_with_vault()
+        send(mut rig, .AskAccess)
+        send(mut rig, .Authorize)
+        let old = reading_ticket(rig.state)
+        send(mut rig, .Cancel)
+        send(mut rig, .AskAccess)
+        send(mut rig, .Authorize)
+        tell(mut rig, .Unlocked { ticket: old, found: .Failed(.Broken) })
+        assert old != 0 && reading_ticket(rig.state) > old && rig.state.access.end == .None
+    }
+}

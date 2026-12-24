@@ -38,6 +38,9 @@ pub enum Msg {
     PointAway
     OpenFolder { id: cleanx.core.NodeId }
     ShowGaps { open: bool }
+    AskAccess
+    DeclineAccess
+    Authorize
     Clean { mode: cleanx.cleanup.Mode }
     Answer { answer: cleanx.look.Answer }
     ShowDone { open: bool }
@@ -94,9 +97,36 @@ pub struct Sweep {
     pub stop: Stop = .Keep
 }
 
+pub struct Unlock {
+    pub ticket: u64
+    pub root: Option<Vec<u8>>
+    pub count: u64
+    pub granted: bool = false
+    pub counts: cleanx.scan.Counts = cleanx.scan.Counts {}
+}
+
+@derive(Eq, Show)
+pub enum Asking { Folders, Root { path: Vec<u8> } }
+
+@derive(Copy, Eq, Show)
+pub enum AccessEnd {
+    None
+    Read(cleanx.access.Added)
+    Failed(cleanx.access.AccessError)
+}
+
+pub struct Access {
+    pub locked: Vec<cleanx.access.Locked> = []
+    pub asking: Option<Asking> = .None
+    pub end: AccessEnd = .None
+    pub impossible: bool = false
+    priv waiting: Option<cleanx.access.Reading> = .None
+}
+
 pub enum Job {
     Idle
     Scanning(Walk)
+    Unlocking(Unlock)
     Surveying(Walk)
     Cleaning(Sweep)
 }
@@ -108,6 +138,7 @@ pub enum HistoryTask { Read, ReadSettings, SaveSettings, Record, Clear }
 pub enum Notice {
     ScanFailed { path: Vec<u8>, why: cleanx.scan.ScanFailure }
     ScanCancelled { path: Vec<u8> }
+    AccessFailed { path: Vec<u8>, why: cleanx.access.AccessError }
     History { task: HistoryTask, why: cleanx.history.StoreError }
     HistoryCleared
     TrashUnopened
@@ -155,6 +186,7 @@ pub struct Survey {
     pub changed: Vec<Vec<u8>> = []
     pub unreadable: u64 = 0
     pub sizes: Vec<u64> = []
+    pub refused: Vec<cleanx.cleanup.RefusedItem> = []
 }
 
 pub struct Refused { pub name: str, pub why: str }
@@ -193,6 +225,9 @@ pub struct State {
     pub growing: Option<Analysis> = .None
     pub focus: Focus = .Elsewhere
     pub cleanup: Cleanup = .Empty
+    pub access: Access = Access {}
+    priv barred: Vec<cleanx.cleanup.RefusedItem> = []
+    priv insists: bool = false
     pub settings: cleanx.history.Settings = cleanx.history.Settings {}
     pub settings_read: bool = false
     pub spared: Vec<Spared> = []
@@ -220,7 +255,7 @@ priv fn take_ticket(mut s: State) -> u64 {
 
 pub fn State.is_busy(s: State) -> bool { !(s.job is .Idle) }
 
-pub fn State.can_scan(s: State) -> bool { s.job is .Idle }
+pub fn State.can_scan(s: State) -> bool { s.job is .Idle | .Unlocking(_) }
 
 pub fn State.is_pointed(s: State) -> bool {
     let shown = if s.growing is .Some(_) { s.growing } else { s.analysis }

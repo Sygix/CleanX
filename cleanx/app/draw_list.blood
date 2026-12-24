@@ -21,7 +21,7 @@ priv fn draw_list_head(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>)
 
 priv fn row_note(a: Analysis, id: cleanx.core.NodeId) -> str {
     match a.barrier(id) {
-        .Locked => return "verrouillé"
+        .Locked | .Measured => return "verrouillé"
         .Protected => return "protégé"
         .OtherDisk => return "autre disque"
         .None => ()

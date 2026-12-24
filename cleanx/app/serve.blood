@@ -5,9 +5,10 @@ pub const SHOWN_EVENTS: u64 = 20
 pub struct Dials {
     pub scan: cleanx.scan.Progress
     pub cleanup: cleanx.cleanup.Progress
+    pub access: cleanx.access.Progress
 }
 
-pub fn Dials.new() -> Dials { Dials { scan: cleanx.scan.Progress.new(), cleanup: cleanx.cleanup.Progress.new() } }
+pub fn Dials.new() -> Dials { Dials { scan: cleanx.scan.Progress.new(), cleanup: cleanx.cleanup.Progress.new(), access: cleanx.access.Progress.new() } }
 
 pub fn Dials.close(move d: Dials) {
     let Dials { scan, .. } = move d
@@ -16,17 +17,20 @@ pub fn Dials.close(move d: Dials) {
 
 pub fn carry_out(own: OwnFolders, move order: Order, dials: Dials) -> Option<News>
     needs {
-        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover,
+        cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator,
         Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     match move order {
         .ReadVolumes => .Some(.Volumes { found: try cleanx.platform.Volumes.list() })
         .ReadFolder { request, path } => .Some(.Folder { request, found: try cleanx.scan.subfolders(path) })
-        .ReadGuard { request, root } => .Some(.Guard { request, found: try read_guard(own, root) })
+        .ReadGuard { request, root, items } => {
+            .Some(.Guard { request, found: try read_guard(own, root), refused: cleanx.cleanup.locked_items(items, .Trash) })
+        }
         .Study { request, analysis, study } => .Some(carry_study(request, analysis, study))
         .Scan { ticket, path, mode } => .Some(.Scanned(timed_scan(own, ticket, path, mode, dials.scan)))
         .Look { ticket, place, mode } => .Some(look_at_scan(ticket, place, mode, dials.scan))
+        .Unlock { ticket, locks, mode } => .Some(.Unlocked { ticket, found: unlocked(own, ticket, locks, mode, dials.access) })
         .Arrange { run, place } => .Some(.Scanned(arranged(run, place)))
         .Discard { analysis } => {
             let _ = move analysis
@@ -98,7 +102,8 @@ priv fn past_events() -> Vec<PastEvent> needs { Journal, std.sys.Clock } fails {
 
 priv fn carry_study(request: u64, move analysis: Analysis, move study: Study) -> News {
     let lesson: Lesson = match move study {
-        .Plan { guard } => .Planned(review_of(analysis, guard))
+        .Plan { guard, refused } => .Planned(review_of(analysis, guard, refused))
+        .Complete { reading } => .Completed(analysis.complete(reading))
         .Forget { gone } => {
             analysis.forget(gone)
             .Refreshed
@@ -112,7 +117,7 @@ priv fn carry_study(request: u64, move analysis: Analysis, move study: Study) ->
 }
 
 priv fn surveyed(tree: cleanx.core.Tree, plan: cleanx.cleanup.Plan) -> Vec<Surveyed> {
-    [Surveyed { path: item.path.clone(), is_folder: item.expect.dir, before: tree.contents(item.id) } for item in plan.items()]
+    [Surveyed { item: item.clone(), before: tree.contents(item.id) } for item in plan.items()]
 }
 
 priv fn item_of(tree: cleanx.core.Tree, root: [u8], item: cleanx.cleanup.Item, at: u64) -> Item {
@@ -128,18 +133,19 @@ priv fn item_of(tree: cleanx.core.Tree, root: [u8], item: cleanx.cleanup.Item, a
     }
 }
 
-priv fn review_of(a: Analysis, guard: cleanx.cleanup.Guard) -> Review {
+priv fn review_of(a: Analysis, guard: cleanx.cleanup.Guard, move refused: Vec<cleanx.cleanup.RefusedItem>) -> Review {
     let plan = cleanx.cleanup.plan(a.tree, a.marked.items(), guard)
+    plan.refuse(a.tree, refused)
     let root = a.tree.path(cleanx.core.ROOT)
     let chosen = plan.items()
     let items = [item_of(a.tree, root, chosen[at], at) for at in 0u64..chosen.len()]
     items.sort_by { x, y => y.size.cmp(x.size) }
-    let refused = [Refused {
+    let left = [Refused {
         name: if a.tree.contains(entry.id) { below(root, a.tree.path(entry.id)) } else { "" }
         why: "Restera en place : ${refusal_text(entry.why)}."
     } for entry in plan.refused()]
     let seen = surveyed(a.tree, plan)
-    Review { plan, items, refused, seen }
+    Review { plan, items, refused: left, seen }
 }
 
 priv fn cancelled_scan(path: [u8], counts: cleanx.scan.Counts, elapsed_ms: u64) -> cleanx.history.ScanRecord needs { std.sys.Clock } {
@@ -205,11 +211,12 @@ priv fn sum(a: cleanx.core.Contents, b: cleanx.core.Contents) -> cleanx.core.Con
     }
 }
 
-@derive(Copy)
-priv struct Look { now: cleanx.core.Contents = cleanx.core.Contents {}, unreadable: u64 = 0 }
+priv struct Look { now: cleanx.core.Contents = cleanx.core.Contents {}, unreadable: u64 = 0, why: Option<cleanx.cleanup.Refusal> = .None }
 
 priv fn look_in_folder(path: [u8], progress: cleanx.scan.Progress) -> Look needs { cleanx.scan.Source, std.tasks.Tasks } {
-    match move cleanx.scan.run(path, cleanx.scan.ScanOptions {}, progress) {
+    let cleanx.scan.SecondLook { outcome, kept, example } = move cleanx.scan.look_again(path, cleanx.scan.ScanOptions {}, progress)
+    if kept > 0 { return Look { why: .Some(.HoldsLocked { count: kept, example: example ?? path.to_vec() }) } }
+    match move outcome {
         .Complete(tree) | .Partial(tree) => Look { now: tree.contents(cleanx.core.ROOT), unreadable: tree.unreadable().len() }
         .Cancelled => Look {}
         .Failed(_) => Look { unreadable: 1 }
@@ -228,14 +235,16 @@ priv fn shelf_of(move folder: Vec<u8>) -> Shelf needs { cleanx.scan.Source } {
 }
 
 priv fn survey_again(items: Vec<Surveyed>, progress: cleanx.scan.Progress) -> Survey
-    needs { cleanx.scan.Source, std.tasks.Tasks }
+    needs { cleanx.scan.Source, cleanx.platform.Rights, std.tasks.Tasks }
 {
-    let survey = Survey {}
+    let doomed = [one.item.clone() for one in items]
+    let survey = Survey { refused: cleanx.cleanup.locked_items(doomed, .Permanent) }
     let shelf = Shelf { folder: [], files: Map.new() }
-    for item in items {
+    for one in items {
+        let item = one.item
         if progress.is_cancelled() { break }
         let look = Look {}
-        if item.is_folder {
+        if item.expect.dir {
             look = look_in_folder(item.path, progress)
         } else {
             let folder = above(item.path) ?? []
@@ -245,11 +254,12 @@ priv fn survey_again(items: Vec<Surveyed>, progress: cleanx.scan.Progress) -> Su
                 .None => Look { unreadable: 1 }
             }
         }
+        if look.why is .Some(why) { survey.refused.push(cleanx.cleanup.RefusedItem { id: item.id, why }) }
         survey.unreadable += look.unreadable
-        survey.before = sum(survey.before, item.before)
+        survey.before = sum(survey.before, one.before)
         survey.now = sum(survey.now, look.now)
         survey.sizes.push(look.now.bytes)
-        if look.now != item.before { survey.changed.push(item.path.clone()) }
+        if look.now != one.before { survey.changed.push(item.path.clone()) }
     }
     survey
 }

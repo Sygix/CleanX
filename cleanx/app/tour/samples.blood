@@ -90,11 +90,25 @@ fn invented_disk(base: str) -> Disk {
     d
 }
 
+priv const CLOSED: [(str, str); 3] = [("Documents", "Comptes chiffrés"), (".cache", "système"), ("Projets/moteur-3d", "verrouillé")]
+priv const FIRST_CLOSED: u64 = 900_000
+
 fn close_folders(mut d: Disk, base: str) {
-    for path in ["Documents/Comptes chiffrés", ".cache/système", "Projets/moteur-3d/verrouillé"] {
-        let id = d.folder(base, path)
+    for at in 0..CLOSED.len() {
+        let (above, name) = CLOSED[at]
+        let id = d.tree.add(d.folder(base, above), entry(name, true, 4096, FIRST_CLOSED + at))
         d.tree.block(id, .Unreadable { errno: std.os.EACCES })
     }
+}
+
+fn opened_folders(base: str) -> cleanx.scan.MemoryTree {
+    let d = Disk { tree: cleanx.scan.MemoryTree.new(entry("", true, 0, 1)) }
+    for at in 0..CLOSED.len() {
+        let (above, name) = CLOSED[at]
+        let id = d.tree.add(d.folder("", "${base[1..]}/$above"), entry(name, true, 4096, FIRST_CLOSED + at))
+        for i in 0u64..12 { let _ = d.tree.add(id, entry("bloc $i", false, (i + 1) * 90 * MO * (at + 1), FIRST_CLOSED + 100 * (at + 1) + i)) }
+    }
+    d.tree
 }
 
 priv fn volume(at: str, fs: str, total: u64, used: u64, kind: cleanx.platform.VolumeKind, group: str) -> cleanx.platform.Volume {

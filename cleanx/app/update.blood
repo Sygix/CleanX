@@ -95,6 +95,9 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
             s.showing_gaps = open
             cmds.focus(if open { gaps_close_id() } else { gaps_id() })
         }
+        .AskAccess => { if s.can_ask_access() { ask_access(mut s, .Folders, mut cmds) } }
+        .DeclineAccess => decline_access(mut s, mut cmds)
+        .Authorize => authorize(mut s, mut cmds, mut orders)
         .Clean { mode } => clean(mut s, mode, mut cmds, mut orders)
         .Answer { answer } => match answer {
             .Acknowledge(yes) => rephrase(mut s) { mut text => text.acknowledged = yes }
@@ -201,7 +204,12 @@ priv fn stop_job(mut s: State, stop: Stop, mut cmds: ui.Cmds<Msg>, mut orders: V
             orders.push(.RecordCancelled { path: scan.path.clone(), counts: scan.counts, elapsed_ms: scan.elapsed_ms })
             abandon(mut s, .ScanCancelled { path: scan.path }, mut cmds, mut orders)
         }
+        .Unlocking(unlock) => {
+            orders.push(.StopScan { ticket: unlock.ticket })
+            return_from(mut s, unlock.root is .Some(_), mut cmds)
+        }
         .Surveying(second) => {
+            s.insists = false
             orders.push(.StopScan { ticket: second.ticket })
             if s.screen == .Cleanup { cmds.focus(erase_id()) }
         }
@@ -228,6 +236,7 @@ priv fn search(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) {
 
 priv fn mark(mut s: State, id: cleanx.core.NodeId, mut orders: Vec<Order>) {
     withdraw(mut s, mut orders)
+    s.barred.retain { one => one.id != id }
     if s.screen == .Cleanup { spare(mut s, id) }
     if s.lent is .Some(_) {
         s.late.push(id)

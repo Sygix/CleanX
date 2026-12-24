@@ -19,6 +19,16 @@ pub fn scan_failure_text(why: cleanx.scan.ScanFailure) -> str {
     }
 }
 
+pub fn access_error_text(why: cleanx.access.AccessError) -> str {
+    match why {
+        .NoPolkit => "Ce système ne permet pas à CleanX de demander cette autorisation."
+        .NotAuthorized => "Le système a refusé l’autorisation."
+        .CannotStart => "Le programme de lecture de CleanX est absent, ou n’est pas sûr. Réinstallez CleanX."
+        .Broken => "La lecture s’est interrompue. Rien n’a été ajouté."
+        .Dismissed | .Cancelled => ""
+    }
+}
+
 pub fn platform_error_text(why: cleanx.platform.PlatformError) -> str {
     match why {
         .Unsupported => "ce système n’est pas pris en charge"
@@ -63,6 +73,9 @@ pub fn notice_banner(notice: Notice, personal: Option<Vec<u8>>) -> cleanx.look.B
             variant: .Error, title: "« ${short_text(place_name(personal, path))} » n’a pas pu être analysé", detail: sentence(scan_failure_text(why))
         }
         .ScanCancelled { path } => cleanx.look.Banner { variant: .Info, title: "Analyse annulée", detail: short_text(place_name(personal, path)) }
+        .AccessFailed { path, why } => cleanx.look.Banner {
+            variant: .Warning, title: "« ${short_text(place_name(personal, path))} » n’a pas été lu", detail: access_error_text(why)
+        }
         .History { task, why } => cleanx.look.Banner { variant: .Warning, title: history_title(task), detail: sentence(store_error_text(why)) }
         .HistoryCleared => cleanx.look.Banner { variant: .Success, title: "L’historique est effacé" }
         .TrashUnopened => cleanx.look.Banner { variant: .Warning, title: "La corbeille n’a pas pu être ouverte", detail: "Ouvrez-la depuis vos fichiers." }

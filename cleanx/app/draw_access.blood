@@ -1,0 +1,80 @@
+namespace cleanx.app
+
+priv struct AccessLine { banner: cleanx.look.Banner, asks: bool = false, lists: bool = false }
+
+priv fn unlock_facts(unlock: Unlock) -> str {
+    if !unlock.granted { return "Votre système demande le mot de passe d’un administrateur." }
+    "${amount(unlock.counts.files, "fichier", "fichiers")} · ${cleanx.core.format_bytes(unlock.counts.bytes)}"
+}
+
+priv fn locked_words(count: u64) -> str {
+    amount(count, "dossier verrouillé n’a pas été lu", "dossiers verrouillés n’ont pas été lus")
+}
+
+priv fn access_line(s: State, a: Analysis) -> AccessLine {
+    let locked = s.access.locked.len()
+    let lists = !a.unreadable.is_empty()
+    let asks = s.can_ask_access()
+    if s.job is .Unlocking(unlock) {
+        return AccessLine { banner: cleanx.look.Banner { variant: .Info, title: "Lecture des dossiers verrouillés", detail: unlock_facts(unlock) } }
+    }
+    if s.access.end is .Failed(why) {
+        return AccessLine { banner: cleanx.look.Banner { variant: .Warning, title: locked_words(locked), detail: access_error_text(why) }, asks, lists }
+    }
+    if s.access.end is .Read(added) {
+        let unread = amount(a.unreadable.len(), "dossier est resté illisible", "dossiers sont restés illisibles")
+        let read = amount(added.read, "dossier verrouillé est maintenant compté", "dossiers verrouillés sont maintenant comptés")
+        let title = if added.read == 0 { unread } else if lists { "$read, $unread" } else { read }
+        let variant: cleanx.look.BannerVariant = if lists { .Warning } else { .Info }
+        let detail = if added.read == 0 { "Leur place n’est pas comptée." } else { "CleanX ne peut pas les nettoyer." }
+        return AccessLine { banner: cleanx.look.Banner { variant, title, detail }, asks, lists }
+    }
+    if locked > 0 {
+        let detail = if s.access.impossible { access_error_text(.NoPolkit) } else { "Leur place n’est pas comptée." }
+        return AccessLine { banner: cleanx.look.Banner { variant: .Info, title: locked_words(locked), detail }, asks, lists }
+    }
+    let title = amount(a.unreadable.len(), "dossier n’a pas pu être lu", "dossiers n’ont pas pu être lus")
+    AccessLine { banner: cleanx.look.Banner { variant: .Warning, title, detail: "Leur place n’est pas comptée." }, lists }
+}
+
+priv fn draw_access_line(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let .Some(a) = s.analysis else { return }
+    if !s.shows_access() { return }
+    let line = access_line(s, a)
+    v.row("access", ui.Box { h: .Fixed(BANNER_H), gap: cleanx.look.SPACE_S, align: .Center }) { mut v =>
+        cleanx.look.banner(mut v, "banner", line.banner, .None, look)
+        if line.lists { cleanx.look.button(mut v, "see", "Voir la liste", cleanx.look.Button { variant: .Ghost }, look, .ShowGaps { open: true }) }
+        if line.asks { cleanx.look.button(mut v, "allow", "Autoriser…", cleanx.look.Button { sign: .Some(.Lock) }, look, .AskAccess) }
+        if s.job is .Unlocking(_) { cleanx.look.button(mut v, "cancel", "Arrêter", cleanx.look.Button {}, look, .Cancel) }
+    }
+}
+
+priv fn draw_opening(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) -> bool {
+    let .Unlocking(unlock) = s.job else { return false }
+    let .Some(path) = unlock.root else { return false }
+    v.col("opening", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.col("middle", ui.Box { w: .Fixed(std.f32.min(room_of(s), PROGRESS_W)), h: .Hug }) { mut v =>
+            let title = "Lecture de « ${short_text(place_name(s.personal, path))} »"
+            let work = cleanx.look.WorkProgress { title, detail: unlock_facts(unlock), level: 0.5, flow: .Running }
+            cleanx.look.work_progress(mut v, "access", work, look, .Cancel)
+        }
+    }
+    true
+}
+
+priv fn draw_access_question(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    let .Some(asking) = s.access.asking else { return }
+    let count = if asking is .Root { .. } { 1 } else { s.access.locked.len() }
+    let title = if count == 1 { "Lire ce dossier verrouillé ?" } else { "Lire ${amount(count, "dossier verrouillé", "dossiers verrouillés")} ?" }
+    let owner = if count < 2 { "Il appartient" } else { "Ils appartiennent" }
+    cleanx.look.dialog(mut v, "access", cleanx.look.Dialog { title, sign: .Lock }, look, .DeclineAccess) { mut v => draw_access_words(owner, look, mut v) }
+}
+
+priv fn draw_access_words(owner: str, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+    cleanx.look.paragraph(mut v, "who", "$owner au système ou à un autre utilisateur. Votre système va demander le mot de passe d’un administrateur.", cleanx.look.Words {}, look)
+    cleanx.look.paragraph(mut v, "what", "CleanX lira seulement les noms et les tailles. Il ne voit jamais le mot de passe et ne supprime rien avec ces droits.", cleanx.look.Words { quiet: true }, look)
+    v.row("actions", ui.Box { gap: GAP, justify: .End }) { mut v =>
+        cleanx.look.button(mut v, "without", "Continuer sans", cleanx.look.Button {}, look, .DeclineAccess)
+        cleanx.look.button(mut v, "allow", "Autoriser…", cleanx.look.Button { variant: .Primary }, look, .Authorize)
+    }
+}
