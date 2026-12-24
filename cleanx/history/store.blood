@@ -2,7 +2,8 @@ namespace cleanx.history
 
 pub struct Store { priv path: str }
 
-pub fn Store.open(path: str) -> Store needs { std.sys.Fs, std.sys.Clock } fails { StoreError } {
+pub fn Store.open(path: str) -> Store needs { std.sys.Fs, std.sys.Clock, std.os.Libc } fails { StoreError } {
+    close_folder_to_others(path)?
     let db = begin_current(path)?
     defer bsqlite.Database.close(move db)
     run(mut db, "COMMIT")?

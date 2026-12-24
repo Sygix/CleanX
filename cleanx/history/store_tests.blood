@@ -1,6 +1,6 @@
 namespace cleanx.history
 
-bundle Disk = { std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Test }
+bundle Disk = { std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Test, std.os.Libc }
 
 priv fn sample_scan(path: [u8], at: u64) -> ScanRecord {
     ScanRecord {
@@ -268,5 +268,16 @@ test "a path that cannot hold a file is reported" {
         let dir = std.r#test.TempDir.with_prefix("history")?
         defer std.r#test.TempDir.close_quiet(move dir)
         assert (try Store.open(dir.path())) is .Err(.Inaccessible)
+    }
+}
+
+test "an open folder that already exists is closed to others" {
+    provide { Disk } {
+        let dir = std.r#test.TempDir.with_prefix("history")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.create_dir_mode(dir.join("shared")?, 493)?
+        assert permissions(dir.join("shared")?)? == 493
+        let _ = Store.open(dir.join("shared/h.db")?)?
+        assert permissions(dir.join("shared")?)? == 448
     }
 }

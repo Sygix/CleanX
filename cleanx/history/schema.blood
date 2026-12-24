@@ -115,3 +115,14 @@ priv fn begin_current(path: str) -> bsqlite.Database needs { std.sys.Fs, std.sys
     migrate(mut db, MIGRATIONS)?
     db
 }
+
+priv fn close_folder_to_others(path: str) needs { std.os.Libc } fails { StoreError } {
+    let parent = std.path.parent(path) ?? ""
+    try {
+        let dir = std.os.DirFd.open_dir_bytes(if parent.is_empty() { "." } else { parent })?
+        defer std.os.DirFd.close_quiet(move dir)
+        std.os.fchmod(dir.raw_fd(), PRIVATE_DIR)?
+    } catch {
+        std.os.Errno { code } => if code != std.os.ENOENT { fail .Inaccessible }
+    }
+}
