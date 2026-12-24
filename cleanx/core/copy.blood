@@ -29,27 +29,29 @@ pub fn Builder.start_copy(b: Builder) -> Copy {
     Copy { tree, linked: Vec.with_capacity(b.linked.len()), nodes, folders, links: b.linked.len() }
 }
 
+priv fn add_range<T: std.Copy>(mut to: Vec<T>, from: Vec<T>, start: u64, end: u64) { to.append_copy(from.slice(start, end)) }
+
 pub fn Builder.copy_more(b: Builder, mut c: Copy, most: u64) -> bool {
     let from = c.tree.parents.len()
     let to = std.num.min(from + most, c.nodes)
     if from < to {
         let named: u64 = if from == 0 { 0 } else { b.tree.name_ends[from - 1] }
         c.tree.names.push_bytes(b.tree.names.view_range(named, b.tree.name_ends[to - 1]))
-        for at in from..to { c.tree.name_ends.push(b.tree.name_ends[at]) }
-        for at in from..to { c.tree.parents.push(b.tree.parents[at]) }
-        for at in from..to { c.tree.kinds.push(b.tree.kinds[at]) }
-        for at in from..to { c.tree.present.push(b.tree.present[at]) }
-        for at in from..to { c.tree.disk.push(b.tree.disk[at]) }
-        for at in from..to { c.tree.apparent.push(b.tree.apparent[at]) }
-        for at in from..to { c.tree.ids.push(b.tree.ids[at]) }
-        for at in from..to { c.tree.nlinks.push(b.tree.nlinks[at]) }
-        for at in from..to { c.tree.slots.push(b.tree.slots[at]) }
+        add_range(mut c.tree.name_ends, b.tree.name_ends, from, to)
+        add_range(mut c.tree.parents, b.tree.parents, from, to)
+        add_range(mut c.tree.kinds, b.tree.kinds, from, to)
+        add_range(mut c.tree.present, b.tree.present, from, to)
+        add_range(mut c.tree.disk, b.tree.disk, from, to)
+        add_range(mut c.tree.apparent, b.tree.apparent, from, to)
+        add_range(mut c.tree.ids, b.tree.ids, from, to)
+        add_range(mut c.tree.nlinks, b.tree.nlinks, from, to)
+        add_range(mut c.tree.slots, b.tree.slots, from, to)
         return true
     }
     let folder = c.tree.folders.len()
-    for at in folder..std.num.min(folder + most, c.folders) { c.tree.folders.push(b.tree.folders[at]) }
+    add_range(mut c.tree.folders, b.tree.folders, folder, std.num.min(folder + most, c.folders))
     let link = c.linked.len()
-    for at in link..std.num.min(link + most, c.links) { c.linked.push(b.linked[at]) }
+    add_range(mut c.linked, b.linked, link, std.num.min(link + most, c.links))
     c.tree.folders.len() < c.folders || c.linked.len() < c.links
 }
 

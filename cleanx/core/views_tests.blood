@@ -30,7 +30,7 @@ test "sorting keeps every entry and orders by the key, then by name" {
     }
 }
 
-test "the largest entries below a folder are its own, never smaller than one left out, and all counted" {
+test "a hunt in steps of any size finds the largest entries below a folder, ties by number, and counts them all" {
     verify.property(seed: 21, trials: 300) { mut t =>
         let sketches = draw_sketches(mut t, 30)
         let built = build(sketches, mut t)
@@ -39,14 +39,20 @@ test "the largest entries below a folder are its own, never smaller than one lef
         let text = texts[t.pick(4)].clone()
         let under = t.pick(sketches.len())
         let most = t.uint_span(1, 12)
-        let got = tree.largest(built.ids[under], most, .Disk) { id => tree.is_named(id, folded(text)) }
+        let step = t.uint_span(1, 12)
+        let hunt = tree.hunt(built.ids[under], most, .Disk)
+        let steps: u64 = 1
+        while !hunt.advance(tree, step, { id => tree.is_named(id, folded(text)) }) { steps += 1 }
+        if steps > 2 * sketches.len() + 1 { return false }
+        let got = hunt.finish()
         let wanted = [
             built.ids[i] for i in 0..sketches.len()
             if i != under && inside(sketches, i, under) && holds_folded(sketches[i].name, text)
         ]
-        if got.found != wanted.len() || got.ids.len() != std.num.min(most, wanted.len()) { return false }
-        let least = got.ids.fold(std.u64.MAX) { least, id => std.num.min(least, tree.size(id, .Disk)) }
-        got.ids.all({ id => wanted.contains(id) }) && wanted.all({ id => got.ids.contains(id) || tree.size(id, .Disk) <= least })
+        wanted.sort_by { a, b => if tree.size(a, .Disk) == tree.size(b, .Disk) { a.ix.cmp(b.ix) } else { tree.size(b, .Disk).cmp(tree.size(a, .Disk)) } }
+        let count = wanted.len()
+        wanted.truncate(most)
+        got.found == count && got.ids == wanted
     }
 }
 

@@ -47,13 +47,59 @@ pub fn Tree.sorted(t: Tree, ids: [NodeId], sort: Sort, mode: SizeMode) -> Vec<No
 }
 
 pub fn Tree.largest(t: Tree, under: NodeId, n: u64, mode: SizeMode, keep: NodeId -> bool) -> Largest {
-    let best: Vec<Ranked> = []
-    let found: u64 = 0
-    for_each_entry(t, under) { id =>
-        if id != under && keep(id) {
-            found += 1
-            best.insert_top_k(Ranked { id, size: t.size(id, mode) }, n) { a, b => a.size > b.size || a.size == b.size && a.id.ix < b.id.ix }
-        }
+    let hunt = t.hunt(under, n, mode)
+    let _ = hunt.advance(t, std.u64.MAX, { id => keep(id) })
+    hunt.finish()
+}
+
+@derive(Copy, Eq, Ord)
+priv struct Kept { missing: u64, ix: u32 }
+
+pub struct Hunt {
+    priv mode: SizeMode
+    priv most: u64
+    priv folders: Vec<NodeId>
+    priv next: u64 = 0
+    priv end: u64 = 0
+    priv best: std.BinaryHeap<Kept>
+    priv found: u64 = 0
+}
+
+pub fn Tree.hunt(t: Tree, under: NodeId, most: u64, mode: SizeMode) -> Hunt {
+    let folders: Vec<NodeId> = if t.contains(under) && is_dir(t, under) { [under] } else { [] }
+    Hunt { mode, most, folders, best: std.BinaryHeap.with_capacity(most) }
+}
+
+priv fn keep_best(mut best: std.BinaryHeap<Kept>, most: u64, one: Kept) {
+    if best.len() < most {
+        best.push(one)
+        return
     }
-    Largest { ids: [ranked.id for ranked in best], found }
+    let is_better = if best.peek_view() is .Some(worst) { one < worst } else { false }
+    if is_better { let _ = best.replace_top(one) }
+}
+
+pub fn Hunt.advance(mut h: Hunt, t: Tree, entries: u64, keep: NodeId -> bool) -> bool {
+    for _ in 0..entries {
+        if h.next == h.end {
+            let .Some(dir) = h.folders.try_pop() else { return true }
+            let f = folder(t, dir)
+            h.next = f.first.to_u64()
+            h.end = h.next + f.count.to_u64()
+            continue
+        }
+        let id = node(h.next)
+        h.next += 1
+        if !t.present[id.at()] { continue }
+        if is_dir(t, id) { h.folders.push(id) }
+        if !keep(id) { continue }
+        h.found += 1
+        keep_best(mut h.best, h.most, Kept { missing: std.u64.MAX - t.size(id, h.mode), ix: id.ix })
+    }
+    false
+}
+
+pub fn Hunt.finish(move h: Hunt) -> Largest {
+    let Hunt { best, found, .. } = move h
+    Largest { ids: [NodeId { ix: kept.ix } for kept in best.into_sorted_vec()], found }
 }
