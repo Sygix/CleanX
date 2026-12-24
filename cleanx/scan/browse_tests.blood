@@ -24,3 +24,14 @@ test "a folder that cannot be read at all is a failure, not an empty folder" {
         assert found is .Err(.Unreadable { errno: 5 })
     }
 }
+
+test "the files of a folder are measured without entering its folders" {
+    let tree = MemoryTree.new(named(b"", .Dir))
+    let inside = tree.add(0, named(b"inside", .Dir))
+    let _ = tree.add(inside, named(b"deep", .File))
+    for name in ["a", "b", "c", "d"] { let _ = tree.add(0, named(std.bytes.of_str(name), .File)) }
+    provide { Source.Memory(tree) } {
+        let names = [std.text.from_utf8_lossy(entry.name) for entry in files_in(b"/data")?]
+        assert names == ["a", "b", "c", "d"]
+    }
+}

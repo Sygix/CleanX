@@ -4,6 +4,7 @@ pub struct Filter {
     pub text: Vec<u8> = []
     pub min: u64 = 0
     pub max: u64 = std.u64.MAX
+    pub extension: Option<Vec<u8>> = .None
 }
 
 @derive(Copy, Eq, Show)
@@ -15,7 +16,9 @@ pub struct Row { pub id: NodeId, pub depth: u32 }
 @derive(Copy)
 priv struct Ranked { id: NodeId, size: u64 }
 
-pub fn Filter.is_empty(f: Filter) -> bool { f.text.is_empty() && f.min == 0 && f.max == std.u64.MAX }
+pub fn Filter.is_empty(f: Filter) -> bool {
+    f.text.is_empty() && f.min == 0 && f.max == std.u64.MAX && f.extension is .None
+}
 
 @inline
 priv fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
@@ -28,6 +31,12 @@ priv fn contains_folded(name: [u8], folded: [u8]) -> bool {
         if same == folded.len() { return true }
     }
     false
+}
+
+priv fn has_extension(name: [u8], wanted: Option<Vec<u8>>) -> bool {
+    let .Some(folded) = wanted else { return true }
+    let found = extension(name)
+    found.len() == folded.len() && contains_folded(found, folded)
 }
 
 priv fn kept_by(t: Tree, filter: Filter, mode: SizeMode) -> Vec<bool> {
@@ -46,7 +55,7 @@ priv fn kept_by(t: Tree, filter: Filter, mode: SizeMode) -> Vec<bool> {
         if !t.present[at] { continue }
         if !is_dir(t, id) {
             let size = t.size(id, mode)
-            kept[at] = named[at] && size >= filter.min && size <= filter.max
+            kept[at] = named[at] && size >= filter.min && size <= filter.max && has_extension(t.name(id), filter.extension)
         }
         if kept[at] { kept[t.parents[at].at()] = true }
     }

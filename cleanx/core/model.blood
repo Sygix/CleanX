@@ -28,4 +28,7 @@ pub struct Entry {
 }
 
 @derive(Copy, Eq, Show)
+pub struct Contents { pub bytes: u64 = 0, pub files: u64 = 0, pub folders: u64 = 0, pub seal: u64 = 0 }
+
+@derive(Copy, Eq, Show)
 pub enum SizeMode { Disk, Apparent }

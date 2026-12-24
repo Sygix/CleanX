@@ -143,3 +143,31 @@ test "size buckets meet without gap or overlap" {
     for i in 1..buckets.len() { assert buckets[i].min == buckets[i - 1].max + 1 }
     assert buckets[0].files == 1 && buckets[1].files == 1 && buckets[8].files == 1
 }
+
+test "filtering by an extension keeps exactly the files that by_extension counts" {
+    let b = Builder.new(b"/", dir(""))
+    b.add_dir(ROOT, [file("a.JPG", 5, 2), file("b.jpg.part", 7, 3), file("jpg", 9, 4), file("c.jpg", 1, 5), file(".jpg", 3, 6)])
+    let tree = b.finish()
+    let open: Set<NodeId> = Set.new()
+    open.insert(ROOT)
+    for share in tree.by_extension(ROOT, 10, .Disk) {
+        let kept = tree.visible_rows(open, Filter { extension: .Some(share.extension.clone()) }, .Name, .Disk)
+        assert kept.len() == share.files + 1
+    }
+}
+
+test "the contents of a folder change with any replaced or resized entry, but not with their order" {
+    let same = [file("a", 5, 2), file("b", 7, 3), dir("c")]
+    let build = [
+        same.to_vec(), [dir("c"), file("b", 7, 3), file("a", 5, 2)].to_vec()
+        [file("a", 5, 2), file("b", 7, 9), dir("c")].to_vec(), [file("a", 5, 2), file("b", 8, 3), dir("c")].to_vec()
+    ]
+    let seen: Vec<Contents> = []
+    for entries in move build {
+        let b = Builder.new(b"/", dir(""))
+        b.add_dir(ROOT, move entries)
+        seen.push(b.finish().contents(ROOT))
+    }
+    assert seen[0] == seen[1] && seen[0].files == 2 && seen[0].folders == 2
+    assert seen[2].bytes == seen[0].bytes && seen[2] != seen[0] && seen[3] != seen[0]
+}

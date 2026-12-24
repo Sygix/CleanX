@@ -44,7 +44,7 @@ test "links are counted but never followed and shared files count once" {
         let b = child(tree, cleanx.core.ROOT, b"b")?
         assert tree.size(child(tree, a, b"shared")?, .Apparent) == 40_000
         assert tree.size(child(tree, b, b"shared")?, .Apparent) == 0
-        assert tree.nlink(child(tree, b, b"shared")?) == 2
+        assert tree.reclaimable([child(tree, b, b"shared")?]) == 0
     }
 }
 

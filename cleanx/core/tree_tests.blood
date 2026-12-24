@@ -166,7 +166,7 @@ test "deleting a link makes the last one reclaimable and moving it does not" {
         assert tree.reclaimable([last]) == 0
         assert tree.remove(first, how)
         assert tree.size(last, .Disk) == 9
-        assert tree.nlink(last) == if how is .Moved { 2 } else { 1 }
+        assert tree.nlinks[last.at()] == if how is .Moved { 2 } else { 1 }
         assert tree.reclaimable([last]) == if how is .Moved { 0 } else { 9 }
     }
 }

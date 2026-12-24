@@ -130,13 +130,13 @@ priv fn expected_size(sketches: [Sketch], dir: u64) -> u64 {
 }
 
 priv fn describe(t: Tree) -> Vec<str> {
-    let lines: Vec<str> = ["${t.len()} ${t.gap_count()} ${t.unreadable().len()}"]
+    let lines: Vec<str> = ["${t.len()} ${t.gaps.len()} ${t.unreadable().len()}"]
     let pending: Vec<NodeId> = [ROOT]
     while pending.try_pop() is .Some(id) {
         for child in t.children(id) { pending.push(child) }
         let path = std.bytes.Bytes.new()
         for c in t.path(id) { path.push_hex(c.to_u64(), 2, .Lower) }
-        lines.push("${path.to_str() ?? ""} ${t.kind(id)} ${t.gap(id)} ${t.identity(id)} ${t.nlink(id)} ${t.size(id, .Disk)} ${t.size(id, .Apparent)} ${t.file_count(id)} ${t.dir_count(id)} ${t.reclaimable([id])}")
+        lines.push("${path.to_str() ?? ""} ${t.kind(id)} ${t.gap(id)} ${t.identity(id)} ${t.nlinks[id.at()]} ${t.size(id, .Disk)} ${t.size(id, .Apparent)} ${t.file_count(id)} ${t.dir_count(id)} ${t.reclaimable([id])}")
     }
     lines.sort()
     lines
