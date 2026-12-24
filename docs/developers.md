@@ -8,6 +8,7 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.19. Everyth
 2. Linux: `clang lld wayland-devel libxcb-devel libxkbcommon-devel libxkbcommon-x11-devel freetype-devel harfbuzz-devel fontconfig-devel` from the distribution, and `wgpu-native` 29 (`brew install wgpu-native`, or set `WGPU_NATIVE` to its folder).
 3. `tools/setup.sh` fetches Blood's own packages into `pkg/` at a pinned commit. Never edit or commit `pkg/`.
 4. `. tools/env.sh`, then use `blood`. `tools/check.sh [package...]` checks, lints and tests.
+   `tools/build.sh` makes a release build in `dist/`, with the graphics library and the licences beside it.
 5. `tools/ci.sh` does all of this from nothing in a disposable Fedora 45 container, as GitHub Actions does. It installs packages and creates a user: never run it on your own system. On an Ubuntu host the container needs `--security-opt apparmor=unconfined`: AppArmor refuses paths longer than 8192 bytes, and the tests build longer ones.
 
 ## Packages

@@ -29,10 +29,11 @@ headers=$wgpu/include
 [ -f "$headers/webgpu.h" ] || headers=$headers/webgpu
 [ -f "$headers/webgpu.h" ] || { echo "wgpu-native 29 not found: brew install wgpu-native, or set WGPU_NATIVE" >&2; exit 1; }
 rm -rf .toolchain
-mkdir -p .toolchain/bin .toolchain/include/webgpu
+mkdir -p .toolchain/bin .toolchain/include/webgpu .toolchain/licenses
+find "$wgpu/" -maxdepth 1 -name 'LICENSE*' -exec cp -L {} .toolchain/licenses/ \;
 cp -L "$headers/webgpu.h" "$headers/wgpu.h" .toolchain/include/webgpu/
 cat > .toolchain/bin/clang <<EOF
 #!/bin/sh
-exec $(command -v clang) -Qunused-arguments -DUI_LINUX_HAS_WGPU=1 -I"$PWD/.toolchain/include" -L"$wgpu/lib" -Wl,-rpath,"$wgpu/lib" "\$@"
+exec $(command -v clang) -Qunused-arguments -DUI_LINUX_HAS_WGPU=1 -I"$PWD/.toolchain/include" -L"$wgpu/lib" -Wl,-rpath,'\$ORIGIN' -Wl,-rpath,"$wgpu/lib" "\$@"
 EOF
 chmod +x .toolchain/bin/clang
