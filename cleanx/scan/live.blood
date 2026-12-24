@@ -34,7 +34,7 @@ priv fn measured(stat: std.os.StatxBuf, move name: Vec<u8>) -> cleanx.core.Entry
     cleanx.core.Entry {
         name,
         kind: kind_of_mode(stat.mode),
-        disk: stat.blocks * 512,
+        disk: stat.blocks.saturating_mul(512),
         apparent: stat.size,
         id: cleanx.core.Identity { dev: stat.dev(), ino: stat.ino },
         nlink: stat.nlink,

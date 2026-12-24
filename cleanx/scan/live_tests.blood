@@ -78,6 +78,7 @@ test "names that are not text keep their bytes" {
 
 test "a folder that cannot be read is marked and the rest is still counted" {
     provide { LiveDisk } {
+        if std.os.current_euid() == .Some(0) { return }
         let tmp = std.r#test.TempDir.with_prefix("denied")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         for name in ["closed", "listed", "open"] {
@@ -193,4 +194,10 @@ test "a root that is no real folder fails with its reason" {
         assert scan_path("") is .Failed(.NotFound)
         assert scan_path("/proc") is .Failed(.VirtualFileSystem)
     }
+}
+
+test "a file system that reports an absurd size does not stop the scan" {
+    let stat = std.os.zero_statx()
+    stat.blocks = 1 << 60
+    assert measured(stat, []).disk == std.u64.MAX
 }
