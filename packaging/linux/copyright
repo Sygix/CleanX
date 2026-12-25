@@ -1,0 +1,10 @@
+CleanX: https://github.com/Sygix/CleanX
+License: AGPL-3.0-or-later; see CleanX.txt in /usr/share/licenses/cleanx/.
+
+Blood: https://github.com/anomalyco/blood
+Copyright 2026 Anomaly
+License: MIT; see Blood.txt in /usr/share/licenses/cleanx/.
+
+wgpu-native: https://github.com/gfx-rs/wgpu-native
+License: Apache-2.0 or MIT; see wgpu-native-LICENSE.APACHE and
+ wgpu-native-LICENSE.MIT in /usr/share/licenses/cleanx/.

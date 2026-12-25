@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=CleanX
+Comment=Analyze disk usage and clean up files
+Comment[fr]=Analyser l’espace disque et nettoyer les fichiers
+Exec=cleanx
+Icon=drive-harddisk
+Terminal=false
+Categories=System;FileTools;
+StartupWMClass=Cleanx

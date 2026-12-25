@@ -21,7 +21,17 @@
 
 ## Try it
 
-CleanX runs on Linux and is built from source for now. Its interface is in French.
+CleanX runs on Linux and its interface is in French. Download a package from
+[the latest release](https://github.com/Sygix/CleanX/releases/latest): use the
+`.rpm` on Fedora or the `.deb` on Debian 13 or Ubuntu 24.04 and newer. Open the
+file with your software installer, then launch **CleanX** from your applications
+menu. You can also install the downloaded package with `sudo dnf install ./cleanx-*.rpm`
+on Fedora or `sudo apt install ./cleanx_*.deb` on Debian and Ubuntu.
+
+For other Linux distributions, the release also has a portable archive: extract
+it and run `./cleanx` from the extracted folder.
+
+To build from source:
 
 1. Install [mise](https://mise.jdx.dev) and the libraries listed in the [developer guide](docs/developers.md#set-up).
 2. Run `mise install`, then `tools/setup.sh`, then `tools/build.sh`.
