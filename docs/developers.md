@@ -17,6 +17,13 @@ with `rpmbuild`, or `tools/package-linux.sh deb VERSION OUTPUT_DIRECTORY` with
 app and its reader together in `/usr/libexec/cleanx` as root-owned files, with a
 `cleanx` command and an application-menu entry.
 
+For the portable build, put [appimagetool](https://github.com/AppImage/appimagetool/releases)
+on `PATH` and run `tools/package-linux.sh appimage VERSION OUTPUT_DIRECTORY`.
+Set `APPIMAGE_RUNTIME` to use a local x86-64 type 2 runtime instead of letting
+appimagetool download one. The AppImage has no privileged reader: its portable
+mount or extraction directory cannot provide the root-owned installation path
+that the native packages give it.
+
 ## Packages
 
 | Package | Role | May depend on |

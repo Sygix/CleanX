@@ -3,14 +3,14 @@ set -eu
 umask 022
 
 if [ "$#" -ne 3 ]; then
-    echo "Usage: $0 rpm|deb VERSION OUTPUT_DIRECTORY" >&2
+    echo "Usage: $0 rpm|deb|appimage VERSION OUTPUT_DIRECTORY" >&2
     exit 2
 fi
 
 format=$1
 version=$2
 case "$format" in
-    rpm|deb) ;;
+    rpm|deb|appimage) ;;
     *) echo "Unknown package format: $format" >&2; exit 2 ;;
 esac
 if ! printf '%s\0' "$version" | grep -zEq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
@@ -22,6 +22,10 @@ if [ "$(uname -s):$(uname -m)" != Linux:x86_64 ]; then
     exit 1
 fi
 
+if [ "$format" = appimage ] && [ -n "${APPIMAGE_RUNTIME:-}" ]; then
+    APPIMAGE_RUNTIME=$(realpath -e -- "$APPIMAGE_RUNTIME")
+fi
+
 mkdir -p "$3"
 output=$(cd "$3" && pwd)
 cd "$(dirname "$0")/.."
@@ -31,11 +35,16 @@ trap 'rm -rf "$work"' EXIT
 root=$work/payload
 programs=$root/usr/libexec/cleanx
 licenses=$root/usr/share/licenses/cleanx
-install -d "$programs" "$licenses" "$root/usr/bin" "$root/usr/share/applications"
-install -m 0755 dist/cleanx dist/cleanx-reader dist/libwgpu_native.so "$programs/"
+install -d "$programs" "$licenses"
+install -m 0755 dist/cleanx dist/libwgpu_native.so "$programs/"
 install -m 0644 dist/licenses/*.txt dist/licenses/wgpu-native-LICENSE.* "$licenses/"
-install -m 0644 packaging/linux/cleanx.desktop "$root/usr/share/applications/"
-ln -s ../libexec/cleanx/cleanx "$root/usr/bin/cleanx"
+
+if [ "$format" != appimage ]; then
+    install -d "$root/usr/bin" "$root/usr/share/applications"
+    install -m 0755 dist/cleanx-reader "$programs/"
+    install -m 0644 packaging/linux/cleanx.desktop "$root/usr/share/applications/"
+    ln -s ../libexec/cleanx/cleanx "$root/usr/bin/cleanx"
+fi
 
 case "$format" in
     rpm)
@@ -64,6 +73,20 @@ Description: Analyze disk usage and clean up files
 EOF
         package=cleanx_${version}-1_amd64.deb
         dpkg-deb --build --root-owner-group "$root" "$work/$package"
+        mv "$work/$package" "$output/"
+        ;;
+    appimage)
+        sed 's/^Icon=drive-harddisk$/Icon=cleanx/' packaging/linux/cleanx.desktop > "$root/cleanx.desktop"
+        install -m 0644 packaging/linux/cleanx.svg "$root/"
+        install -m 0644 packaging/linux/AppImage-runtime.txt "$licenses/"
+        ln -s usr/libexec/cleanx/cleanx "$root/AppRun"
+        package=CleanX-$version-x86_64.AppImage
+        set -- --no-appstream
+        if [ -n "${APPIMAGE_RUNTIME:-}" ]; then
+            set -- "$@" --runtime-file "$APPIMAGE_RUNTIME"
+        fi
+        APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 VERSION=$version \
+            appimagetool "$@" "$root" "$work/$package"
         mv "$work/$package" "$output/"
         ;;
 esac

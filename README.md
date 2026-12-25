@@ -28,8 +28,10 @@ file with your software installer, then launch **CleanX** from your applications
 menu. You can also install the downloaded package with `sudo dnf install ./cleanx-*.rpm`
 on Fedora or `sudo apt install ./cleanx_*.deb` on Debian and Ubuntu.
 
-For other Linux distributions, the release also has a portable archive: extract
-it and run `./cleanx` from the extracted folder.
+For portable use, download the **AppImage** from the release, mark it as
+executable and open it. If FUSE is unavailable, pass `--appimage-extract-and-run`.
+The AppImage runs without installation. Use the RPM or DEB for the optional
+**Autoriser…** feature that reads protected folders.
 
 To build from source:
 
