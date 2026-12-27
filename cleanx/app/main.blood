@@ -2,41 +2,45 @@ namespace cleanx.app
 
 bundle System = {
     std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemProcess, std.sys.Clock.Live, std.os.Libc,
-    cleanx.platform.PlatformSys, ui.WindowHost, HostWindow, std.tasks.PoolTasks
+    cleanx.platform.PlatformSys, cleanx.windows.Calls, ui.WindowHost, HostWindow, std.tasks.PoolTasks
 }
 
-priv fn start(options: Options) -> u8
+priv fn start(own: OwnFolders, options: Options) -> u8
     needs {
-        std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc, cleanx.platform.PlatformSys, ui.WindowHost, HostWindow,
-        std.tasks.Tasks
+        ui.WindowHost, HostWindow, cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, cleanx.windows.Calls, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
-    let own = usual_folders(options.data.clone())
-    provide {
-        cleanx.scan.Source.Live, cleanx.platform.Volumes.Live, cleanx.platform.Mounts.Live, cleanx.platform.Places.Live,
-        cleanx.platform.Trash.Live(own.trash.clone()), cleanx.platform.Remover.Live, cleanx.platform.Rights.Live, cleanx.access.Administrator.Live,
-        Journal.Live(own.data.clone())
-    } {
-        let state = State.new(own.home.clone())
-        state.opens_trash = std.os.target() is .Linux && own.trash is .Usual { .. }
-        let orders = first_orders()
-        if options.folder is .Some(folder) {
-            let cmds = ui.Cmds.new<Msg>()
-            start_scan(mut state, folder.clone(), mut cmds, mut orders)
-        }
-        run(mut state, own, options.headless, move orders)
+    let state = State.new(own.home.clone())
+    state.opens_trash = std.os.target() is .Linux | .Windows && own.trash is .Usual { .. }
+    if std.os.target() is .Windows && !cleanx.windows.is_animated() { state.motion = .Reduced }
+    state.access.impossible = !(std.os.target() is .Linux)
+    let orders = first_orders()
+    if options.folder is .Some(folder) {
+        let cmds = ui.Cmds.new<Msg>()
+        start_scan(mut state, folder.clone(), mut cmds, mut orders)
     }
+    run(mut state, own, options.headless, move orders)
 }
 
 pub fn main() -> u8 {
-    provide { System } {
-        let args: Vec<Vec<u8>> = [word.view_of().to_vec() for word in std.os.args_bytes()]
-        let read = try read_options(args)
-        match move read {
-            .Ok(options) => start(options)
-            .Err(error) => {
-                std.sys.Stdio.write_err_bytes(std.bytes.of_str("${option_error_text(error)}\n")) catch { std.sys.IoError { .. } => return 1 }
-                2
+    provide { std.Unsafe } {
+        provide { System } {
+            let args: Vec<Vec<u8>> = [word.view_of().to_vec() for word in std.os.args_bytes()]
+            let read = try read_options(args)
+            match move read {
+                .Ok(options) => {
+                    let own = usual_folders(options.data.clone())
+                    provide {
+                        cleanx.scan.Source.Live, cleanx.platform.Volumes.Live, cleanx.platform.Mounts.Live, cleanx.platform.Places.Live,
+                        cleanx.platform.Trash.Live(own.trash.clone()), cleanx.platform.Remover.Live, cleanx.platform.Rights.Live,
+                        cleanx.access.Administrator.Live, Journal.Live(own.data.clone())
+                    } { start(own, options) }
+                }
+                .Err(error) => {
+                    std.sys.Stdio.write_err_bytes(std.bytes.of_str("${option_error_text(error)}\n")) catch { std.sys.IoError { .. } => return 1 }
+                    2
+                }
             }
         }
     }

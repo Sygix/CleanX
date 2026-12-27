@@ -135,51 +135,70 @@ priv fn read_records(dir: std.os.DirFd, folder: Folder, mut into: Listing) -> bo
     true
 }
 
-pub layer Source.Live: Source needs { std.os.Libc } {
-    fn handle_limit() -> u64 { std.os.nofile_soft_limit().saturating_sub(HANDLES_LEFT_TO_THE_APP) }
+priv fn linux_open(parent: Folder, name: [u8]) -> Folder needs { std.os.Libc } fails { SourceError } {
+    let dir = std.os.DirFd.from_raw(parent.handle)
+    defer { let _ = std.os.DirFd.into_raw(move dir) }
+    try { open_below(dir, parent.mount, name)? } catch {
+        std.os.Errno { code } => fail SourceError.Unreadable { errno: code },
+        refused => fail refused,
+    }
+}
+
+priv fn linux_read(folder: Folder, mut into: Listing) -> bool needs { std.os.Libc } {
+    let dir = std.os.DirFd.from_raw(folder.handle)
+    defer { let _ = std.os.DirFd.into_raw(move dir) }
+    try { read_records(dir, folder, mut into)? } catch {
+        std.os.Errno { code } => {
+            into.errno = .Some(code)
+            false
+        },
+    }
+}
+
+priv fn linux_lets_go(folder: Folder) -> bool needs { std.os.Libc } {
+    let dir = std.os.DirFd.from_raw(folder.handle)
+    defer { let _ = std.os.DirFd.into_raw(move dir) }
+    dir.access_bytes(b".", W_OK | std.os.X_OK)
+}
+
+priv fn linux_close(move folder: Folder) needs { std.os.Libc } {
+    let Folder { handle, .. } = move folder
+    std.os.DirFd.close_quiet(std.os.DirFd.from_raw(handle))
+}
+
+pub layer Source.Live: Source needs { std.os.Libc, cleanx.windows.Calls } {
+    fn handle_limit() -> u64 {
+        if std.os.target() is .Windows { return WINDOWS_HANDLES }
+        std.os.nofile_soft_limit().saturating_sub(HANDLES_LEFT_TO_THE_APP)
+    }
 
     fn root(path: [u8]) -> Root fails { ScanFailure } {
-        try { open_root(path)? } catch {
-            std.os.Errno { code } => fail failure(code),
-            refused => fail refused,
+        if std.os.target() is .Windows { windows_root(path)? } else {
+            try { open_root(path)? } catch {
+                std.os.Errno { code } => fail failure(code),
+                refused => fail refused,
+            }
         }
     }
 
     fn reach(path: [u8], expect: Option<cleanx.core.Identity>) -> Root fails { ScanFailure } {
-        try { reach_root(path, expect)? } catch {
-            std.os.Errno { code } => fail if expect is .Some(_) && is_replaced(code) { ScanFailure.Changed } else { failure(code) },
-            refused => fail refused,
+        if std.os.target() is .Windows { windows_reach(path, expect)? } else {
+            try { reach_root(path, expect)? } catch {
+                std.os.Errno { code } => fail if expect is .Some(_) && is_replaced(code) { ScanFailure.Changed } else { failure(code) },
+                refused => fail refused,
+            }
         }
     }
 
     fn open(parent: Folder, name: [u8]) -> Folder fails { SourceError } {
-        let dir = std.os.DirFd.from_raw(parent.handle)
-        defer { let _ = std.os.DirFd.into_raw(move dir) }
-        try { open_below(dir, parent.mount, name)? } catch {
-            std.os.Errno { code } => fail SourceError.Unreadable { errno: code },
-            refused => fail refused,
-        }
+        if std.os.target() is .Windows { windows_open(parent, name)? } else { linux_open(parent, name)? }
     }
 
     fn read(folder: Folder, mut into: Listing) -> bool {
-        let dir = std.os.DirFd.from_raw(folder.handle)
-        defer { let _ = std.os.DirFd.into_raw(move dir) }
-        try { read_records(dir, folder, mut into)? } catch {
-            std.os.Errno { code } => {
-                into.errno = .Some(code)
-                false
-            },
-        }
+        if std.os.target() is .Windows { windows_read(folder, mut into) } else { linux_read(folder, mut into) }
     }
 
-    fn lets_go(folder: Folder) -> bool {
-        let dir = std.os.DirFd.from_raw(folder.handle)
-        defer { let _ = std.os.DirFd.into_raw(move dir) }
-        dir.access_bytes(b".", W_OK | std.os.X_OK)
-    }
+    fn lets_go(folder: Folder) -> bool { if std.os.target() is .Windows { true } else { linux_lets_go(folder) } }
 
-    fn close(move folder: Folder) {
-        let Folder { handle, .. } = move folder
-        std.os.DirFd.close_quiet(std.os.DirFd.from_raw(handle))
-    }
+    fn close(move folder: Folder) { if std.os.target() is .Windows { windows_close(move folder) } else { linux_close(move folder) } }
 }

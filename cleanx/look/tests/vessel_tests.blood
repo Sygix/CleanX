@@ -16,7 +16,7 @@ test "the liquid's surface has no kink and never leaves the vessel's width bare,
     let step: f32 = 0.005
     for wave in [cleanx.look.BACK, cleanx.look.FRONT] {
         for moment in 0..24 {
-            let travelled = moment.to_f32() / 24.0 * ui.motion.TAU
+            let travelled = moment.to_f32() / 24.0 * motion.TAU
             let slope = (top_at(wave, travelled, step) - top_at(wave, travelled, 0.0)) / step
             for i in 1..199 {
                 let x = i.to_f32() * step

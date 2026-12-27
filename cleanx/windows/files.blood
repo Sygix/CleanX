@@ -1,0 +1,172 @@
+namespace cleanx.windows
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Dir, File, Link, Mount }
+
+pub fn Stat.kind(s: Stat) -> Kind {
+    match s.raw_kind {
+        1 => .Dir
+        3 => .Link
+        4 => .Mount
+        _ => .File
+    }
+}
+
+pub linear struct Handle { priv raw: i32 }
+
+pub fn Handle.into_raw(move h: Handle) -> i32 {
+    let Handle { raw } = move h
+    raw
+}
+
+pub fn Handle.from_raw(raw: i32) -> Handle needs { Calls } { Handle { raw } }
+
+pub linear struct Opened { pub handle: Handle, pub stat: Stat, pub path: Vec<u8> }
+
+pub fn Opened.into_parts(move o: Opened) -> (Handle, Stat, Vec<u8>) {
+    let Opened { handle, stat, path } = move o
+    (handle, stat, path)
+}
+
+pub struct Found { pub stat: Stat, pub path: Vec<u8> }
+
+@derive(Copy, Eq, Show)
+pub enum Purpose { Look, List, Remove, Empty }
+
+priv const PATH_BYTES: u64 = 98_304
+priv const RECORD_BYTES: u64 = 65_536
+priv const HEAD_BYTES: u64 = 56
+
+priv fn no_stat() -> Stat { Stat { disk: 0, apparent: 0, dev: 0, ino: 0, links: 0, raw_kind: 0, attributes: 0, tag: 0 } }
+
+priv fn length_of(answer: i64) -> u64 fails { std.os.Errno } {
+    if answer < 0 { fail std.os.Errno { code: (0 - answer).to_i32() } }
+    answer.to_u64()
+}
+
+priv fn path_in(move room: Vec<u8>, answer: i64) -> Vec<u8> fails { std.os.Errno } { room[..length_of(answer)?].to_vec() }
+
+/// Opens a folder the way the user names it, through links, and gives its real path.
+pub fn open_root(path: [u8]) -> Opened needs { Calls } fails { std.os.Errno } {
+    if std.os.target() is .Windows {
+        let room = Vec.zeroed_u8(PATH_BYTES)
+        let (raw, stat) = (0i32, no_stat())
+        let answer = Calls.open_root(path, mut raw, mut stat, mut room)
+        let real = path_in(room, answer)?
+        Opened { handle: Handle { raw }, stat, path: real }
+    } else { fail std.os.Errno { code: std.os.ENOSYS } }
+}
+
+/// Opens a folder by its absolute real path. A link anywhere in it fails with `ELOOP`.
+pub fn reach(path: [u8]) -> Opened needs { Calls } fails { std.os.Errno } {
+    if std.os.target() is .Windows {
+        let room = Vec.zeroed_u8(PATH_BYTES)
+        let (raw, stat) = (0i32, no_stat())
+        let answer = Calls.reach(path, mut raw, mut stat, mut room)
+        let real = path_in(room, answer)?
+        Opened { handle: Handle { raw }, stat, path: real }
+    } else { fail std.os.Errno { code: std.os.ENOSYS } }
+}
+
+pub fn locate(path: [u8]) -> Found needs { Calls } fails { std.os.Errno } {
+    if std.os.target() is .Windows {
+        let room = Vec.zeroed_u8(PATH_BYTES)
+        let stat = no_stat()
+        let answer = Calls.locate(path, mut stat, mut room)
+        let real = path_in(room, answer)?
+        Found { stat, path: real }
+    } else { fail std.os.Errno { code: std.os.ENOSYS } }
+}
+
+/// Opens one entry of a folder, never through a link: a link is opened itself.
+pub fn Handle.open(parent: Handle, name: [u8], purpose: Purpose) -> (Handle, Stat) needs { Calls } fails { std.os.Errno } {
+    if std.os.target() is .Windows {
+        let (raw, stat) = (0i32, no_stat())
+        let how: u32 = match purpose { .Look => 0, .List => 1, .Remove => 2, .Empty => 3 }
+        let errno = Calls.open(parent.raw, name, how, mut raw, mut stat)
+        if errno != 0 { fail std.os.Errno { code: errno } }
+        (Handle { raw }, stat)
+    } else { fail std.os.Errno { code: std.os.ENOSYS } }
+}
+
+pub fn Handle.close(move h: Handle) needs { Calls } {
+    let Handle { raw } = move h
+    if std.os.target() is .Windows { Calls.close(raw) }
+}
+
+/// Erases the opened entry itself, whatever its name has become. A folder has to be empty.
+pub fn Handle.remove(h: Handle) needs { Calls } fails { std.os.Errno } {
+    let errno = if std.os.target() is .Windows { Calls.remove(h.raw) } else { std.os.ENOSYS }
+    if errno != 0 { fail std.os.Errno { code: errno } }
+}
+
+/// Moves the opened entry to the Recycle Bin of its disk, or to `only`. It is never erased instead.
+pub fn Handle.recycle(h: Handle, path: [u8], only: [u8]) -> Vec<u8> needs { Calls } fails { std.os.Errno } {
+    if std.os.target() is .Windows {
+        let room = Vec.zeroed_u8(PATH_BYTES)
+        let answer = Calls.recycle(h.raw, path, only, mut room)
+        path_in(room, answer)?
+    } else { fail std.os.Errno { code: std.os.ENOSYS } }
+}
+
+pub struct Batch { priv room: Vec<u8> = [], priv len: u64 = 0, priv at: u64 = 0, priv has_started: bool = false }
+
+pub struct Record { pub stat: Stat, pub is_kept: bool, pub name: Vec<u8> }
+
+pub fn Batch.new() -> Batch { Batch {} }
+
+pub fn Batch.restart(mut b: Batch) {
+    b.len = 0
+    b.at = 0
+    b.has_started = false
+}
+
+/// Reads the next entries of a folder, and is `false` after the last ones.
+pub fn Batch.fill(mut b: Batch, folder: Handle, volume: u64, weighs_rights: bool) -> bool needs { Calls } fails { std.os.Errno } {
+    if b.room.is_empty() { b.room = Vec.zeroed_u8(RECORD_BYTES) }
+    let how: u32 = (if b.has_started { 0 } else { 1 }) | (if weighs_rights { 2 } else { 0 })
+    b.has_started = true
+    b.at = 0
+    b.len = 0
+    if std.os.target() is .Windows { b.len = length_of(Calls.list(folder.raw, volume, how, mut b.room))? }
+    b.len > 0
+}
+
+pub fn Batch.next(mut b: Batch) -> Option<Record> {
+    if b.at + HEAD_BYTES > b.len { return .None }
+    let head = b.room[b.at..b.at + HEAD_BYTES]
+    let name_at = b.at + HEAD_BYTES
+    let name_end = name_at + std.bytes.load_u32_le(head, 48).to_u64()
+    let stat = Stat {
+        disk: std.bytes.load_u64_le(head, 0)
+        apparent: std.bytes.load_u64_le(head, 8)
+        dev: std.bytes.load_u64_le(head, 16)
+        ino: std.bytes.load_u64_le(head, 24)
+        links: std.bytes.load_u32_le(head, 32)
+        raw_kind: std.bytes.load_u32_le(head, 36)
+        attributes: std.bytes.load_u32_le(head, 40)
+        tag: std.bytes.load_u32_le(head, 44)
+    }
+    let is_kept = std.bytes.load_u32_le(head, 52) != 0
+    let name = b.room[name_at..name_end].to_vec()
+    b.at = name_end
+    .Some(Record { stat, is_kept, name })
+}
+
+/// Every folder that leads to a disk: `C:/`, and folders where a disk is mounted.
+pub fn mounts() -> Vec<Vec<u8>> needs { Calls } fails { std.os.Errno } {
+    let points: Vec<Vec<u8>> = []
+    if std.os.target() is .Windows {
+        let room = Vec.zeroed_u8(PATH_BYTES)
+        let len = length_of(Calls.mounts(mut room))?
+        let at: u64 = 0
+        while at < len {
+            let end = room.view_of().find_byte(at, len, 0)
+            points.push(room[at..end].to_vec())
+            at = end + 1
+        }
+    }
+    points
+}
+
+pub fn is_animated() -> bool needs { Calls } { if std.os.target() is .Windows { Calls.is_animated() != 0 } else { true } }

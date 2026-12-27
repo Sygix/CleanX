@@ -2,8 +2,9 @@ Package {
     name: "cleanx.platform"
     caps: [.Clock, .Env]
     test_caps: [.Clock, .Env, .Fs, .Scheduler]
+    deps: [Dep { name: "cleanx.windows", allow_ffi: true }]
     ffi: Ffi { symbols: [
         "renameat2", "statvfs", "getfsstat", "statfs",
-        "GetLogicalDrives", "GetDriveTypeW", "GetDiskFreeSpaceExW", "GetVolumeInformationW"
+        "GetLogicalDrives", "GetDriveTypeW", "GetDiskFreeSpaceExW", "GetVolumeInformationW", "SetErrorMode"
     ] }
 }

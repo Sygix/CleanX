@@ -7,8 +7,9 @@ pub shareable service Rights {
     fn may_part(path: [u8], expect: Expected, how: Parting) -> bool fails { EntryError };
 }
 
-pub layer Rights.Live: Rights needs { std.os.Libc } {
+pub layer Rights.Live: Rights needs { std.os.Libc, cleanx.windows.Calls } {
     fn may_part(path: [u8], expect: Expected, how: Parting) -> bool fails { EntryError } {
+        if std.os.target() is .Windows { return windows_may_part(path, expect)? }
         if !(std.os.target() is .Linux) { fail .Unsupported }
         let place = place_of(path)?
         let parent = open_parent(place)?

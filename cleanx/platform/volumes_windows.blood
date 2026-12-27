@@ -1,5 +1,6 @@
 namespace cleanx.platform
 
+priv const NO_DISK_IS_AN_ANSWER: u32 = 1
 priv const DRIVE_REMOVABLE: u32 = 2
 priv const DRIVE_FIXED: u32 = 3
 priv const DRIVE_REMOTE: u32 = 4
@@ -39,7 +40,7 @@ priv fn windows_volume(root: str) -> Option<Volume> needs { PlatformSys } {
         let flags: u32 = 0
         let known = PlatformSys.volume_information(wide, mut label, 261, mut serial, mut name_max, mut flags, mut fs, 261) != 0
         .Some(Volume {
-            mount_point: std.bytes.of_str(root)
+            mount_point: with_slashes(std.bytes.of_str(root))
             fs: [u.to_u8() for u in fs if u > 0 && u < 128].to_str() ?? ""
             kind
             group: if known { "$serial" } else { root.clone() }
@@ -50,7 +51,10 @@ priv fn windows_volume(root: str) -> Option<Volume> needs { PlatformSys } {
 
 priv fn windows_volumes() -> Vec<Volume> needs { PlatformSys } {
     let volumes: Vec<Volume> = []
-    let drives = if std.os.target() is .Windows { PlatformSys.logical_drives() } else { 0 }
+    let drives: u32 = if std.os.target() is .Windows {
+        let _ = PlatformSys.set_error_mode(NO_DISK_IS_AN_ANSWER)
+        PlatformSys.logical_drives()
+    } else { 0 }
     let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     for i in 0..letters.len() {
         if (drives >> i.to_u32()) & 1 == 0 { continue }

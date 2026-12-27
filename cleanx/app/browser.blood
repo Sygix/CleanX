@@ -5,7 +5,7 @@ priv const TYPING_PAUSE_MS: i64 = 200
 pub fn Browser.target(b: Browser) -> Vec<u8> {
     match b.typed {
         .Settled => b.here.at.clone()
-        .Checking { .. } => std.bytes.of_str(std.text.trim(b.text))
+        .Checking { .. } => cleanx.platform.with_slashes(std.bytes.of_str(std.text.trim(b.text)))
         .Wrong { .. } => []
     }
 }

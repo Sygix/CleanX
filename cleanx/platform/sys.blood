@@ -20,6 +20,8 @@ pub shareable extern service PlatformSys {
     @target(os: "macos")
     fn statfs(path: std.ffi.CStr, @ptr mut out: [u8]) -> i32 fails { std.os.Errno } = "statfs";
     @target(os: "windows")
+    fn set_error_mode(mode: u32) -> u32 = "SetErrorMode";
+    @target(os: "windows")
     fn logical_drives() -> u32 = "GetLogicalDrives";
     @target(os: "windows")
     fn drive_type(@ptr root: [u16]) -> u32 = "GetDriveTypeW";

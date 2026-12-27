@@ -14,9 +14,13 @@ priv struct Shortcut { label: str, path: Vec<u8> }
 priv fn shortcuts(s: State) -> Vec<Shortcut> {
     let places: Vec<Shortcut> = []
     if s.personal is .Some(path) { places.push(Shortcut { label: "Dossier personnel", path: path.clone() }) }
-    places.push(Shortcut { label: "Ordinateur", path: b"/" })
+    if !(std.os.target() is .Windows) { places.push(Shortcut { label: "Ordinateur", path: b"/" }) }
     let .Ready(volumes) = s.home.volumes else { return places }
-    for at in disks_of(volumes, s.personal).others {
+    let disks = disks_of(volumes, s.personal)
+    if disks.main is .Some(at) && is_drive(volumes[at].mount_point) {
+        places.push(Shortcut { label: volume_name(volumes[at].mount_point), path: volumes[at].mount_point.clone() })
+    }
+    for at in disks.others {
         if places.len() == MAX_SHORTCUT_DISKS + 2 { break }
         let path = volumes[at].mount_point
         if !path.view_of().eq(b"/") { places.push(Shortcut { label: shortened(volume_name(path)), path: path.clone() }) }
@@ -30,7 +34,10 @@ priv fn draw_browser(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     cleanx.look.dialog(mut v, "browser", dialog, look, .CloseBrowser) { mut v => draw_chooser(s, browser, look, mut v) }
 }
 
-priv fn folder_name(path: [u8]) -> str { if path.eq(b"/") { "Ordinateur" } else { cleanx.look.display_name(last_name(path)) } }
+priv fn folder_name(path: [u8]) -> str {
+    if path.eq(b"/") { return "Ordinateur" }
+    if is_drive(path) { volume_name(path) } else { cleanx.look.display_name(last_name(path)) }
+}
 
 priv fn draw_chooser(s: State, browser: Browser, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     let room = cleanx.look.dialog_room(.Large)

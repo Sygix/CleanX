@@ -10,7 +10,7 @@ priv fn may(path: str, how: Parting) -> bool needs { Rights, std.sys.Fs } fails 
 }
 
 test "an entry may leave only a folder the user can change, and a folder must itself be writable to move" {
-    provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc, Rights.Live } {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc, cleanx.windows.Calls, Rights.Live } {
         if std.os.current_euid() == .Some(0) { return }
         let tmp = std.r#test.TempDir.with_prefix("rights")?
         defer std.r#test.TempDir.close_quiet(move tmp)

@@ -78,14 +78,20 @@ priv fn locate(what: Protected, path: [u8]) -> Place needs { cleanx.platform.Pla
 
 priv fn identities_above(root: [u8]) -> Vec<cleanx.core.Identity> needs { cleanx.platform.Places } fails { GuardError } {
     let above: Vec<cleanx.core.Identity> = []
-    let end = root.len()
-    while end > 1 {
-        while end > 0 && root[end - 1] != '/' { end -= 1 }
-        while end > 1 && root[end - 1] == '/' { end -= 1 }
-        if end == 0 { break }
-        if identity_at(locate(.SystemFolder, root[..end])?.found) is .Some(id) { above.push(id) }
+    let next = cleanx.platform.above(root)
+    while next is .Some(folder) {
+        if identity_at(locate(.SystemFolder, folder)?.found) is .Some(id) { above.push(id) }
+        next = cleanx.platform.above(folder)
     }
     above
+}
+
+priv fn system_folders(os: std.os.Os, root: [u8], home: [u8]) -> Vec<Vec<u8>> {
+    if os is .Windows { return windows_folders([root.to_vec(), home.to_vec()]) }
+    let folders: Vec<Vec<u8>> = [b"/".to_vec()]
+    for folder in LINUX_CLOSED { folders.push(std.bytes.of_str(folder)) }
+    for folder in LINUX_OPEN { folders.push(std.bytes.of_str(folder)) }
+    folders
 }
 
 pub fn Guard.read(root: [u8], home: [u8], trash: [Vec<u8>], data: [u8]) -> Guard
@@ -94,9 +100,7 @@ pub fn Guard.read(root: [u8], home: [u8], trash: [Vec<u8>], data: [u8]) -> Guard
 {
     let places: Vec<Place> = [locate(.Home, home)?, locate(.CleanxData, data)?]
     for folder in trash { places.push(locate(.TrashFolder, folder)?) }
-    places.push(locate(.SystemFolder, b"/")?)
-    for folder in LINUX_CLOSED { places.push(locate(.SystemFolder, folder)?) }
-    for folder in LINUX_OPEN { places.push(locate(.SystemFolder, folder)?) }
+    for folder in system_folders(std.os.target(), root, home) { places.push(locate(.SystemFolder, folder)?) }
     let above = identities_above(root)?
     let mounts = try { cleanx.platform.Mounts.all()? } catch { error => fail .MountsUnreadable(error) }
     assemble(std.os.target(), root, mounts, places, above)?

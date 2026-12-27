@@ -1,0 +1,78 @@
+namespace cleanx.scan
+
+priv const WINDOWS_HANDLES: u64 = 4096
+
+priv fn windows_entry(stat: cleanx.windows.Stat, move name: Vec<u8>) -> cleanx.core.Entry {
+    cleanx.core.Entry {
+        name
+        kind: match stat.kind() {
+            .Dir | .Mount => .Dir
+            .Link => .Symlink
+            .File => .File
+        }
+        disk: stat.disk
+        apparent: stat.apparent
+        id: cleanx.core.Identity { dev: stat.dev, ino: stat.ino }
+        nlink: std.num.max(stat.links, 1)
+    }
+}
+
+priv fn windows_root_of(move found: cleanx.windows.Opened) -> Root {
+    let (handle, stat, path) = cleanx.windows.Opened.into_parts(move found)
+    let entry = windows_entry(stat, path.clone())
+    Root { folder: Folder { handle: cleanx.windows.Handle.into_raw(move handle), mount: stat.dev, id: entry.id }, path, entry }
+}
+
+priv fn windows_root(path: [u8]) -> Root needs { cleanx.windows.Calls } fails { ScanFailure } {
+    let found = cleanx.windows.open_root(path) catch { std.os.Errno { code } => fail failure(code) }
+    windows_root_of(move found)
+}
+
+priv fn windows_reach(path: [u8], expect: Option<cleanx.core.Identity>) -> Root needs { cleanx.windows.Calls } fails { ScanFailure } {
+    let found = cleanx.windows.reach(path) catch {
+        std.os.Errno { code } => fail if expect is .Some(_) && is_replaced(code) { ScanFailure.Changed } else { failure(code) }
+    }
+    let root = windows_root_of(move found)
+    if expect is .Some(known) && known != root.entry.id {
+        let Root { folder, .. } = move root
+        windows_close(move folder)
+        fail .Changed
+    }
+    root
+}
+
+priv fn windows_open(parent: Folder, name: [u8]) -> Folder needs { cleanx.windows.Calls } fails { SourceError } {
+    let above = cleanx.windows.Handle.from_raw(parent.handle)
+    defer { let _ = cleanx.windows.Handle.into_raw(move above) }
+    let (handle, stat) = above.open(name, .List) catch { std.os.Errno { code } => fail .Unreadable { errno: code } }
+    if stat.dev != parent.mount {
+        cleanx.windows.Handle.close(move handle)
+        fail .MountPoint
+    }
+    let id = cleanx.core.Identity { dev: stat.dev, ino: stat.ino }
+    Folder { handle: cleanx.windows.Handle.into_raw(move handle), mount: stat.dev, id }
+}
+
+priv fn windows_read(folder: Folder, mut into: Listing) -> bool needs { cleanx.windows.Calls } {
+    let handle = cleanx.windows.Handle.from_raw(folder.handle)
+    defer { let _ = cleanx.windows.Handle.into_raw(move handle) }
+    let more = into.batch.fill(handle, folder.mount, true) catch {
+        std.os.Errno { code } => {
+            into.errno = .Some(code)
+            return false
+        }
+    }
+    while into.batch.next() is .Some(found) {
+        let at = into.entries.len()
+        let entry = windows_entry(found.stat, found.name.clone())
+        if found.stat.kind() is .Mount { into.blocked.push(Blocked { entry: at, reason: .MountPoint }) }
+        if found.is_kept { into.kept.push(entry.id) }
+        into.entries.push(if found.stat.kind() is .Mount { unmeasured(.Dir, entry.name.clone()) } else { entry })
+    }
+    more
+}
+
+priv fn windows_close(move folder: Folder) needs { cleanx.windows.Calls } {
+    let Folder { handle, .. } = move folder
+    cleanx.windows.Handle.close(cleanx.windows.Handle.from_raw(handle))
+}

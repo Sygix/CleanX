@@ -71,7 +71,7 @@ fn says(lines: [Line], text: str) -> bool {
 
 fn spoken(w: ui.Scene<Sent>, id: ui.Id) -> str {
     let .Some(node) = w.a11y.node(id) else { return "" }
-    let bytes = w.a11y.curr.bytes
+    let bytes = w.a11y.curr.name_bytes()
     let label = node.label_at.to_u64()
     let value = node.value_at.to_u64()
     let name = std.text.from_utf8_lossy(bytes[label..label + node.label_len.to_u64()])

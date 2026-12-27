@@ -49,6 +49,7 @@ pub struct Listing {
     pub errno: Option<i32> = .None
     priv records: std.bytes.Bytes = std.bytes.Bytes.new()
     priv cursor: std.os.DirCursor = std.os.DirCursor.new()
+    priv batch: cleanx.windows.Batch = cleanx.windows.Batch.new()
 }
 
 pub fn Listing.clear(mut l: Listing) {
@@ -57,6 +58,7 @@ pub fn Listing.clear(mut l: Listing) {
     l.kept.clear()
     l.errno = .None
     l.cursor = std.os.DirCursor.new()
+    l.batch.restart()
 }
 
 pub shareable service Source {

@@ -43,10 +43,14 @@ pub fn disks_of(volumes: [cleanx.platform.Volume], personal: Option<Vec<u8>>) ->
     Disks { main, others }
 }
 
-pub fn volume_name(at: [u8]) -> str { if at.eq(b"/") { "Système" } else { cleanx.look.display_name(last_name(at)) } }
+pub fn volume_name(at: [u8]) -> str {
+    if at.eq(b"/") { return "Système" }
+    if is_drive(at) { return "Disque ${shown(at[..2])}" }
+    cleanx.look.display_name(last_name(at))
+}
 
 pub fn place_name(personal: Option<Vec<u8>>, path: [u8]) -> str {
-    if path.eq(b"/") { return "Système" }
+    if path.eq(b"/") || is_drive(path) { return volume_name(path) }
     if personal is .Some(home) && holds(home, path) {
         return if path.len() <= home.len() { "Dossier personnel" } else { below(home, path) }
     }

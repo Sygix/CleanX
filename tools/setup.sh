@@ -2,16 +2,16 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-tag=v0.0.19
-commit=2d107f137191b2c89b36998034017627a48fbf34
-packages="abi bsqlite ui verify walk"
+tag=v0.0.25
+commit=427981f4d5a53da52eaa1f70b75170bd23c2de46
+packages="abi bsqlite color gpu motion ui verify walk"
 
 stamp="$commit $(cat patches/*.patch | cksum)"
 
 if [ "$(cat pkg/.commit 2>/dev/null || true)" != "$stamp" ]; then
     src=$(mktemp -d)
     trap 'rm -rf "$src"' EXIT
-    git -c advice.detachedHead=false clone -q --depth 1 --branch "$tag" --filter=blob:none --sparse \
+    git -c advice.detachedHead=false -c core.autocrlf=false clone -q --depth 1 --branch "$tag" --filter=blob:none --sparse \
         https://github.com/anomalyco/blood.git "$src"
     [ "$(git -C "$src" rev-parse HEAD)" = "$commit" ] || { echo "$tag is not $commit" >&2; exit 1; }
     for p in $packages; do set -- "$@" "pkg/$p"; done

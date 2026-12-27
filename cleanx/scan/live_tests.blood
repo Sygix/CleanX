@@ -1,6 +1,6 @@
 namespace cleanx.scan
 
-priv bundle LiveDisk = { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, Source.Live }
+priv bundle LiveDisk = { std.sys.Host, std.os.Libc, cleanx.windows.Calls, std.tasks.PoolTasks, Source.Live }
 
 priv fn write(path: str, bytes: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.write(path, Vec.zeroed_u8(bytes))?

@@ -117,6 +117,7 @@ priv fn begin_current(path: str) -> bsqlite.Database needs { std.sys.Fs, std.sys
 }
 
 priv fn close_folder_to_others(path: str) needs { std.os.Libc } fails { StoreError } {
+    if std.os.target() is .Windows { return }
     let parent = std.path.parent(path) ?? ""
     try {
         let dir = std.os.DirFd.open_dir_bytes(if parent.is_empty() { "." } else { parent })?

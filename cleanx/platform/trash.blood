@@ -26,9 +26,13 @@ pub fn TrashPlace.folder(p: TrashPlace) -> Option<Vec<u8>> {
     }
 }
 
-pub layer Trash.Live(move at: TrashPlace): Trash needs { std.os.Libc, PlatformSys, std.sys.Clock } {
+pub layer Trash.Live(move at: TrashPlace): Trash needs { std.os.Libc, PlatformSys, cleanx.windows.Calls, std.sys.Clock } {
     fn put(path: [u8], expect: Expected) -> Trashed fails { EntryError } {
-        if std.os.target() is .Linux { put_in_trash(at, path, expect)? } else { fail .Unsupported }
+        match std.os.target() {
+            .Linux => put_in_trash(at, path, expect)?
+            .Windows => windows_trash(at, path, expect)?
+            _ => fail .Unsupported
+        }
     }
 }
 

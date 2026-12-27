@@ -1,15 +1,15 @@
 namespace cleanx.look
 
-const HOVER: ui.motion.Token = ui.motion.LEAD
-const SLIDE: ui.motion.Token = ui.motion.SWIFT
-const ROLL: ui.motion.Token = ui.motion.SNAP
-const TICK: ui.motion.Token = ui.motion.LEAD
-const FOLD: ui.motion.Token = ui.motion.SNAP
-const TILES: ui.motion.Token = ui.motion.SETTLE
-const ZOOM: ui.motion.Token = ui.motion.GLIDE
-const LIQUID_BODY: ui.motion.Token = ui.motion.SETTLE
-const LIQUID_EDGE: ui.motion.Token = ui.motion.LEAD
-const SURFACE: ui.motion.Spring = ui.motion.SWIFT.enter
+const HOVER: motion.Token = motion.LEAD
+const SLIDE: motion.Token = motion.SWIFT
+const ROLL: motion.Token = motion.SNAP
+const TICK: motion.Token = motion.LEAD
+const FOLD: motion.Token = motion.SNAP
+const TILES: motion.Token = motion.SETTLE
+const ZOOM: motion.Token = motion.GLIDE
+const LIQUID_BODY: motion.Token = motion.SETTLE
+const LIQUID_EDGE: motion.Token = motion.LEAD
+const SURFACE: motion.Spring = motion.SWIFT.enter
 
 const RISE: f32 = 8.0
 const BAR_RISE: f32 = 80.0

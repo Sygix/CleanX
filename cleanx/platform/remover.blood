@@ -4,9 +4,13 @@ pub shareable service Remover {
     fn remove(path: [u8], expect: Expected, mut report: RemoveReport) fails { EntryError };
 }
 
-pub layer Remover.Live: Remover needs { std.os.Libc, PlatformSys } {
+pub layer Remover.Live: Remover needs { std.os.Libc, PlatformSys, cleanx.windows.Calls } {
     fn remove(path: [u8], expect: Expected, mut report: RemoveReport) fails { EntryError } {
-        if std.os.target() is .Linux { remove_for_good(path, expect, mut report)? } else { fail .Unsupported }
+        match std.os.target() {
+            .Linux => remove_for_good(path, expect, mut report)?
+            .Windows => windows_remove(path, expect, mut report)?
+            _ => fail .Unsupported
+        }
     }
 }
 

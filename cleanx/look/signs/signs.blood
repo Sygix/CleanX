@@ -21,7 +21,7 @@ priv fn Pen.path(pen: Pen, mut c: ui.canvas.Ctx, points: [(f32, f32)], width: f3
 }
 
 priv fn Pen.arc(pen: Pen, mut c: ui.canvas.Ctx, center: (f32, f32), radius: f32, from: f32, to: f32, width: f32) {
-    c.arc(pen.point(center), radius * pen.scale, from * ui.motion.TAU, to * ui.motion.TAU, pen.stroke(width))
+    c.arc(pen.point(center), radius * pen.scale, from * motion.TAU, to * motion.TAU, pen.stroke(width))
 }
 
 priv fn draw_bin(pen: Pen, mut c: ui.canvas.Ctx) {

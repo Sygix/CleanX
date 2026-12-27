@@ -27,7 +27,24 @@ priv const WINDOWS_CLOSED: [str; 15] = [
 
 priv const WINDOWS_OPEN: [str; 2] = ["/users", "/windows/temp"]
 
+priv const WINDOWS_LANDMARKS: [str; 5] = ["Program Files", "Program Files (x86)", "ProgramData", "Users", "Windows"]
+
 priv const DRIVE_LEN: u64 = 3
+
+priv fn windows_folders(paths: [Vec<u8>]) -> Vec<Vec<u8>> {
+    let folders: Vec<Vec<u8>> = []
+    for path in paths {
+        let drive = path[..cleanx.platform.root_len(path)].to_vec()
+        if folders.contains(drive) { continue }
+        folders.push(drive.clone())
+        for name in WINDOWS_LANDMARKS {
+            let folder = drive.clone()
+            folder.push_bytes(name)
+            folders.push(folder)
+        }
+    }
+    folders
+}
 
 priv fn closest(key: [u8], folders: [str]) -> u64 {
     let best: u64 = 0

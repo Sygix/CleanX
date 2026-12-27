@@ -10,8 +10,8 @@ pub fn spinner<Msg>(mut v: ui.View<Msg>, key: str, size: Size, ink: ui.Color) {
         let width = side * 0.13
         let style = ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND, drift: turning(TURN, still) }
         let radius = (side - width) * 0.5
-        c.arc(middle, radius, 0.0, ui.motion.TAU, ui.canvas.StrokeStyle { width, ink: ink.scale_alpha(0.25) })
-        c.arc(middle, radius, 0.0, ui.motion.TAU * 0.3, style)
+        c.arc(middle, radius, 0.0, motion.TAU, ui.canvas.StrokeStyle { width, ink: ink.scale_alpha(0.25) })
+        c.arc(middle, radius, 0.0, motion.TAU * 0.3, style)
     }
     v.decorative()
 }

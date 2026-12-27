@@ -1,6 +1,6 @@
 namespace cleanx.access
 
-priv bundle LiveDisk = { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, cleanx.scan.Source.Live }
+priv bundle LiveDisk = { std.sys.Host, std.os.Libc, cleanx.windows.Calls, std.tasks.PoolTasks, cleanx.scan.Source.Live }
 
 priv layer Administrator.SameUser: Administrator needs { cleanx.scan.Source, std.tasks.Tasks } {
     fn converse(request: [u8], progress: Progress, mut reply: ReplyReader) -> std.sys.Exit fails { AccessError } {

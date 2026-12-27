@@ -1,6 +1,6 @@
 namespace cleanx.reader
 
-bundle System = { std.sys.SystemEnv, std.os.Libc, std.tasks.PoolTasks, cleanx.scan.Source.Live, cleanx.access.Wire.Live }
+bundle System = { std.sys.SystemEnv, std.os.Libc, cleanx.windows.Calls, std.tasks.PoolTasks, cleanx.scan.Source.Live, cleanx.access.Wire.Live }
 
 pub fn main() -> u8 {
     provide { System } { cleanx.access.run_helper([word.view_of().to_vec() for word in std.os.args_bytes()]) }

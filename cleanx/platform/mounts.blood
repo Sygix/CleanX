@@ -4,12 +4,13 @@ pub shareable service Mounts {
     fn all() -> Vec<Vec<u8>> fails { PlatformError };
 }
 
-pub layer Mounts.Live: Mounts needs { std.os.Libc, PlatformSys } {
+pub layer Mounts.Live: Mounts needs { std.os.Libc, PlatformSys, cleanx.windows.Calls } {
     fn all() -> Vec<Vec<u8>> fails { PlatformError } {
         match std.os.target() {
             .Linux => [mount.point.clone() for mount in read_mount_table()?]
             .MacOs => [mount.point.clone() for mount in read_darwin_mounts()?]
-            .Windows | .Wasm => fail .Unsupported
+            .Windows => windows_mounts()?
+            .Wasm => fail .Unsupported
         }
     }
 }

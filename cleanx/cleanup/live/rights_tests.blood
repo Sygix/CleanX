@@ -1,7 +1,7 @@
 namespace cleanx.cleanup.live
 
 bundle Everything = {
-    std.sys.Host, std.os.Libc, cleanx.platform.PlatformSys, std.tasks.PoolTasks, cleanx.scan.Source.Live, cleanx.platform.Rights.Live
+    std.sys.Host, std.os.Libc, cleanx.windows.Calls, cleanx.platform.PlatformSys, std.tasks.PoolTasks, cleanx.scan.Source.Live, cleanx.platform.Rights.Live
 }
 
 priv struct Drawn { folders: Vec<str>, modes: Vec<u32> }

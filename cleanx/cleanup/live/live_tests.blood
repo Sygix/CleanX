@@ -1,6 +1,6 @@
 namespace cleanx.cleanup.live
 
-priv bundle RealDisk = { std.sys.Host, std.os.Libc, cleanx.platform.PlatformSys }
+priv bundle RealDisk = { std.sys.Host, std.os.Libc, cleanx.windows.Calls, cleanx.platform.PlatformSys }
 
 priv fn entry(base: str, name: str) -> cleanx.core.Entry needs { std.sys.Fs } fails { std.sys.IoError } {
     let st = std.sys.Fs.lstat(std.path.join(base, name))?

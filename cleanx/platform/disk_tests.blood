@@ -1,6 +1,6 @@
 namespace cleanx.platform
 
-priv bundle TestDisk = { std.sys.Host, std.os.Libc, PlatformSys }
+priv bundle TestDisk = { std.sys.Host, std.os.Libc, PlatformSys, cleanx.windows.Calls }
 
 priv fn at(root: str, name: [u8]) -> Vec<u8> { join_bytes(root, name) }
 

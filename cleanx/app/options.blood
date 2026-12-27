@@ -23,14 +23,14 @@ pub fn read_options(args: Vec<Vec<u8>>) -> Options fails { OptionError } {
         match name {
             "--data" | "--headless-render" | "--frames" => {
                 if at == args.len() { fail .MissingValue { option: name } }
-                if name == "--data" { options.data = .Some(args[at].clone()) }
+                if name == "--data" { options.data = .Some(cleanx.platform.with_slashes(args[at].clone())) }
                 if name == "--headless-render" { options.headless = true }
                 at += 1
             }
             _ => {
                 if name.starts_with("--") { fail .Unknown { option: name } }
                 if options.folder is .Some(_) { fail .TwoFolders }
-                options.folder = .Some(args[at - 1].clone())
+                options.folder = .Some(cleanx.platform.with_slashes(args[at - 1].clone()))
             }
         }
     }

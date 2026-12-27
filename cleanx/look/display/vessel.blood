@@ -27,11 +27,11 @@ struct Liquid { side: f32, surface: f32, sway: f32, moving: bool, seconds: f64 }
 
 fn bead_x(bead: u64) -> f32 { (1.0 + 2.0 * OVERHANG) * bead.to_f32() / (BEADS - 1).to_f32() - OVERHANG }
 
-fn Wave.angle(wave: Wave, bead: u64) -> f32 { (wave.phase - wave.turns * bead_x(bead)) * ui.motion.TAU }
+fn Wave.angle(wave: Wave, bead: u64) -> f32 { (wave.phase - wave.turns * bead_x(bead)) * motion.TAU }
 
 priv fn Wave.travelled(wave: Wave, seconds: f64) -> f32 {
-    let turns = wave.speed.to_f64() * seconds / ui.motion.TAU.to_f64()
-    ((turns - std.f64.floor(turns)) * ui.motion.TAU.to_f64()).to_f32()
+    let turns = wave.speed.to_f64() * seconds / motion.TAU.to_f64()
+    ((turns - std.f64.floor(turns)) * motion.TAU.to_f64()).to_f32()
 }
 
 fn paint_wave(mut c: ui.canvas.Ctx, wave: Wave, liquid: Liquid, ink: ui.Color) {

@@ -9,7 +9,7 @@ pub struct OwnFolders {
 
 priv fn user_folder(name: str) -> Option<Vec<u8>> needs { std.sys.Env } {
     let .Some(value) = std.sys.Env.var_bytes(name) else { return .None }
-    let path = value.into_vec()
+    let path = cleanx.platform.with_slashes(value.into_vec())
     if path.is_empty() { .None } else { .Some(path) }
 }
 
@@ -20,14 +20,12 @@ pub fn child_path(folder: [u8], name: [u8]) -> Vec<u8> {
     path
 }
 
-pub fn above(path: [u8]) -> Option<Vec<u8>> {
-    let end = path.len()
-    while end > 1 && path[end - 1] == '/' { end -= 1 }
-    if end <= 1 { return .None }
-    while end > 0 && path[end - 1] != '/' { end -= 1 }
-    if end == 0 { return .None }
-    .Some(path[..std.num.max(end - 1, 1)].to_vec())
-}
+pub fn above(path: [u8]) -> Option<Vec<u8>> { cleanx.platform.above(path) }
+
+/// Where to start looking for a folder when the personal folder is unknown.
+pub fn top_folder() -> Vec<u8> { if std.os.target() is .Windows { b"C:/".to_vec() } else { b"/".to_vec() } }
+
+pub fn is_drive(path: [u8]) -> bool { path.len() == 3 && cleanx.platform.root_len(path) == 3 }
 
 pub fn below(root: [u8], path: [u8]) -> str {
     let start = root.len()

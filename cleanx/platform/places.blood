@@ -7,8 +7,9 @@ pub shareable service Places {
     fn locate(path: [u8]) -> Located fails { PlatformError };
 }
 
-pub layer Places.Live: Places needs { std.os.Libc } {
+pub layer Places.Live: Places needs { std.os.Libc, cleanx.windows.Calls } {
     fn locate(path: [u8]) -> Located fails { PlatformError } {
+        if std.os.target() is .Windows { return windows_locate(path) catch { std.os.Errno { code } => fail .Os { errno: code } } }
         if !(std.os.target() is .Linux) { fail .Unsupported }
         if split_path(path) is .None { fail .Malformed }
         try { locate_real(path)? } catch {

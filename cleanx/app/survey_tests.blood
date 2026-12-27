@@ -1,7 +1,7 @@
 namespace cleanx.app
 
 bundle RealDisk = {
-    std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Live, std.os.Libc, std.tasks.PoolTasks, cleanx.scan.Source.Live, cleanx.platform.Rights.Live
+    std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Live, std.os.Libc, cleanx.windows.Calls, std.tasks.PoolTasks, cleanx.scan.Source.Live, cleanx.platform.Rights.Live
 }
 
 priv fn chosen(root: [u8]) -> Vec<Surveyed>
