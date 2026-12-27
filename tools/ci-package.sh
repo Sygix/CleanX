@@ -1,20 +1,17 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 2 ]; then
-    echo "usage: tools/ci-package.sh rpm|deb|appimage OUTPUT_DIRECTORY" >&2
-    exit 2
-fi
-format=$1
-mkdir -p "$2"
-output=$(cd "$2" && pwd)
+format=${1:?usage: tools/ci-package.sh rpm|deb|appimage OUTPUT_DIRECTORY}
+output=${2:?usage: tools/ci-package.sh rpm|deb|appimage OUTPUT_DIRECTORY}
+mkdir -p "$output"
+output=$(cd "$output" && pwd)
 cd "$(dirname "$0")/.."
 . tools/ci-machine.sh
 
 appimagetool=https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
 appimagetool_sha=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
-runtime=https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
-runtime_sha=617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46
+runtime=https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+runtime_sha=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
 version=$(tools/version.sh)
 licenses=usr/share/licenses/cleanx
@@ -47,7 +44,8 @@ case $format in
         program=$output/CleanX-$version-x86_64.AppImage
         (cd "$tools" && "$program" --appimage-extract >/dev/null)
         root=$tools/squashfs-root
-        source=$("$program" --appimage-version 2>&1 | grep -Eo 'https://[^ ]+/commit/[0-9a-f]+')
+        source=$("$program" --appimage-version 2>&1 | grep -Eo 'https://[^ ]+/commit/[0-9a-f]+') ||
+            { echo "the AppImage does not name the commit of its runtime" >&2; exit 1; }
         if ! grep -qF "$source" "$root/$licenses/AppImage-runtime.txt"; then
             echo "packaging/linux/AppImage-runtime.txt does not name $source" >&2
             exit 1
@@ -67,11 +65,13 @@ fi
 
 install_packages mesa-vulkan-drivers
 useradd -m tester
-home=/home/tester
-runuser -u tester -- env HOME="$home" APPIMAGE_EXTRACT_AND_RUN=1 \
+picture=/home/tester/window.png
+runuser -u tester -- env HOME=/home/tester APPIMAGE_EXTRACT_AND_RUN=1 \
     VK_DRIVER_FILES="$(echo /usr/share/vulkan/icd.d/lvp_icd*.json)" \
-    "$program" --data "$home/data" --headless-render "$home/window.png" --frames 30 /usr/share
-if [ "$(head -c 8 "$home/window.png" | od -An -tx1 | tr -d ' ')" != 89504e470d0a1a0a ]; then
-    echo "CleanX drew no window" >&2
+    "$program" --data /home/tester/data --headless-render "$picture" --frames 30 /usr/share
+height=$((0x$(od -An -tx1 -j20 -N4 "$picture" | tr -d ' ')))
+changes=$({ printf '\037\213\010\0\0\0\0\0\0\003'; tail -c +57 "$picture"; } | gzip -dc 2>/dev/null | tr -d '\0' | wc -c)
+if [ "$height" -eq 0 ] || [ "$changes" -le $((height * 5)) ]; then
+    echo "CleanX drew a picture of a single colour" >&2
     exit 1
 fi

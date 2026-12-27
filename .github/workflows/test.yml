@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: test-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  group: test-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -48,6 +48,7 @@ jobs:
           retention-days: 1
 
   linux-package:
+    name: linux-package (${{ matrix.format }})
     needs: linux-build
     runs-on: ubuntu-latest
     timeout-minutes: 8

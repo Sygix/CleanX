@@ -38,8 +38,8 @@ that the native packages give it.
 
 `.github/workflows/test.yml` runs on each push to `main` and each pull request to `main`. Its jobs run side by side to answer in two to three minutes:
 
-- `linux-test` checks and lints every package, and tests them in the groups `app`, `look` and `rest`.
-- `linux-build` makes `dist/`. From it, `linux-package` makes the `.rpm`, the `.deb` and the AppImage with `tools/ci-package.sh`, which installs or extracts each one on a clean Fedora 45 or Ubuntu 24.04, checks its files and libraries, and draws the window with the software Vulkan driver.
+- `linux-test` checks and lints every package, and tests them in the groups `app`, `look` and `rest` of `tools/packages.sh`.
+- `linux-build` makes `dist/`. From it, `linux-package` makes the `.rpm`, the `.deb` and the AppImage with `tools/ci-package.sh`, which installs or extracts each one on a clean Fedora 45 or Ubuntu 24.04, checks its files and libraries, and draws the window with the software Vulkan driver: a picture of a single colour is refused.
 - `windows-test` runs the tests that apply to Windows, in the same groups.
 - `windows-build` makes the `.zip` and opens the window from it. Its captures are the artifact `windows-captures`.
 
@@ -51,7 +51,7 @@ To release:
 2. Merge into `main`.
 3. Tag what is on GitHub, not your local branch, with the version after a `v`: `git fetch origin && git tag v2.1.0 origin/main && git push origin v2.1.0`.
 
-`.github/workflows/release.yml` runs the same jobs on the tagged commit. When all of them pass, it creates the GitHub release with the four files, their `SHA256SUMS` and notes made from the merged pull requests. It publishes nothing if a job fails, if the tag is not the version, or if the release already exists.
+`.github/workflows/release.yml` runs the same jobs on the tagged commit. When all of them pass, it creates the GitHub release with the four files, their `SHA256SUMS` and notes made from the merged pull requests. It publishes nothing if a job fails, if the tag is not the version, if the tag moved during the run, or if this version already has a release, a draft included.
 
 If a release fails:
 
