@@ -1,0 +1,28 @@
+namespace cleanx.windows
+
+priv fn record(kind: u8, name: str, is_kept: bool) -> Vec<u8> {
+    let out = Vec.zeroed_u8(HEAD_BYTES)
+    out[0] = 7
+    out[8] = 5
+    out[24] = 9
+    out[32] = 2
+    out[36] = kind
+    out[48] = name.len().to_u8()
+    out[52] = if is_kept { 1 } else { 0 }
+    out.push_bytes(name)
+    out
+}
+
+test "a block of entries is read to its end and not further" {
+    let room = record(1, "été", true)
+    for b in record(4, "D", false) { room.push(b) }
+    let len = room.len()
+    for b in record(2, "from an earlier block", false) { room.push(b) }
+    let batch = Batch { room, len }
+    let .Some(first) = batch.next() else { fail std.os.Errno { code: 1 } }
+    assert first.name == std.bytes.of_str("été") && first.is_kept && first.stat.kind() == .Dir
+    assert first.stat.disk == 7 && first.stat.apparent == 5 && first.stat.ino == 9 && first.stat.links == 2
+    let .Some(second) = batch.next() else { fail std.os.Errno { code: 1 } }
+    assert second.name == b"D".to_vec() && !second.is_kept && second.stat.kind() == .Mount
+    assert batch.next() is .None
+}
