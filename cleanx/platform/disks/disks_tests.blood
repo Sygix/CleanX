@@ -80,7 +80,8 @@ test "a disk mounted on a folder can be cleaned, its folder cannot, and only an 
                 let real_top = std.text.from_utf8_lossy(chosen(top)?.0)
                 for name in ["old", "note"] {
                     let (at, expect) = chosen("$top/$name")?
-                    assert std.text.from_utf8_lossy(at) == "$real_top/$name"
+                    assert std.text.from_utf8_lossy(at) == "$real_top$name"
+                    assert chosen("$top/$name")?.1 == expect
                     assert (try cleanx.platform.Rights.may_part(at, expect, .Erased)) == .Ok(true)
                     assert erased("$top/$name")? == .Ok(()) && !std.sys.Fs.exists("$top/$name")?
                 }
