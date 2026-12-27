@@ -1,3 +1,5 @@
+Source: https://github.com/AppImage/type2-runtime/commit/fedfad51acc2860b2916a1eef32ba4a500ff31ef
+
 MIT License
 
 Copyright (c) 2004-23 probonopd

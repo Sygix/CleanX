@@ -9,9 +9,9 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.25. Everyth
 3. `tools/setup.sh` fetches Blood's own packages into `pkg/` at a pinned commit. It then applies `patches/`, our changes to the `ui` package. Never edit or commit `pkg/`: change a patch, and `tools/setup.sh` fetches everything again.
 4. `. tools/env.sh`, then use `blood`. `tools/check.sh [package...]` checks, lints and tests.
    `tools/build.sh` makes a release build in `dist/`: `cleanx`, `cleanx-reader`, the graphics library and the licences.
-5. `tools/ci.sh` does all of this from nothing in a disposable Fedora 45 container, as GitHub Actions does. It installs packages and creates a user: never run it on your own system. On an Ubuntu host the container needs `--security-opt apparmor=unconfined`: AppArmor refuses paths longer than 8192 bytes, and the tests build longer ones.
+5. `tools/ci.sh` does a part of this from nothing in a disposable container, as GitHub Actions does. `static` checks and lints every package, and `app`, `look` and `rest` test them in three groups: use Fedora 45. `build` runs `tools/build.sh`: use Ubuntu 24.04, because a program built on a newer system needs a newer glibc than the packages promise. It installs packages and creates a user: never run it on your own system. On an Ubuntu host the tests need `--security-opt apparmor=unconfined`: AppArmor refuses paths longer than 8192 bytes, and the tests build longer ones.
 
-Windows: `tools/ci-windows.ps1 -Task test` and `-Task build` do the same work on a clean GitHub Actions `windows-2025` machine, with its Visual Studio Build Tools and LLVM. `tools/build-windows.ps1 OUTPUT` builds `CleanX/CleanX.exe`: it links the C runtime of Visual Studio into the program and refuses a build that would still need its DLL, or that holds the path of the checkout or of your home folder. `tools/open-windows.ps1 PROGRAM OUTPUT` opens the window, scans a small folder, closes it and keeps two captures. On a machine without a graphics card Windows draws it with WARP.
+Windows: `tools/ci-windows.ps1` needs a clean GitHub Actions `windows-2025` machine, with its Visual Studio Build Tools and LLVM. `-Task test` runs the tests that apply to Windows, and only them: `blood check` and `blood lint` run on Linux. `-Task build` builds the program, packs the `.zip`, extracts it and opens the window from it. `tools/build-windows.ps1 OUTPUT` builds `CleanX/CleanX.exe`: it links the C runtime of Visual Studio into the program and refuses a build that would still need its DLL, or that holds the path of the checkout or of your home folder. `tools/open-windows.ps1 PROGRAM OUTPUT` opens the window, scans a small folder, closes it and keeps two captures. On a machine without a graphics card Windows draws it with WARP.
 
 For the Linux installers, run `tools/package-linux.sh rpm OUTPUT_DIRECTORY`
 with `rpmbuild`, or `tools/package-linux.sh deb OUTPUT_DIRECTORY` with
@@ -26,6 +26,27 @@ Set `APPIMAGE_RUNTIME` to use a local x86-64 type 2 runtime instead of letting
 appimagetool download one. The AppImage has no privileged reader: its portable
 mount or extraction directory cannot provide the root-owned installation path
 that the native packages give it.
+
+## Continuous integration and releases
+
+`.github/workflows/test.yml` runs on each push to `main` and each pull request to `main`. Its jobs run side by side to answer in two to three minutes:
+
+- `linux-test` checks and lints every package, and tests them in three groups.
+- `linux-build` makes `dist/`. From it, `linux-package` makes the `.rpm`, the `.deb` and the AppImage with `tools/ci-package.sh`, which installs or extracts each one on a clean Fedora 45 or Ubuntu 24.04, checks its files and libraries, and draws the window with the software Vulkan driver.
+- `windows-test` runs the tests that apply to Windows, in three groups.
+- `windows-build` makes the `.zip` and opens the window from it. Its captures are the artifact `windows-captures`.
+
+The four files are artifacts of the run, ready to download and try. A new package is tested in the group `rest` unless `tools/ci.sh` or `tools/ci-windows.ps1` names it in another.
+
+To release:
+
+1. Change `version` in `cleanx/app/package.blood`. It is the only place that holds the version: `2.1.0`, or `2.1.0-rc.1` for a pre-release.
+2. Merge into `main`.
+3. Push the tag, the version after a `v`: `git tag v2.1.0 && git push origin v2.1.0`.
+
+`.github/workflows/release.yml` runs the same jobs on the tagged commit. When all of them pass, it creates the GitHub release with the four files, their `SHA256SUMS` and notes made from the merged pull requests. It publishes nothing if a job fails, if the tag is not the version, or if the release already exists.
+
+Each downloaded tool is pinned by its SHA-256 in `tools/`. The AppImage runtime comes from the `continuous` release of its project, where each change replaces the file. `linux-package (appimage)` then fails: read what changed, then update the checksum in `tools/ci-package.sh` and the source in `packaging/linux/AppImage-runtime.txt`.
 
 ## Packages
 
