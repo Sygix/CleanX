@@ -9,7 +9,14 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.25. Everyth
 3. `tools/setup.sh` fetches Blood's own packages into `pkg/` at a pinned commit. It then applies `patches/`, our changes to the `ui` package. Never edit or commit `pkg/`: change a patch, and `tools/setup.sh` fetches everything again.
 4. `. tools/env.sh`, then use `blood`. `tools/check.sh [package...]` checks, lints and tests.
    `tools/build.sh` makes a release build in `dist/`: `cleanx`, `cleanx-reader`, the graphics library and the licences.
-5. `tools/ci.sh` does a part of this from nothing in a disposable container, as GitHub Actions does. `static` checks and lints every package, and `app`, `look` and `rest` test them in three groups: use Fedora 45. `build` runs `tools/build.sh`: use Ubuntu 24.04, because a program built on a newer system needs a newer glibc than the packages promise. It installs packages and creates a user: never run it on your own system. On an Ubuntu host the tests need `--security-opt apparmor=unconfined`: AppArmor refuses paths longer than 8192 bytes, and the tests build longer ones.
+5. `tools/ci.sh` does a part of this from nothing in a disposable container, as GitHub Actions does. It installs packages, creates a user and changes the owner of the files: never run it on your own system or on your checkout. This runs a part on a copy of the last commit:
+
+   ```sh
+   git archive HEAD | podman run --rm -i registry.fedoraproject.org/fedora:45 \
+       sh -c 'mkdir /cleanx && cd /cleanx && tar -x && tools/ci.sh rest'
+   ```
+
+   `static` checks and lints every package, and `app`, `look` and `rest` test the groups of `tools/packages.sh`. `build` runs `tools/build.sh`: use `ubuntu:24.04`, because a program built on a newer system needs a newer glibc than the packages promise. On an Ubuntu host the tests need `--security-opt apparmor=unconfined`: AppArmor refuses paths longer than 8192 bytes, and the tests build longer ones.
 
 Windows: `tools/ci-windows.ps1` needs a clean GitHub Actions `windows-2025` machine, with its Visual Studio Build Tools and LLVM. `-Task test` runs the tests that apply to Windows, and only them: `blood check` and `blood lint` run on Linux. `-Task build` builds the program, packs the `.zip`, extracts it and opens the window from it. `tools/build-windows.ps1 OUTPUT` builds `CleanX/CleanX.exe`: it links the C runtime of Visual Studio into the program and refuses a build that would still need its DLL, or that holds the path of the checkout or of your home folder. `tools/open-windows.ps1 PROGRAM OUTPUT` opens the window, scans a small folder, closes it and keeps two captures. On a machine without a graphics card Windows draws it with WARP.
 
@@ -36,7 +43,7 @@ that the native packages give it.
 - `windows-test` runs the tests that apply to Windows, in the same groups.
 - `windows-build` makes the `.zip` and opens the window from it. Its captures are the artifact `windows-captures`.
 
-The four files are artifacts of the run, ready to download and try. A new package is tested in the group `rest` unless `tools/ci.sh` or `tools/ci-windows.ps1` names it in another.
+The four files are artifacts of the run, ready to download and try. A new package is tested on both systems without changing a list, in the group `rest` unless `tools/packages.sh` puts it in another. If it has nothing to test on Windows, name it in `tools/ci-windows.ps1` next to `access` and `reader`.
 
 To release:
 

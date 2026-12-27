@@ -3,8 +3,6 @@ set -eu
 cd "$(dirname "$0")/.."
 . tools/ci-machine.sh
 
-app="app app/tour"
-look="look look/gallery history"
 fedora="git unzip findutils binutils util-linux clang lld"
 fedora_window="wayland-devel libxcb-devel libxkbcommon-devel libxkbcommon-x11-devel freetype-devel harfbuzz-devel
     fontconfig-devel google-noto-sans-fonts mesa-vulkan-drivers"
@@ -12,9 +10,8 @@ ubuntu="git unzip binutils ca-certificates curl clang-20 lld-20 libwayland-dev l
     libxkbcommon-x11-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev"
 case ${1:-} in
     static) packages=$fedora work="tools/check.sh --static" ;;
-    app) packages="$fedora $fedora_window" work="tools/check.sh --test $app" ;;
-    look) packages="$fedora $fedora_window" work="tools/check.sh --test $look" ;;
-    rest) packages=$fedora work="tools/check.sh --test --except $app $look" ;;
+    app | look) packages="$fedora $fedora_window" work="tools/check.sh --test $(tools/packages.sh "$1")" ;;
+    rest) packages=$fedora work="tools/check.sh --test $(tools/packages.sh rest)" ;;
     build) packages=$ubuntu work=tools/build.sh PATH=/usr/lib/llvm-20/bin:$PATH ;;
     *) echo "usage: tools/ci.sh static|app|look|rest|build" >&2; exit 2 ;;
 esac

@@ -9,12 +9,6 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-Location (Join-Path $PSScriptRoot '..')
 
-function Get-Part([string]$Package) {
-    if ($Package -in 'app', 'app/tour') { return 'app' }
-    if ($Package -in 'look', 'look/gallery', 'history') { return 'look' }
-    'rest'
-}
-
 $blood = 'https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip'
 $bloodSha = '5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914'
 
@@ -30,13 +24,10 @@ $bash = "$env:ProgramFiles\Git\bin\bash.exe"
 & $bash tools/setup.sh
 
 if ($Task -eq 'test') {
-    $failed = @()
-    foreach ($package in 'windows', 'core', 'platform', 'scan', 'cleanup', 'cleanup/live', 'history', 'look', 'look/gallery', 'app', 'app/tour') {
-        if ($Part -and (Get-Part $package) -ne $Part) { continue }
-        Write-Host "== $package"
-        try { blood test "cleanx/$package" --show-output } catch { $failed += $package }
-    }
-    if ($failed) { throw "tests failed: $($failed -join ', ')" }
+    $packages = @((& $bash tools/packages.sh $Part) -split ' ' | Where-Object { $_ -notin 'cleanx/access', 'cleanx/reader' })
+    if (-not $packages) { throw "no package to test on Windows in the group $Part" }
+    Write-Host "== test $packages"
+    blood test $packages --show-output --slowest 5
 } else {
     $version = & $bash tools/version.sh
     $package = Join-Path $Output "CleanX-$version-windows-x86_64.zip"
