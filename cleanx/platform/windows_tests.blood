@@ -102,7 +102,7 @@ test "a link Windows keeps where a folder used to be stays, and another link doe
 }
 
 priv const CLOUD: str = """
-    using System; using System.Runtime.InteropServices;
+    using System; using System.IO; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
     public static class Cloud {
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct Provider { public uint Size; public string Name, Version; public IntPtr Root; public uint RootSize; public IntPtr File; public uint FileSize; public Guid Id; }
         [StructLayout(LayoutKind.Sequential)] public struct Policies { public uint Size; public ushort Hydration, HydrationMore, Population, PopulationMore; public uint InSync, HardLink, Management; }
@@ -110,6 +110,11 @@ priv const CLOUD: str = """
         [DllImport("cldapi.dll", CharSet = CharSet.Unicode, PreserveSig = false)] static extern void CfRegisterSyncRoot(string path, ref Provider provider, ref Policies policies, uint flags);
         [DllImport("cldapi.dll", CharSet = CharSet.Unicode, PreserveSig = false)] static extern void CfCreatePlaceholders(string path, [In, Out] Entry[] entries, uint count, uint flags, out uint done);
         [DllImport("cldapi.dll", CharSet = CharSet.Unicode, PreserveSig = false)] public static extern void CfUnregisterSyncRoot(string path);
+        [DllImport("ntdll.dll")] static extern int NtSetEaFile(SafeFileHandle file, long[] status, byte[] notes, int size);
+        public static void Annotate(string path) {
+            var note = new byte[] { 0, 0, 0, 0, 0, 1, 1, 0, 78, 0, 7 };
+            using (var file = File.Open(path, FileMode.Open, FileAccess.ReadWrite)) if (NtSetEaFile(file.SafeFileHandle, new long[2], note, note.Length) != 0) throw new IOException(path);
+        }
         public static void Fill(string root, string folder, string name) {
             var provider = new Provider { Name = "CleanX tests", Version = "1", Id = Guid.NewGuid() }; provider.Size = (uint)Marshal.SizeOf(provider);
             var policies = new Policies { Hydration = 2, Population = 3 }; policies.Size = (uint)Marshal.SizeOf(policies);
@@ -123,23 +128,25 @@ priv const CLOUD: str = """
 @target(os: "windows")
 test "what is only online is refused by the Recycle Bin, and what is on the disk is not" {
     provide { std.Unsafe } {
-        provide { WindowsDisk, Trash.Live(.Usual { home: .None }) } {
+        provide { WindowsDisk } {
             let tmp = std.r#test.TempDir.with_prefix("cloud")?
             defer std.r#test.TempDir.close_quiet(move tmp)
-            for folder in ["drive/album/inner", "drive/papers", "tape"] { std.sys.Fs.make_dir_all(tmp.join(folder)?)? }
-            for file in ["drive/album/here", "drive/papers/here", "tape/far"] { std.sys.write_text(tmp.join(file)?, "text")? }
+            for folder in ["drive/album/inner", "drive/papers", "tape", "plain"] { std.sys.Fs.make_dir_all(tmp.join(folder)?)? }
+            for file in ["drive/album/here", "drive/papers/here", "tape/far", "plain/annotated"] { std.sys.write_text(tmp.join(file)?, "text")? }
             std.sys.write_text(tmp.join("cloud.cs")?, CLOUD)?
             let cloud = "Add-Type -Path '${tmp.join("cloud.cs")?}'"
             let root = std.text.replace(tmp.join("drive")?, "/", "\\")
-            let _ = shell("$cloud; [Cloud]::Fill('$root', '$root\\album\\inner', 'far'); attrib +O '${tmp.join("tape/far")?}'")?
+            let _ = shell("$cloud; [Cloud]::Fill('$root', '$root\\album\\inner', 'far'); [Cloud]::Annotate('${tmp.join("plain/annotated")?}'); attrib +O '${tmp.join("tape/far")?}'")?
             defer { let _: Option<str> = try shell("$cloud; [Cloud]::CfUnregisterSyncRoot('$root')") }
-            for name in ["drive/album/inner/far", "drive/album", "tape/far", "tape"] {
-                assert recycled(tmp.join(name)?)? is .Err(.Unsupported)
-                assert std.sys.Fs.exists(tmp.join(name)?)?
-            }
-            for name in ["drive/album/here", "drive/papers"] {
-                assert recycled(tmp.join(name)?)?.is_ok()
-                assert !std.sys.Fs.exists(tmp.join(name)?)?
+            provide { Trash.Live(.Only { folder: with_slashes(.Windows, std.bytes.of_str(tmp.join("bin")?)) }) } {
+                for name in ["drive/album/inner/far", "drive/album", "tape/far", "tape"] {
+                    assert recycled(tmp.join(name)?)? is .Err(.Unsupported)
+                    assert std.sys.Fs.exists(tmp.join(name)?)?
+                }
+                for name in ["drive/album/here", "drive/papers", "plain"] {
+                    assert recycled(tmp.join(name)?)?.is_ok()
+                    assert !std.sys.Fs.exists(tmp.join(name)?)?
+                }
             }
         }
     }
