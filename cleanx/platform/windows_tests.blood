@@ -77,7 +77,8 @@ test "a disk mounted on a Windows folder can be cleaned, and the folder that hol
             std.sys.Fs.make_dir_all("$point/old/inner")?
             for name in ["old/inner/f", "note"] { std.sys.write_text("$point/$name", "text")? }
             let (holder, holder_id) = chosen(tmp.join("holder")?)?
-            assert Mounts.all()?.any({ one => same_letters(one, join_bytes(holder, b"disk")) })
+            let mounted = [std.text.from_utf8_lossy(one) for one in Mounts.all()? if std.text.from_utf8_lossy(one).contains("holder")]
+            assert mounted == [std.text.from_utf8_lossy(join_bytes(holder, b"disk"))]
             for name in ["old", "note"] {
                 let (at, expect) = chosen("$point/$name")?
                 assert at.view_of().starts_with(holder) && Rights.may_part(at, expect, .Erased)?

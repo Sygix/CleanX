@@ -562,6 +562,21 @@ int32_t cx_move_into(HANDLE entry, HANDLE folder, const WCHAR *name) {
     return errno_of(status);
 }
 
+static int64_t real_mount(const WCHAR *name, uint8_t *out, size_t cap) {
+    if (wcslen(name) <= 3) return cx_shown_path(name, out, cap);
+    WCHAR *asked = malloc(CX_WIDE_CAP * sizeof(WCHAR));
+    if (!asked) return -ENOMEM;
+    int64_t n = _snwprintf_s(asked, CX_WIDE_CAP, _TRUNCATE, L"\\\\?\\%ls", name) < 0 ? -ENAMETOOLONG : 0;
+    if (n == 0) {
+        asked[bare_len(asked)] = 0;
+        HANDLE h = CreateFileW(asked, FILE_READ_ATTRIBUTES, CX_SHARE_ALL, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+        n = h == INVALID_HANDLE_VALUE ? cx_shown_path(asked, out, cap) : real_path(h, asked, false, out, cap);
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    }
+    free(asked);
+    return n;
+}
+
 int64_t cleanx_win_mounts(uint8_t *out, size_t cap) {
     WCHAR volume[64];
     HANDLE search = FindFirstVolumeW(volume, 64);
@@ -573,7 +588,7 @@ int64_t cleanx_win_mounts(uint8_t *out, size_t cap) {
         DWORD got = 0;
         if (GetVolumePathNamesForVolumeNameW(volume, names, CX_WIDE_CAP, &got)) {
             for (const WCHAR *name = names; *name && !error; name += wcslen(name) + 1) {
-                int64_t n = cx_shown_path(name, out + used, cap - used);
+                int64_t n = real_mount(name, out + used, cap - used);
                 if (n < 0 || used + (size_t)n >= cap) { error = -ENAMETOOLONG; break; }
                 used += (size_t)n;
                 out[used++] = 0;

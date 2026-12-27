@@ -153,7 +153,7 @@ pub fn Batch.next(mut b: Batch) -> Option<Record> {
     .Some(Record { stat, is_kept, name })
 }
 
-/// Every folder that leads to a disk: `C:/`, and folders where a disk is mounted.
+/// Every folder that leads to a disk: `C:/`, and the real path of each folder where a disk is mounted.
 pub fn mounts() -> Vec<Vec<u8>> needs { Calls } fails { std.os.Errno } {
     let points: Vec<Vec<u8>> = []
     if std.os.target() is .Windows {
