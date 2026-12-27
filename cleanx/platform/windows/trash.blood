@@ -1,0 +1,11 @@
+namespace cleanx.platform
+
+priv fn windows_trash(at: TrashPlace, path: [u8], expect: Expected) -> Trashed needs { cleanx.windows.Calls } fails { EntryError } {
+    let place = windows_place(path)?
+    let (entry, _) = windows_open(place, expect, .Remove)?
+    defer cleanx.windows.Handle.close(move entry)
+    refuse_windows_mounts(path)?
+    let only: Vec<u8> = if at is .Only { folder } { folder.clone() } else { [] }
+    let kept = entry.recycle(path, only) catch { std.os.Errno { code } => fail windows_trouble(code) }
+    Trashed { path: kept }
+}

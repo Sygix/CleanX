@@ -1,71 +1,5 @@
 namespace cleanx.platform
 
-priv fn windows_id(stat: cleanx.windows.Stat) -> Expected { Expected { dev: stat.dev, ino: stat.ino, dir: stat.kind() is .Dir } }
-
-priv struct WindowsPlace { path: Vec<u8>, folder: Vec<u8>, leaf: Vec<u8> }
-
-priv fn windows_place(path: [u8]) -> WindowsPlace fails { EntryError } {
-    let .Some(folder) = above(.Windows, path) else { fail .Os { errno: std.os.EINVAL } }
-    WindowsPlace { path: path.to_vec(), folder, leaf: last_name(path).to_vec() }
-}
-
-priv fn windows_trouble(errno: i32) -> EntryError {
-    if path_changed(errno) { .Changed } else if errno == std.os.EXDEV || errno == std.os.ENOTSUP { .Unsupported } else { .Os { errno } }
-}
-
-priv fn windows_open(place: WindowsPlace, expect: Expected, purpose: cleanx.windows.Purpose) -> (cleanx.windows.Handle, cleanx.windows.Stat)
-    needs { cleanx.windows.Calls }
-    fails { EntryError }
-{
-    let opened = cleanx.windows.reach(place.folder) catch { std.os.Errno { code } => fail windows_trouble(code) }
-    let (folder, _, _) = cleanx.windows.Opened.into_parts(move opened)
-    defer cleanx.windows.Handle.close(move folder)
-    let (entry, stat) = folder.open(place.leaf, purpose) catch { std.os.Errno { code } => fail windows_trouble(code) }
-    if windows_id(stat) != expect || stat.kind() is .Mount {
-        cleanx.windows.Handle.close(move entry)
-        fail .Changed
-    }
-    (entry, stat)
-}
-
-priv fn same_letters(a: [u8], b: [u8]) -> bool {
-    if a.len() != b.len() { return false }
-    for at in 0..a.len() { if std.text.ascii_lower(a[at]) != std.text.ascii_lower(b[at]) { return false } }
-    true
-}
-
-priv fn windows_mounts() -> Vec<Vec<u8>> needs { cleanx.windows.Calls } fails { PlatformError } {
-    let found = cleanx.windows.mounts() catch { std.os.Errno { code } => fail .Os { errno: code } }
-    let points: Vec<Vec<u8>> = []
-    for point in found {
-        let end = point.len()
-        while end > root_len(.Windows, point) && point[end - 1] == '/' { end -= 1 }
-        points.push(point[..end].to_vec())
-    }
-    points
-}
-
-priv fn refuse_windows_mounts(path: [u8]) needs { cleanx.windows.Calls } fails { EntryError } {
-    let points = windows_mounts() catch {
-        PlatformError.Os { errno } => fail EntryError.Os { errno }
-        _ => fail EntryError.Unsupported
-    }
-    for point in points {
-        if point.len() < path.len() || !same_letters(point[..path.len()], path) { continue }
-        if point.len() == path.len() || point[path.len()] == '/' { fail .HoldsMount }
-    }
-}
-
-priv fn windows_trash(at: TrashPlace, path: [u8], expect: Expected) -> Trashed needs { cleanx.windows.Calls } fails { EntryError } {
-    let place = windows_place(path)?
-    let (entry, _) = windows_open(place, expect, .Remove)?
-    defer cleanx.windows.Handle.close(move entry)
-    refuse_windows_mounts(path)?
-    let only: Vec<u8> = if at is .Only { folder } { folder.clone() } else { [] }
-    let kept = entry.recycle(path, only) catch { std.os.Errno { code } => fail windows_trouble(code) }
-    Trashed { path: kept }
-}
-
 priv struct WindowsFolder {
     raw: i32
     path: Vec<u8>
@@ -180,35 +114,4 @@ priv fn windows_remove(path: [u8], expect: Expected, mut report: RemoveReport) n
     defer cleanx.windows.Handle.close(move handle)
     handle.remove() catch { std.os.Errno { code } => fail .Os { errno: code } }
     count_windows(mut report, stat)
-}
-
-priv fn windows_may_part(path: [u8], expect: Expected) -> bool needs { cleanx.windows.Calls } fails { EntryError } {
-    let place = windows_place(path)?
-    let (seen, _) = windows_open(place, expect, .Look)?
-    cleanx.windows.Handle.close(move seen)
-    try {
-        let (entry, _) = windows_open(place, expect, .Remove)?
-        cleanx.windows.Handle.close(move entry)
-        true
-    } catch {
-        EntryError.Os { errno } => errno != std.os.EACCES
-        other => fail other
-    }
-}
-
-priv fn windows_locate(path: [u8]) -> Located needs { cleanx.windows.Calls } fails { std.os.Errno } {
-    let at = path.to_vec()
-    loop {
-        try {
-            let found = cleanx.windows.locate(at)?
-            if at.len() == path.len() { return Located { path: found.path.clone(), id: .Some(windows_id(found.stat)) } }
-            let missing = path[at.len()..]
-            while missing.len() > 0 && missing[0] == '/' { missing = missing[1..] }
-            return Located { path: join_bytes(found.path, missing), id: .None }
-        } catch {
-            std.os.Errno { code } => if code != std.os.ENOENT && code != std.os.ENOTDIR { fail std.os.Errno { code } }
-        }
-        let .Some(folder) = above(.Windows, at) else { fail std.os.Errno { code: std.os.ENOENT } }
-        at = folder
-    }
 }
