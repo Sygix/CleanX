@@ -24,7 +24,7 @@ Package {
         Dep { name: "ui.tokens" }
     ]
     ffi: Ffi {
-        symbols: ["blood_ui_post_event", "blood_ui_frame", "blood_ui_frame_act"]
+        symbols: ["blood_ui_post_event", "blood_ui_frame", "blood_ui_frame_act", "blood_win_system_appearance"]
         windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
     }
     test_caps: [.Clock, .Env, .Fs, .Scheduler]

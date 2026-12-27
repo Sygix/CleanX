@@ -7,7 +7,7 @@ priv fn wide_disk(entries: u64) -> cleanx.scan.MemoryTree {
 }
 
 priv fn opened(move disk: cleanx.scan.MemoryTree) -> Rig
-    needs { std.tasks.Tasks, std.sys.Clock, std.sys.Process, cleanx.platform.Rights, cleanx.access.Administrator }
+    needs { std.tasks.Tasks, std.sys.Clock, std.sys.Process, HostWindow, cleanx.platform.Rights, cleanx.access.Administrator }
 {
     let rig = Rig { state: State.new(.Some(b"/home/me")) }
     provide { cleanx.scan.Source.Memory(disk), Journal.Memory(cleanx.history.Settings {}, .None), Nothing } {

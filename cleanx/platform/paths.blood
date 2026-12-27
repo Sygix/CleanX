@@ -1,18 +1,19 @@
 namespace cleanx.platform
 
-priv fn is_drive_at_start(path: [u8]) -> bool { path.len() >= 2 && std.text.is_ascii_alpha(path[0]) && path[1] == ':' }
+/// Whether a path begins with the letter of a Windows disk, as in `C:`.
+pub fn starts_with_drive(path: [u8]) -> bool { path.len() >= 2 && std.text.is_ascii_alpha(path[0]) && path[1] == ':' }
 
 /// Length of the part of an absolute path that nothing sits above: `/`, `C:/` or `//server/share`.
-pub fn root_len(path: [u8]) -> u64 {
-    if is_drive_at_start(path) { return if path.len() > 2 && path[2] == '/' { 3 } else { 2 } }
+pub fn root_len(os: std.os.Os, path: [u8]) -> u64 {
+    if os is .Windows && starts_with_drive(path) { return if path.len() > 2 && path[2] == '/' { 3 } else { 2 } }
     if path.len() == 0 || path[0] != '/' { return 0 }
-    if !(std.os.target() is .Windows) || path.len() == 1 || path[1] != '/' { return 1 }
+    if !(os is .Windows) || path.len() == 1 || path[1] != '/' { return 1 }
     let server = path.find_byte(2, path.len(), '/')
     if server == path.len() { server } else { path.find_byte(server + 1, path.len(), '/') }
 }
 
-pub fn above(path: [u8]) -> Option<Vec<u8>> {
-    let root = root_len(path)
+pub fn above(os: std.os.Os, path: [u8]) -> Option<Vec<u8>> {
+    let root = root_len(os, path)
     let end = path.len()
     while end > root && path[end - 1] == '/' { end -= 1 }
     if end <= root { return .None }
@@ -22,7 +23,7 @@ pub fn above(path: [u8]) -> Option<Vec<u8>> {
 }
 
 /// Windows names folders with `\`. Everywhere inside CleanX, a path is written with `/`.
-pub fn with_slashes(move path: Vec<u8>) -> Vec<u8> {
-    if !(std.os.target() is .Windows) { return path }
+pub fn with_slashes(os: std.os.Os, move path: Vec<u8>) -> Vec<u8> {
+    if !(os is .Windows) { return path }
     [if b == '\\' { '/' } else { b } for b in path]
 }

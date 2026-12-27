@@ -2,6 +2,8 @@ namespace cleanx.scan
 
 priv const WINDOWS_HANDLES: u64 = 4096
 
+priv fn windows_identity(stat: cleanx.windows.Stat) -> cleanx.core.Identity { cleanx.core.Identity { dev: stat.dev, ino: stat.ino } }
+
 priv fn windows_entry(stat: cleanx.windows.Stat, move name: Vec<u8>) -> cleanx.core.Entry {
     cleanx.core.Entry {
         name
@@ -12,7 +14,7 @@ priv fn windows_entry(stat: cleanx.windows.Stat, move name: Vec<u8>) -> cleanx.c
         }
         disk: stat.disk
         apparent: stat.apparent
-        id: cleanx.core.Identity { dev: stat.dev, ino: stat.ino }
+        id: windows_identity(stat)
         nlink: std.num.max(stat.links, 1)
     }
 }
@@ -49,8 +51,7 @@ priv fn windows_open(parent: Folder, name: [u8]) -> Folder needs { cleanx.window
         cleanx.windows.Handle.close(move handle)
         fail .MountPoint
     }
-    let id = cleanx.core.Identity { dev: stat.dev, ino: stat.ino }
-    Folder { handle: cleanx.windows.Handle.into_raw(move handle), mount: stat.dev, id }
+    Folder { handle: cleanx.windows.Handle.into_raw(move handle), mount: stat.dev, id: windows_identity(stat) }
 }
 
 priv fn windows_read(folder: Folder, mut into: Listing) -> bool needs { cleanx.windows.Calls } {
@@ -62,12 +63,15 @@ priv fn windows_read(folder: Folder, mut into: Listing) -> bool needs { cleanx.w
             return false
         }
     }
-    while into.batch.next() is .Some(found) {
-        let at = into.entries.len()
-        let entry = windows_entry(found.stat, found.name.clone())
-        if found.stat.kind() is .Mount { into.blocked.push(Blocked { entry: at, reason: .MountPoint }) }
-        if found.is_kept { into.kept.push(entry.id) }
-        into.entries.push(if found.stat.kind() is .Mount { unmeasured(.Dir, entry.name.clone()) } else { entry })
+    while move into.batch.next() is .Some(found) {
+        let cleanx.windows.Record { stat, is_kept, name } = move found
+        if is_kept { into.kept.push(windows_identity(stat)) }
+        if stat.kind() is .Mount {
+            into.blocked.push(Blocked { entry: into.entries.len(), reason: .MountPoint })
+            into.entries.push(unmeasured(.Dir, name))
+        } else {
+            into.entries.push(windows_entry(stat, name))
+        }
     }
     more
 }

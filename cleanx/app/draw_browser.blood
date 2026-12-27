@@ -14,7 +14,7 @@ priv struct Shortcut { label: str, path: Vec<u8> }
 priv fn shortcuts(s: State) -> Vec<Shortcut> {
     let places: Vec<Shortcut> = []
     if s.personal is .Some(path) { places.push(Shortcut { label: "Dossier personnel", path: path.clone() }) }
-    if !(std.os.target() is .Windows) { places.push(Shortcut { label: "Ordinateur", path: b"/" }) }
+    if !(s.os is .Windows) { places.push(Shortcut { label: "Ordinateur", path: b"/" }) }
     let .Ready(volumes) = s.home.volumes else { return places }
     let disks = disks_of(volumes, s.personal)
     if disks.main is .Some(at) && is_drive(volumes[at].mount_point) {

@@ -1,0 +1,108 @@
+namespace cleanx.scan
+
+priv bundle WindowsDisk = {
+    std.sys.Host, std.sys.SystemProcess, std.os.Libc, cleanx.windows.Calls, std.tasks.PoolTasks, Source.Live
+}
+
+priv fn shell(line: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let command = std.sys.command("powershell.exe")
+    for word in ["-NoProfile", "-NonInteractive", "-Command", "$$ErrorActionPreference = 'Stop'; $line"] { std.sys.arg(mut command, word) }
+    std.sys.Process.run(command)?.stdout
+}
+
+priv fn scanned(path: str) -> cleanx.core.Tree needs { Source, std.tasks.Tasks } fails { NotFound } {
+    match move scan_path(path) {
+        .Complete(tree) | .Partial(tree) => tree
+        _ => fail NotFound {}
+    }
+}
+
+priv fn below(tree: cleanx.core.Tree, path: str) -> cleanx.core.NodeId fails { NotFound } {
+    let at = cleanx.core.ROOT
+    for name in std.text.split(path, "/") { at = child(tree, at, name)? }
+    at
+}
+
+@target(os: "windows")
+test "a Windows scan measures files, counts a shared one once and stops at a junction" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let tmp = std.r#test.TempDir.with_prefix("scan")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            for folder in ["outside", "root/a", "root/b", "root/été 🎵"] { std.sys.Fs.make_dir_all(tmp.join(folder)?)? }
+            write(tmp.join("outside/big")?, 900_000)?
+            write(tmp.join("root/b/shared")?, 40_000)?
+            write(tmp.join("root/été 🎵/song.txt")?, 5000)?
+            let _ = shell("""
+                Set-Location -LiteralPath '${tmp.join("root")?}'
+                New-Item -ItemType HardLink -Path a\\shared -Target b\\shared | Out-Null
+                New-Item -ItemType Junction -Path jump -Target '${tmp.join("outside")?}' | Out-Null
+                """)?
+            let tree = scanned(tmp.join("root")?)?
+            let root = tree.path(cleanx.core.ROOT)
+            assert root.len() > 3 && root[1] == ':' && root[2] == '/' && root.view_of().ends_with(b"/root")
+            assert !root.contains('\\') && !root.contains('~')
+            assert tree.kind(below(tree, "jump")?) == .Symlink && tree.file_count(below(tree, "jump")?) <= 1
+            assert tree.size(below(tree, "été 🎵/song.txt")?, .Apparent) == 5000
+            assert tree.size(below(tree, "été 🎵/song.txt")?, .Disk) >= 5000
+            assert tree.size(cleanx.core.ROOT, .Apparent) >= 45_000 && tree.size(cleanx.core.ROOT, .Apparent) < 100_000
+            assert tree.reclaimable([below(tree, "b/shared")?]) == 0
+            assert tree.reclaimable([below(tree, "a/shared")?, below(tree, "b/shared")?]) >= 40_000
+        }
+    }
+}
+
+@target(os: "windows")
+test "a Windows folder that refuses to be read or emptied is noticed" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let tmp = std.r#test.TempDir.with_prefix("denied")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            for folder in ["closed", "kept/inner", "free"] { std.sys.Fs.make_dir_all(tmp.join(folder)?)? }
+            for file in ["closed/f", "kept/inner/f", "free/f"] { write(tmp.join(file)?, 4)? }
+            let _ = shell("""
+                Set-Location -LiteralPath '${tmp.path()}'
+                icacls closed /deny '*S-1-1-0:(RD)' | Out-Null; icacls kept\\inner /deny '*S-1-1-0:(DC)' | Out-Null; icacls kept\\inner\\f /deny '*S-1-1-0:(DE)' | Out-Null
+                """)?
+            let tree = scanned(tmp.path())?
+            let progress = Progress.new()
+            defer progress.close()
+            let kept = look_again(tree.path(below(tree, "kept")?), ScanOptions {}, progress)
+            let free_progress = Progress.new()
+            defer free_progress.close()
+            let free = look_again(tree.path(below(tree, "free")?), ScanOptions {}, free_progress)
+            let _ = shell("""
+                Set-Location -LiteralPath '${tmp.path()}'
+                foreach ($$at in 'closed', 'kept\\inner', 'kept\\inner\\f') { icacls $$at /remove:d '*S-1-1-0' | Out-Null }
+                """)?
+            assert tree.gap(below(tree, "closed")?) == (.Unreadable { errno: std.os.EACCES })
+            assert kept.kept == 1 && kept.example == .Some(tree.path(below(tree, "kept/inner/f")?))
+            assert free.kept == 0
+        }
+    }
+}
+
+@target(os: "windows")
+test "a Windows folder replaced by a junction is not reached" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let tmp = std.r#test.TempDir.with_prefix("reach")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            for folder in ["old/inside", "other/inside"] { std.sys.Fs.make_dir_all(tmp.join(folder)?)? }
+            let tree = scanned(tmp.path())?
+            let top = std.text.from_utf8_lossy(tree.path(cleanx.core.ROOT))
+            let (old, inside) = (tree.identity(below(tree, "old")?), tree.identity(below(tree, "old/inside")?))
+            let .Ok(found) = reached("$top/old/inside", .Some(inside)) else { fail NotFound {} }
+            assert found.id == inside
+            assert reached("$top/other/inside", .Some(inside)) is .Err(.Changed)
+            assert reached("$top/gone", .Some(inside)) is .Err(.Changed)
+            let _ = shell("""
+                Set-Location -LiteralPath '${tmp.path()}'
+                Rename-Item old moved; New-Item -ItemType Junction -Path old -Target moved | Out-Null
+                """)?
+            assert reached("$top/old", .Some(old)) is .Err(.Changed)
+            assert reached("$top/old/inside", .Some(inside)) is .Err(.Changed)
+            assert reached("$top/moved/inside", .Some(inside)).is_ok()
+        }
+    }
+}

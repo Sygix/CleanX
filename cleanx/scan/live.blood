@@ -166,39 +166,67 @@ priv fn linux_close(move folder: Folder) needs { std.os.Libc } {
     std.os.DirFd.close_quiet(std.os.DirFd.from_raw(handle))
 }
 
+priv fn linux_root(path: [u8]) -> Root needs { std.os.Libc } fails { ScanFailure } {
+    try { open_root(path)? } catch {
+        std.os.Errno { code } => fail failure(code)
+        refused => fail refused
+    }
+}
+
+priv fn linux_reach(path: [u8], expect: Option<cleanx.core.Identity>) -> Root needs { std.os.Libc } fails { ScanFailure } {
+    try { reach_root(path, expect)? } catch {
+        std.os.Errno { code } => fail if expect is .Some(_) && is_replaced(code) { ScanFailure.Changed } else { failure(code) }
+        refused => fail refused
+    }
+}
+
 pub layer Source.Live: Source needs { std.os.Libc, cleanx.windows.Calls } {
     fn handle_limit() -> u64 {
-        if std.os.target() is .Windows { return WINDOWS_HANDLES }
-        std.os.nofile_soft_limit().saturating_sub(HANDLES_LEFT_TO_THE_APP)
+        match std.os.target() {
+            .Windows => WINDOWS_HANDLES
+            .Linux | .MacOs | .Wasm => std.os.nofile_soft_limit().saturating_sub(HANDLES_LEFT_TO_THE_APP)
+        }
     }
 
     fn root(path: [u8]) -> Root fails { ScanFailure } {
-        if std.os.target() is .Windows { windows_root(path)? } else {
-            try { open_root(path)? } catch {
-                std.os.Errno { code } => fail failure(code),
-                refused => fail refused,
-            }
+        match std.os.target() {
+            .Windows => windows_root(path)?
+            .Linux | .MacOs | .Wasm => linux_root(path)?
         }
     }
 
     fn reach(path: [u8], expect: Option<cleanx.core.Identity>) -> Root fails { ScanFailure } {
-        if std.os.target() is .Windows { windows_reach(path, expect)? } else {
-            try { reach_root(path, expect)? } catch {
-                std.os.Errno { code } => fail if expect is .Some(_) && is_replaced(code) { ScanFailure.Changed } else { failure(code) },
-                refused => fail refused,
-            }
+        match std.os.target() {
+            .Windows => windows_reach(path, expect)?
+            .Linux | .MacOs | .Wasm => linux_reach(path, expect)?
         }
     }
 
     fn open(parent: Folder, name: [u8]) -> Folder fails { SourceError } {
-        if std.os.target() is .Windows { windows_open(parent, name)? } else { linux_open(parent, name)? }
+        match std.os.target() {
+            .Windows => windows_open(parent, name)?
+            .Linux | .MacOs | .Wasm => linux_open(parent, name)?
+        }
     }
 
     fn read(folder: Folder, mut into: Listing) -> bool {
-        if std.os.target() is .Windows { windows_read(folder, mut into) } else { linux_read(folder, mut into) }
+        match std.os.target() {
+            .Windows => windows_read(folder, mut into)
+            .Linux | .MacOs | .Wasm => linux_read(folder, mut into)
+        }
     }
 
-    fn lets_go(folder: Folder) -> bool { if std.os.target() is .Windows { true } else { linux_lets_go(folder) } }
+    fn lets_go(folder: Folder) -> bool {
+        match std.os.target() {
+            .Windows => true
+            .Linux | .MacOs | .Wasm => linux_lets_go(folder)
+        }
+    }
 
-    fn close(move folder: Folder) { if std.os.target() is .Windows { windows_close(move folder) } else { linux_close(move folder) } }
+    fn close(move folder: Folder) {
+        match std.os.target() {
+            .Windows => windows_close(move folder)
+            .Linux | .MacOs | .Wasm => linux_close(move folder)
+        }
+    }
 }

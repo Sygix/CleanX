@@ -49,12 +49,12 @@ pub fn volume_name(at: [u8]) -> str {
     cleanx.look.display_name(last_name(at))
 }
 
-pub fn place_name(personal: Option<Vec<u8>>, path: [u8]) -> str {
+pub fn place_name(os: std.os.Os, personal: Option<Vec<u8>>, path: [u8]) -> str {
     if path.eq(b"/") || is_drive(path) { return volume_name(path) }
     if personal is .Some(home) && holds(home, path) {
-        return if path.len() <= home.len() { "Dossier personnel" } else { below(home, path) }
+        return if path.len() <= home.len() { "Dossier personnel" } else { below(os, home, path) }
     }
-    cleanx.look.display_name(path)
+    shown_path(os, path)
 }
 
 pub fn is_nearly_full(space: cleanx.platform.Space) -> bool { space.total > 0 && space.available < space.total / 10 }

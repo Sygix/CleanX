@@ -1,5 +1,6 @@
 namespace cleanx.platform
 
+@target(os: "linux")
 test "a place is located by its real path and identity" {
     provide { TestDisk } {
         let tmp = std.r#test.TempDir.with_prefix("places")?

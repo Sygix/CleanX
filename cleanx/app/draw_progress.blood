@@ -43,7 +43,7 @@ priv fn scan_total(s: State, a: Analysis) -> cleanx.look.ScanProgress {
 }
 
 priv fn unlock_progress(s: State, unlock: Unlock, path: [u8]) -> cleanx.look.ScanProgress {
-    let reading = "Lecture de « ${short_text(place_name(s.personal, path))} »"
+    let reading = "Lecture de « ${short_text(place_name(s.os, s.personal, path))} »"
     if !unlock.granted { return cleanx.look.ScanProgress { title: "Autorisation", detail: reading, hint: unlock_facts(unlock), level: 0.0 } }
     cleanx.look.ScanProgress { title: found_words(unlock.counts.bytes), detail: reading, hint: amount(unlock.counts.files, "fichier", "fichiers"), level: 0.0 }
 }

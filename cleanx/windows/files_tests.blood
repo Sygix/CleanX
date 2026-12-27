@@ -7,8 +7,8 @@ priv fn record(kind: u8, name: str, is_kept: bool) -> Vec<u8> {
     out[24] = 9
     out[32] = 2
     out[36] = kind
-    out[48] = name.len().to_u8()
-    out[52] = if is_kept { 1 } else { 0 }
+    out[40] = name.len().to_u8()
+    out[44] = if is_kept { 1 } else { 0 }
     out.push_bytes(name)
     out
 }

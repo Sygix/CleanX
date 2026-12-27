@@ -121,7 +121,7 @@ priv fn draw_scans(s: State, events: [PastEvent], scans: [u64], width: f32, look
         for at in scans {
             let .Scan(record) = events[at].event else { continue }
             let line = cleanx.look.PlaceLine {
-                title: place_name(s.personal, record.path), fact: .Words(events[at].date.clone()), value: cleanx.core.format_bytes(record.bytes)
+                title: place_name(s.os, s.personal, record.path), fact: .Words(events[at].date.clone()), value: cleanx.core.format_bytes(record.bytes)
             }
             cleanx.look.place_line(mut v, "scan $at", line, "Relancer", button_state(s.can_scan()), width, look, .ScanRecent { at })
         }

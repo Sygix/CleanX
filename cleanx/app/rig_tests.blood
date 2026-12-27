@@ -3,7 +3,7 @@ namespace cleanx.app
 priv struct Rig { state: State, orders: Vec<Order> = [], quit: bool = false }
 
 priv fn own_folders() -> OwnFolders {
-    OwnFolders { home: .Some(b"/home/me"), trash: .Only { folder: b"/home/me/Trash" }, data: .Some(b"/home/me/cleanx") }
+    OwnFolders { os: .Linux, home: .Some(b"/home/me"), trash: .Only { folder: b"/home/me/Trash" }, data: .Some(b"/home/me/cleanx") }
 }
 
 priv fn note_effects(mut rig: Rig, move cmds: ui.Cmds<Msg>) {
@@ -30,7 +30,7 @@ priv fn scan_of(mut rig: Rig, path: [u8]) {
 priv fn answer_to(move order: Order) -> Option<News>
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks, HostWindow
     }
 {
     let dials = Dials.new()
@@ -41,7 +41,7 @@ priv fn answer_to(move order: Order) -> Option<News>
 priv fn settle(mut rig: Rig)
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks, HostWindow
     }
 {
     while !rig.orders.is_empty() {
@@ -123,7 +123,7 @@ priv layer NoAdministrator: cleanx.access.Administrator {
     }
 }
 
-bundle Quiet = { std.tasks.PoolTasks, std.sys.Clock.Test, std.sys.Process.Test, EveryRight, NoAdministrator }
+bundle Quiet = { std.tasks.PoolTasks, std.sys.Clock.Test, std.sys.Process.Test, HostWindow, EveryRight, NoAdministrator }
 
 priv fn review_id() -> ui.Id { cleanx.look.control_id(screen_id(.Analysis).child("choice"), "review") }
 

@@ -2,10 +2,10 @@ namespace cleanx.app
 
 priv const TYPING_PAUSE_MS: i64 = 200
 
-pub fn Browser.target(b: Browser) -> Vec<u8> {
+pub fn Browser.target(b: Browser, os: std.os.Os) -> Vec<u8> {
     match b.typed {
         .Settled => b.here.at.clone()
-        .Checking { .. } => cleanx.platform.with_slashes(std.bytes.of_str(std.text.trim(b.text)))
+        .Checking { .. } => cleanx.platform.with_slashes(os, std.bytes.of_str(std.text.trim(b.text)))
         .Wrong { .. } => []
     }
 }
@@ -91,9 +91,9 @@ priv fn known_levels(mut s: State) -> Vec<Level> {
 priv fn visit(mut s: State, move path: Vec<u8>, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
     let known = known_levels(mut s)
     let beside: Option<Level> = .None
-    if above(path) is .Some(parent) { beside = .Some(level_at(mut s, mut known, parent, mut orders)) }
+    if cleanx.platform.above(s.os, path) is .Some(parent) { beside = .Some(level_at(mut s, mut known, parent, mut orders)) }
     let here = level_at(mut s, mut known, path, mut orders)
-    s.home.browser = .Some(Browser { text: shown(path), here, beside })
+    s.home.browser = .Some(Browser { text: shown_path(s.os, path), here, beside })
     lay_columns(mut s)
     cmds.focus(current_folder_id())
 }
@@ -116,13 +116,13 @@ priv fn type_folder(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) {
 
 priv fn check_typed(mut s: State, request: u64, mut orders: Vec<Order>) {
     let .Some(browser) = s.home.browser else { return }
-    if browser.typed == (.Checking { request }) { orders.push(.ReadFolder { request, path: browser.target() }) }
+    if browser.typed == (.Checking { request }) { orders.push(.ReadFolder { request, path: browser.target(s.os) }) }
 }
 
 priv fn hear_typed(mut s: State, move found: Result<cleanx.scan.Subfolders, cleanx.scan.ScanFailure>, mut orders: Vec<Order>) {
     let .Some(browser) = s.home.browser else { return }
     let text = browser.text.clone()
-    let typed = browser.target()
+    let typed = browser.target(s.os)
     let here = match move found {
         .Ok(folder) => Level { request: 0, at: folder.path, folders: .Ready(folder.folders), list: list_of(0, 0.0) }
         .Err(why) => if why is .Denied {
@@ -134,7 +134,7 @@ priv fn hear_typed(mut s: State, move found: Result<cleanx.scan.Subfolders, clea
     }
     let known = known_levels(mut s)
     let beside: Option<Level> = .None
-    if above(here.at) is .Some(parent) { beside = .Some(level_at(mut s, mut known, parent, mut orders)) }
+    if cleanx.platform.above(s.os, here.at) is .Some(parent) { beside = .Some(level_at(mut s, mut known, parent, mut orders)) }
     s.home.browser = .Some(Browser { text, here, beside })
     lay_columns(mut s)
 }
@@ -185,7 +185,7 @@ priv fn use_folder(
             .Inside => next = folder_at(browser, side, at)
         }
         .Out => match side {
-            .Beside => next = above(browser.here.at)
+            .Beside => next = cleanx.platform.above(s.os, browser.here.at)
             .Inside => cmds.focus(current_folder_id())
         }
         .Scroll { dy } => with_level(mut s, side) { mut level => let _ = level.list.scroll_by(dy) }

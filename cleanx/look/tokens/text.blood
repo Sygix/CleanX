@@ -8,12 +8,8 @@ priv fn misleads(c: u32) -> bool {
         || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)
 }
 
-priv fn system_slashes(move text: str) -> str {
-    if std.os.target() is .Windows { std.text.replace(text, "/", "\\") } else { text }
-}
-
 pub fn display_name(name: [u8]) -> str {
-    let text = system_slashes(std.text.from_utf8_lossy(name))
+    let text = std.text.from_utf8_lossy(name)
     let clean = true
     for c in text.chars() {
         if misleads(c) { clean = false }

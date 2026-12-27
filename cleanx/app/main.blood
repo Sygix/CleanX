@@ -8,13 +8,13 @@ bundle System = {
 priv fn start(own: OwnFolders, options: Options) -> u8
     needs {
         ui.WindowHost, HostWindow, cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, cleanx.windows.Calls, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     let state = State.new(own.home.clone())
-    state.opens_trash = std.os.target() is .Linux | .Windows && own.trash is .Usual { .. }
-    if std.os.target() is .Windows && !cleanx.windows.is_animated() { state.motion = .Reduced }
-    state.access.impossible = !(std.os.target() is .Linux)
+    state.os = own.os
+    state.opens_trash = own.os is .Linux | .Windows && own.trash is .Usual { .. }
+    state.access.impossible = !(own.os is .Linux)
     let orders = first_orders()
     if options.folder is .Some(folder) {
         let cmds = ui.Cmds.new<Msg>()
@@ -24,23 +24,23 @@ priv fn start(own: OwnFolders, options: Options) -> u8
 }
 
 pub fn main() -> u8 {
-    provide { std.Unsafe } {
-        provide { System } {
-            let args: Vec<Vec<u8>> = [word.view_of().to_vec() for word in std.os.args_bytes()]
-            let read = try read_options(args)
-            match move read {
-                .Ok(options) => {
-                    let own = usual_folders(options.data.clone())
+    provide { System } {
+        let args: Vec<Vec<u8>> = [word.view_of().to_vec() for word in std.os.args_bytes()]
+        let read = try read_options(std.os.target(), args)
+        match move read {
+            .Ok(options) => {
+                let own = usual_folders(std.os.target(), options.data.clone())
+                provide { std.Unsafe } {
                     provide {
                         cleanx.scan.Source.Live, cleanx.platform.Volumes.Live, cleanx.platform.Mounts.Live, cleanx.platform.Places.Live,
                         cleanx.platform.Trash.Live(own.trash.clone()), cleanx.platform.Remover.Live, cleanx.platform.Rights.Live,
                         cleanx.access.Administrator.Live, Journal.Live(own.data.clone())
                     } { start(own, options) }
                 }
-                .Err(error) => {
-                    std.sys.Stdio.write_err_bytes(std.bytes.of_str("${option_error_text(error)}\n")) catch { std.sys.IoError { .. } => return 1 }
-                    2
-                }
+            }
+            .Err(error) => {
+                std.sys.Stdio.write_err_bytes(std.bytes.of_str("${option_error_text(error)}\n")) catch { std.sys.IoError { .. } => return 1 }
+                2
             }
         }
     }

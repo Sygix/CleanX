@@ -9,15 +9,11 @@ pub struct Stat {
     pub ino: u64
     pub links: u32
     priv raw_kind: u32
-    priv attributes: u32
-    priv tag: u32
 }
 
 pub shareable extern service Calls {
     @target(os: "windows")
-    fn open_root(path: [u8], mut folder: i32, mut stat: Stat, mut real: [u8]) -> i64 = "cleanx_win_open_root";
-    @target(os: "windows")
-    fn reach(path: [u8], mut folder: i32, mut stat: Stat, mut real: [u8]) -> i64 = "cleanx_win_reach";
+    fn open_folder(path: [u8], follows: u32, mut folder: i32, mut stat: Stat, mut real: [u8]) -> i64 = "cleanx_win_open_folder";
     @target(os: "windows")
     fn locate(path: [u8], mut stat: Stat, mut real: [u8]) -> i64 = "cleanx_win_locate";
     @target(os: "windows")
@@ -32,6 +28,4 @@ pub shareable extern service Calls {
     fn close(entry: i32) = "cleanx_win_close";
     @target(os: "windows")
     fn mounts(mut names: [u8]) -> i64 = "cleanx_win_mounts";
-    @target(os: "windows")
-    fn is_animated() -> u32 = "cleanx_win_is_animated";
 }

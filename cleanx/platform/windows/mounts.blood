@@ -1,0 +1,22 @@
+namespace cleanx.platform
+
+priv fn same_letters(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for at in 0..a.len() { if std.text.ascii_lower(a[at]) != std.text.ascii_lower(b[at]) { return false } }
+    true
+}
+
+priv fn holds_mount(points: [Vec<u8>], path: [u8]) -> bool {
+    points.any({ point =>
+        point.len() >= path.len() && same_letters(point[..path.len()], path) && (point.len() == path.len() || point[path.len()] == '/')
+    })
+}
+
+priv fn windows_mounts() -> Vec<Vec<u8>> needs { cleanx.windows.Calls } fails { PlatformError } {
+    cleanx.windows.mounts() catch { std.os.Errno { code } => fail .Os { errno: code } }
+}
+
+priv fn refuse_windows_mounts(path: [u8]) needs { cleanx.windows.Calls } fails { EntryError } {
+    let points = cleanx.windows.mounts() catch { std.os.Errno { code } => fail .Os { errno: code } }
+    if holds_mount(points, path) { fail .HoldsMount }
+}

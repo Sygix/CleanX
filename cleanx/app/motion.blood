@@ -1,9 +1,21 @@
 namespace cleanx.app
 
 priv const ANSWER_NS: u64 = 1_000_000_000
+priv const REDUCES_MOTION: u32 = 0x10
 
-pub fn desktop_motion() -> ui.MotionPref needs { std.sys.Process } {
-    if !(std.os.target() is .Linux) { return .Full }
+pub fn desktop_motion() -> ui.MotionPref needs { std.sys.Process, HostWindow } {
+    match std.os.target() {
+        .Linux => gnome_motion()
+        .Windows => {
+            let flags: u32 = 0
+            let _ = HostWindow.appearance(mut flags, 1)
+            if flags & REDUCES_MOTION != 0 { .Reduced } else { .Full }
+        }
+        .MacOs | .Wasm => .Full
+    }
+}
+
+priv fn gnome_motion() -> ui.MotionPref needs { std.sys.Process } {
     let ask = std.sys.command("gsettings")
     for word in ["get", "org.gnome.desktop.interface", "enable-animations"] { std.sys.arg(mut ask, word) }
     std.sys.timeout(mut ask, ANSWER_NS)

@@ -8,7 +8,7 @@ The interface is in French; this guide gives the French labels.
 
 **Choisir un dossier…** opens a list of folders. Click a folder to go into it: its neighbours are on the left, what it contains is on the right. The shortcuts at the top lead to your personal folder, the computer and the other disks; on Windows, each disk has its letter. You can also type a path. A lock marks a folder you may not read.
 
-Each disk appears once. Small partitions that only start the system, and second views of the same disk, are not listed; the chooser reaches them through **Ordinateur**. Sizes are in Go, Mo and Ko, counted in thousands as on the box of a disk.
+Each disk appears once. Small partitions that only start the system, and second views of the same disk, are not listed; the chooser reaches them through **Ordinateur**, or on Windows when you type their path. Sizes are in Go, Mo and Ko, counted in thousands as on the box of a disk.
 
 A scan stays on the disk it started from. Other disks mounted inside the folder are skipped, so nothing is counted twice.
 
@@ -36,9 +36,9 @@ A file with several names (hard links) is counted once.
 
 Tick files or folders, then press **Vérifier et nettoyer**. **Nettoyage** lists what will go, with the total. Untick what you want to keep. A lock marks what will stay in place, and the line says why.
 
-**Mettre à la corbeille** moves the items to your desktop's trash, or to the Recycle Bin on Windows, where you can restore them. The space is freed only when you empty the trash; **Ouvrir la corbeille** opens it afterwards.
+**Mettre à la corbeille** moves the items to your desktop's trash, or to the Recycle Bin on Windows, where you can restore them. An item with files that are only in OneDrive, or on a network disk, stays in place. The space is freed only when you empty the trash; **Ouvrir la corbeille** opens it afterwards.
 
-**Supprimer définitivement…** erases for good. CleanX first reads the selected folders again, tells you if something changed since the scan, and asks you to tick a box. When you confirm, it reads them once more: if something changed meanwhile, nothing is erased and it asks again with the new figures. A folder that holds something you may not erase stays whole; you can still move it to the trash.
+**Supprimer définitivement…** erases for good. CleanX first reads the selected folders again, tells you if something changed since the scan, and asks you to tick a box. When you confirm, it reads them once more: if something changed meanwhile, nothing is erased and it asks again with the new figures. A folder that holds something you may not erase stays whole; you can still move it to the trash, on Windows only if you may read all of it.
 
 If a disk has no usable trash, CleanX says so and leaves the item in place. It never replaces the trash with a deletion.
 
@@ -73,6 +73,6 @@ Animations follow your desktop's reduced-motion setting when CleanX starts.
 | What you see | What to do |
 |---|---|
 | A disk is missing or slow to appear | A network disk may not be answering. The rest of CleanX keeps working; come back to **Accueil** later, the list is read again each time. |
-| "ce disque n'a pas de corbeille utilisable" | The disk does not allow a trash. Delete the item with your file manager, or choose permanent deletion. |
+| "ce disque n'a pas de corbeille utilisable" | The disk does not allow a trash. Delete the item with your file manager, or choose permanent deletion. On Windows, this also protects a file that is only in OneDrive: choose **Toujours conserver sur cet appareil** in Explorer first. |
 | "une autre fenêtre l'utilise" | Another CleanX window is writing the history. Try again. |
 | "le fichier est endommagé" | The history file is damaged. CleanX still scans and cleans, and does not touch the file. Move it away to start a new one. |

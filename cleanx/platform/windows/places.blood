@@ -1,0 +1,18 @@
+namespace cleanx.platform
+
+priv fn windows_locate(path: [u8]) -> Located needs { cleanx.windows.Calls } fails { std.os.Errno } {
+    let at = path.to_vec()
+    loop {
+        try {
+            let found = cleanx.windows.locate(at)?
+            if at.len() == path.len() { return Located { path: found.path.clone(), id: .Some(windows_id(found.stat)) } }
+            let missing = path[at.len()..]
+            while missing.len() > 0 && missing[0] == '/' { missing = missing[1..] }
+            return Located { path: join_bytes(found.path, missing), id: .None }
+        } catch {
+            std.os.Errno { code } => if code != std.os.ENOENT && code != std.os.ENOTDIR { fail std.os.Errno { code } }
+        }
+        let .Some(folder) = above(.Windows, at) else { fail std.os.Errno { code: std.os.ENOENT } }
+        at = folder
+    }
+}

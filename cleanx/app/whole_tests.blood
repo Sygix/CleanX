@@ -17,10 +17,11 @@ priv fn refused_names(s: State) -> Vec<str> {
 }
 
 bundle Everything = {
-    RealDisk, cleanx.platform.Rights.Live, std.sys.Process.Test, NoAdministrator, cleanx.platform.Mounts.Live, cleanx.platform.Places.Live,
+    RealDisk, cleanx.platform.Rights.Live, std.sys.Process.Test, HostWindow, NoAdministrator, cleanx.platform.Mounts.Live, cleanx.platform.Places.Live,
     cleanx.platform.Remover.Live
 }
 
+@target(os: "linux")
 test "nothing of a folder that cannot be erased whole is touched, and the others go" {
     provide { Everything } {
         if std.os.current_euid() == .Some(0) { return }
@@ -65,7 +66,7 @@ test "nothing of a folder that cannot be erased whole is touched, and the others
 priv fn reviewed(mut rig: Rig, root: str, names: [str])
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks, HostWindow
     }
 {
     scan_of(mut rig, std.bytes.of_str(root))
@@ -75,6 +76,7 @@ priv fn reviewed(mut rig: Rig, root: str, names: [str])
     settle(mut rig)
 }
 
+@target(os: "linux")
 test "what arrives while the question is open is announced before anything goes" {
     provide { Everything } {
         let tmp = std.r#test.TempDir.with_prefix("whole")?
@@ -104,6 +106,7 @@ test "what arrives while the question is open is announced before anything goes"
     }
 }
 
+@target(os: "linux")
 test "stopping the look that follows the confirmation erases nothing, even when its answer comes late" {
     provide { Everything } {
         let tmp = std.r#test.TempDir.with_prefix("whole")?
@@ -126,6 +129,7 @@ test "stopping the look that follows the confirmation erases nothing, even when 
     }
 }
 
+@target(os: "linux")
 test "what cannot be erased for good can still go to the trash" {
     provide { Everything } {
         if std.os.current_euid() == .Some(0) { return }

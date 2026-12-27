@@ -33,7 +33,7 @@ priv fn browsing() -> Rig {
     rig
 }
 
-priv fn target(rig: Rig) -> str { if rig.state.home.browser is .Some(browser) { shown(browser.target()) } else { "" } }
+priv fn target(rig: Rig) -> str { if rig.state.home.browser is .Some(browser) { shown(browser.target(rig.state.os)) } else { "" } }
 
 priv fn move_by(mut rig: Rig, side: Side, at: u64, event: cleanx.look.FolderEvent) {
     send(mut rig, .Folder { side, at, event })
@@ -86,6 +86,26 @@ test "a locked folder can be chosen, so that access can be asked for" {
     let request = rig.state.last_ticket
     tell(mut rig, .Folder { request, found: .Err(.Denied) })
     assert target(rig) == "/root" && rig.state.home.browser is .Some(browser) && browser.here.folders is .Failed(.Denied)
+}
+
+test "on Windows the chooser starts at the top of the disk, writes backslashes and offers the disk by its letter" {
+    let state = State.new(.None)
+    state.os = .Windows
+    let rig = Rig { state }
+    let tree: Vec<(str, Vec<str>)> = [("C:/", ["Users"]), ("C:/Users", ["me"]), ("C:/Users/me", [])]
+    send(mut rig, .Browse)
+    answer_folders(mut rig, tree)
+    assert rig.state.home.browser is .Some(first) && first.text == "C:\\" && first.beside is .None && folder_name(first.here.at) == "Disque C:"
+    send(mut rig, .TypeFolder { text: "C:\\Users\\me" })
+    send(mut rig, .FolderDue { request: rig.state.last_ticket })
+    answer_folders(mut rig, tree)
+    assert target(rig) == "C:/Users/me"
+    move_by(mut rig, .Beside, 0, .Out)
+    assert rig.state.home.browser is .Some(last) && last.text == "C:\\Users"
+    let space = cleanx.platform.Space { total: 9, used: 4, available: 5 }
+    rig.state.personal = .Some(b"C:/Users/me")
+    rig.state.home.volumes = .Ready([cleanx.platform.Volume { mount_point: b"C:/", fs: "NTFS", kind: .Local, group: "c", space }])
+    assert [place.label.clone() for place in shortcuts(rig.state)] == ["Dossier personnel", "Disque C:"]
 }
 
 test "the chooser opens on the list, follows the arrows, and Escape gives the focus back" {

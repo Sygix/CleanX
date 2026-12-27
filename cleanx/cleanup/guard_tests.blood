@@ -25,7 +25,7 @@ priv fn read_for(tree: cleanx.core.Tree) -> Guard
     needs { cleanx.platform.Mounts, cleanx.platform.Places }
     fails { GuardError }
 {
-    Guard.read(tree.path(cleanx.core.ROOT), b"/home/me", [b"/home/me/Trash"], b"/home/me/cleanx")?
+    Guard.read(.Linux, tree.path(cleanx.core.ROOT), b"/home/me", [b"/home/me/Trash"], b"/home/me/cleanx")?
 }
 
 priv fn answer(built: Built, at: u64, guard: Guard) -> Option<Refusal> {
@@ -104,6 +104,13 @@ test "a guard is not built when a place or the mounts cannot be read" {
     }
     provide { NoMounts, cleanx.platform.Places.Memory([]) } {
         assert (try read_for(built.tree)).err() == .Some(.MountsUnreadable(.Malformed))
+    }
+}
+
+test "the paths of another system give no guard" {
+    provide { cleanx.platform.Mounts.Memory([]), cleanx.platform.Places.Memory([]) } {
+        assert (try Guard.read(.Windows, b"/data", b"/home/me", [], b"/home/me/cleanx")).err() == .Some(.Unclear(b"/home/me"))
+        assert (try Guard.read(.Linux, b"C:/data", b"C:/Users/me", [], b"C:/Users/me/cleanx")).err() == .Some(.Unclear(b"C:/Users/me"))
     }
 }
 

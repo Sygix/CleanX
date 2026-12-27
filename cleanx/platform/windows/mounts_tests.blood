@@ -1,0 +1,7 @@
+namespace cleanx.platform
+
+test "only the folders above a mounted disk hold it, whatever the case" {
+    let points = [b"C:/".to_vec(), b"D:/".to_vec(), b"C:/Data/Disk".to_vec()]
+    for path in [b"C:/Data".to_vec(), b"c:/data/disk".to_vec(), b"C:/DATA/DISK".to_vec(), b"C:/".to_vec()] { assert holds_mount(points, path) }
+    for path in [b"C:/Dat".to_vec(), b"C:/Data/Disk/film".to_vec(), b"C:/Data/Disks".to_vec(), b"E:/Data".to_vec()] { assert !holds_mount(points, path) }
+}

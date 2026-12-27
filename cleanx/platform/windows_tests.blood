@@ -1,0 +1,189 @@
+namespace cleanx.platform
+
+priv bundle WindowsDisk = {
+    std.sys.Host, std.sys.SystemProcess, std.os.Libc, PlatformSys, cleanx.windows.Calls, Volumes.Live, Mounts.Live, Places.Live, Rights.Live
+}
+
+priv fn shell(line: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let command = std.sys.command("powershell.exe")
+    for word in ["-NoProfile", "-NonInteractive", "-Command", "$$ErrorActionPreference = 'Stop'; $line"] { std.sys.arg(mut command, word) }
+    std.sys.Process.run(command)?.stdout
+}
+
+priv fn chosen(path: str) -> (Vec<u8>, Expected) needs { Places } fails { NotFound, PlatformError } {
+    let found = Places.locate(std.bytes.of_str(path))?
+    let .Some(id) = found.id else { fail NotFound {} }
+    (found.path, id)
+}
+
+priv fn recycled(path: str) -> Result<Trashed, EntryError> needs { Places, Trash } fails { NotFound, PlatformError } {
+    let (at, expect) = chosen(path)?
+    try Trash.put(at, expect)
+}
+
+@target(os: "windows")
+test "every Windows disk is a mount point, and a place is located by its real name" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let mounts = Mounts.all()?
+            for volume in Volumes.list()? { assert mounts.contains(volume.mount_point) && volume.space.used <= volume.space.total }
+            assert mounts.contains(b"C:/".to_vec())
+            assert chosen("c:/windows/system32")?.0.view_of().starts_with(b"C:/Windows/")
+            assert Places.locate(b"C:/Windows/nothing here/at all")? == Located { path: b"C:/Windows/nothing here/at all", id: .None }
+        }
+    }
+}
+
+@target(os: "windows")
+test "a Windows place reached through a junction gives its real path, and a circle of junctions is an error" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let tmp = std.r#test.TempDir.with_prefix("places")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            std.sys.Fs.make_dir_all(tmp.join("real/inside")?)?
+            let _ = shell("""
+                Set-Location -LiteralPath '${tmp.path()}'
+                cmd /c 'mklink /J link real & mklink /J one two & mklink /J two one' | Out-Null
+                """)?
+            assert chosen(tmp.join("link/inside")?)? == chosen(tmp.join("real/inside")?)?
+            assert (try Places.locate(std.bytes.of_str(tmp.join("one")?))).err() == .Some(.Os(std.os.ELOOP))
+        }
+    }
+}
+
+@target(os: "windows")
+@tag("administrator")
+test "a disk mounted on a Windows folder can be cleaned, and the folder that holds it cannot" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk, Trash.Live(.Usual { home: .None }), Remover.Live } {
+            let tmp = std.r#test.TempDir.with_prefix("mounted")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            std.sys.Fs.make_dir_all(tmp.join("holder/disk")?)?
+            let (point, file) = (tmp.join("holder/disk")?, tmp.join("disk.vhd")?)
+            std.sys.write_text(tmp.join("attach")?, """
+                create vdisk file="$file" maximum=64 type=expandable
+                attach vdisk
+                create partition primary
+                format fs=ntfs quick
+                remove all noerr
+                assign mount="$point"
+                """)?
+            std.sys.write_text(tmp.join("detach")?, """
+                select vdisk file="$file"
+                detach vdisk
+                """)?
+            defer { let _: Option<str> = try shell("mountvol '$point' /D; diskpart /s '${tmp.join("detach")?}' | Out-Null") }
+            let _ = shell("diskpart /s '${tmp.join("attach")?}' | Out-Null; if ($$LASTEXITCODE) { exit 1 }")?
+            std.sys.Fs.make_dir_all("$point/old/inner")?
+            for name in ["old/inner/f", "note"] { std.sys.write_text("$point/$name", "text")? }
+            let (holder, holder_id) = chosen(tmp.join("holder")?)?
+            let mounted = [std.text.from_utf8_lossy(one) for one in Mounts.all()? if std.text.from_utf8_lossy(one).contains("holder")]
+            assert mounted == [std.text.from_utf8_lossy(join_bytes(holder, b"disk"))]
+            for name in ["old", "note"] {
+                let (at, expect) = chosen("$point/$name")?
+                assert std.text.from_utf8_lossy(at).ends_with("/holder/disk/$name")
+                assert Rights.may_part(at, expect, .Erased)?
+                let report = RemoveReport.new()
+                Remover.remove(at, expect, mut report)?
+                assert report.failed == 0 && !std.sys.Fs.exists("$point/$name")?
+            }
+            let report = RemoveReport.new()
+            assert (try Remover.remove(holder, holder_id, mut report)).err() == .Some(.HoldsMount)
+            assert (try Trash.put(holder, holder_id)).err() == .Some(.HoldsMount)
+        }
+    }
+}
+
+@target(os: "windows")
+test "an entry whose removal is denied may not leave its Windows folder" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let tmp = std.r#test.TempDir.with_prefix("rights")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            std.sys.Fs.make_dir_all(tmp.join("closed")?)?
+            for file in ["closed/held", "free"] { std.sys.write_text(tmp.join(file)?, "text")? }
+            let _ = shell("""
+                Set-Location -LiteralPath '${tmp.path()}'
+                icacls closed /deny '*S-1-1-0:(DC)' | Out-Null; icacls closed\\held /deny '*S-1-1-0:(DE)' | Out-Null
+                """)?
+            let (held, held_id) = chosen(tmp.join("closed/held")?)?
+            let (free, free_id) = chosen(tmp.join("free")?)?
+            let answers = (Rights.may_part(held, held_id, .Moved)?, Rights.may_part(free, free_id, .Moved)?)
+            let replaced = try Rights.may_part(free, held_id, .Moved)
+            let _ = shell("""
+                Set-Location -LiteralPath '${tmp.path()}'
+                foreach ($$at in 'closed', 'closed\\held') { icacls $$at /remove:d '*S-1-1-0' | Out-Null }
+                """)?
+            assert answers == (false, true) && replaced is .Err(.Changed)
+        }
+    }
+}
+
+@target(os: "windows")
+@tag("administrator")
+test "an entry on a network disk is refused by the Recycle Bin and stays in place" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk, Trash.Live(.Usual { home: .None }) } {
+            let tmp = std.r#test.TempDir.with_prefix("shared")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            std.sys.write_text(tmp.join("note")?, "text")?
+            let local = std.text.from_utf8_lossy(chosen(tmp.path())?.0)
+            let share = "\\\\localhost\\${local[..1]}$$"
+            let drive = std.text.trim(shell("""
+                $$free = 90..68 | ForEach-Object { "$$([char]$$_):" } | Where-Object { -not (Test-Path "$$_\\") } | Select-Object -First 1
+                net use $$free '$share' /persistent:no | Out-Null; if ($$LASTEXITCODE) { exit 1 }; $$free
+                """)?)
+            defer { let _: Option<str> = try shell("net use $drive /delete /y | Out-Null") }
+            for top in [drive.clone(), "//localhost/${local[..1]}$$"] {
+                let mapped = "$top${local[2..]}/note"
+                assert chosen(mapped)?.0.view_of().starts_with(top[..2])
+                assert recycled(mapped)? is .Err(.Unsupported)
+            }
+            assert std.sys.Fs.read_text(tmp.join("note")?)? == "text"
+        }
+    }
+}
+
+priv const CLOUD: str = """
+    using System; using System.Runtime.InteropServices;
+    public static class Cloud {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct Provider { public uint Size; public string Name, Version; public IntPtr Root; public uint RootSize; public IntPtr File; public uint FileSize; public Guid Id; }
+        [StructLayout(LayoutKind.Sequential)] public struct Policies { public uint Size; public ushort Hydration, HydrationMore, Population, PopulationMore; public uint InSync, HardLink, Management; }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct Entry { public string Name; public long Created, Accessed, Written, Changed; public uint Attributes; public long Size; public IntPtr File; public uint FileSize, Flags; public int Result; public long Usn; }
+        [DllImport("cldapi.dll", CharSet = CharSet.Unicode, PreserveSig = false)] static extern void CfRegisterSyncRoot(string path, ref Provider provider, ref Policies policies, uint flags);
+        [DllImport("cldapi.dll", CharSet = CharSet.Unicode, PreserveSig = false)] static extern void CfCreatePlaceholders(string path, [In, Out] Entry[] entries, uint count, uint flags, out uint done);
+        [DllImport("cldapi.dll", CharSet = CharSet.Unicode, PreserveSig = false)] public static extern void CfUnregisterSyncRoot(string path);
+        public static void Fill(string root, string folder, string name) {
+            var provider = new Provider { Name = "CleanX tests", Version = "1", Id = Guid.NewGuid() }; provider.Size = (uint)Marshal.SizeOf(provider);
+            var policies = new Policies { Hydration = 2, Population = 3 }; policies.Size = (uint)Marshal.SizeOf(policies);
+            CfRegisterSyncRoot(root, ref provider, ref policies, 0);
+            var entries = new[] { new Entry { Name = name, Attributes = 128, Size = 5000, File = Marshal.StringToHGlobalUni(name), FileSize = 2, Flags = 2 } };
+            uint done; CfCreatePlaceholders(folder, entries, 1, 0, out done);
+        }
+    }
+    """
+
+@target(os: "windows")
+test "what is only online is refused by the Recycle Bin, and what is on the disk is not" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk, Trash.Live(.Usual { home: .None }) } {
+            let tmp = std.r#test.TempDir.with_prefix("cloud")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            for folder in ["drive/album/inner", "drive/papers", "tape"] { std.sys.Fs.make_dir_all(tmp.join(folder)?)? }
+            for file in ["drive/album/here", "drive/papers/here", "tape/far"] { std.sys.write_text(tmp.join(file)?, "text")? }
+            std.sys.write_text(tmp.join("cloud.cs")?, CLOUD)?
+            let cloud = "Add-Type -Path '${tmp.join("cloud.cs")?}'"
+            let root = std.text.replace(tmp.join("drive")?, "/", "\\")
+            let _ = shell("$cloud; [Cloud]::Fill('$root', '$root\\album\\inner', 'far'); attrib +O '${tmp.join("tape/far")?}'")?
+            defer { let _: Option<str> = try shell("$cloud; [Cloud]::CfUnregisterSyncRoot('$root')") }
+            for name in ["drive/album/inner/far", "drive/album", "tape/far", "tape"] {
+                assert recycled(tmp.join(name)?)? is .Err(.Unsupported)
+                assert std.sys.Fs.exists(tmp.join(name)?)?
+            }
+            for name in ["drive/album/here", "drive/papers"] {
+                assert recycled(tmp.join(name)?)?.is_ok()
+                assert !std.sys.Fs.exists(tmp.join(name)?)?
+            }
+        }
+    }
+}

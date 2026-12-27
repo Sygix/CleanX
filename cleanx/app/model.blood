@@ -243,6 +243,7 @@ pub struct State {
     pub clearing: bool = false
     pub showing_gaps: bool = false
     pub motion: ui.MotionPref = .Full
+    pub os: std.os.Os = .Linux
     pub lent: Option<u64> = .None
     pub notices: Vec<Notice> = []
     pub arrivals: u64 = 0

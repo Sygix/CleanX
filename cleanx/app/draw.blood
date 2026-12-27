@@ -58,7 +58,7 @@ priv fn draw_notices(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     for at in 0..s.notices.len() {
         v.stack_at("notice", at, ui.Box { h: .Fixed(BANNER_H) }) { mut v =>
             let close = cleanx.look.Action { label: "Fermer", msg: Msg.DismissNotice { at }, variant: .Ghost }
-            cleanx.look.banner(mut v, "banner", notice_banner(s.notices[at], s.personal), .Some(close), look)
+            cleanx.look.banner(mut v, "banner", notice_banner(s.os, s.notices[at], s.personal), .Some(close), look)
         }
     }
     if !s.responsive {

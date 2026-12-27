@@ -40,7 +40,7 @@ priv fn windows_volume(root: str) -> Option<Volume> needs { PlatformSys } {
         let flags: u32 = 0
         let known = PlatformSys.volume_information(wide, mut label, 261, mut serial, mut name_max, mut flags, mut fs, 261) != 0
         .Some(Volume {
-            mount_point: with_slashes(std.bytes.of_str(root))
+            mount_point: with_slashes(.Windows, std.bytes.of_str(root))
             fs: [u.to_u8() for u in fs if u > 0 && u < 128].to_str() ?? ""
             kind
             group: if known { "$serial" } else { root.clone() }

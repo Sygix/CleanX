@@ -31,11 +31,10 @@ $bash = "$env:ProgramFiles\Git\bin\bash.exe"
 
 if ($Task -eq 'test') {
     $failed = @()
-    foreach ($package in 'cleanup/live', 'core', 'history', 'look') {
+    foreach ($package in 'windows', 'core', 'platform', 'scan', 'cleanup', 'cleanup/live', 'history', 'look', 'look/gallery', 'app', 'app/tour') {
         if ($Part -and (Get-Part $package) -ne $Part) { continue }
         Write-Host "== $package"
-        $only = if ($package -eq 'cleanup/live') { @('-k', 'Windows') } else { @() }
-        try { blood test "cleanx/$package" @only --show-output } catch { $failed += $package }
+        try { blood test "cleanx/$package" --show-output } catch { $failed += $package }
     }
     if ($failed) { throw "tests failed: $($failed -join ', ')" }
 } else {

@@ -21,6 +21,7 @@ priv fn open_folder(path: str) -> std.os.DirFd needs { std.os.Libc } fails { std
     std.os.DirFd.open_dir_bytes(std.bytes.of_str(path))?
 }
 
+@target(os: "linux")
 test "folders closed on a real disk are read once they are allowed, and only if they are the same" {
     provide { LiveDisk } {
         if std.os.current_euid() == .Some(0) { return }

@@ -36,9 +36,16 @@ test "a small system disk is still shown, and an unknown personal folder hides n
 test "a folder whose name starts like another is not inside it" {
     let volumes = [mounted("/", 90 * GO, "a", .Local), mounted("/home", 90 * GO, "b", .Local)]
     assert volume_holding(volumes, b"/homework") == .Some(0) && volume_holding(volumes, b"/home/") == .Some(1)
-    assert place_name(.Some(b"/home/me"), b"/home/me") == "Dossier personnel"
-    assert place_name(.Some(b"/home/me"), b"/home/me/Images/2025") == "Images/2025"
-    assert place_name(.Some(b"/home/me"), b"/home/meme") == "/home/meme" && place_name(.None, b"/") == "Système"
+    assert place_name(.Linux, .Some(b"/home/me"), b"/home/me") == "Dossier personnel"
+    assert place_name(.Linux, .Some(b"/home/me"), b"/home/me/Images/2025") == "Images/2025"
+    assert place_name(.Linux, .Some(b"/home/me"), b"/home/meme") == "/home/meme" && place_name(.Linux, .None, b"/") == "Système"
+}
+
+test "a Windows disk is named by its letter and a path is shown with backslashes" {
+    assert volume_name(b"C:/") == "Disque C:" && is_drive(b"d:/")
+    for path in [b"C:".to_vec(), b"C:/Users".to_vec(), b"//x".to_vec(), b"/".to_vec(), b"ab/".to_vec()] { assert !is_drive(path) }
+    assert place_name(.Windows, .Some(b"C:/Users/me"), b"C:/Users/me/Images/2025") == "Images\\2025"
+    assert place_name(.Windows, .Some(b"C:/Users/me"), b"D:/Jeux/un") == "D:\\Jeux\\un" && place_name(.Windows, .None, b"D:/") == "Disque D:"
 }
 
 priv fn scan_event(path: str, outcome: cleanx.history.ScanOutcome) -> PastEvent {

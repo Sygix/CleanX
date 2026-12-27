@@ -53,7 +53,7 @@ test "a folder that cannot be scanned says why and leaves the previous result" {
             settle(mut rig)
         }
     }
-    let told = notice_banner(rig.state.notices[0], rig.state.personal)
+    let told = notice_banner(.Linux, rig.state.notices[0], rig.state.personal)
     assert told.title == "« /secret » n’a pas pu être analysé" && told.detail == "Ce dossier n’existe pas."
     assert total(rig.state) == 5320 && rig.state.screen == .Analysis
 }
@@ -95,7 +95,7 @@ test "a folder erased only in part stays in the tree and leads to an offer to sc
         settle(mut rig)
         let .Finished { report, stale, .. } = rig.state.cleanup else { assert false; return }
         assert stale.folders == [b"/data/films".to_vec()] && stale.root == b"/data"
-        assert outcome_text(report.entries[0]).contains("erreur 13") && total(rig.state) == 5320
+        assert outcome_text(.Linux, report.entries[0]).contains("erreur 13") && total(rig.state) == 5320
         send(mut rig, .Rescan)
         assert rig.state.job is .Scanning(_)
     }

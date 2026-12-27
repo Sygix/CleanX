@@ -55,6 +55,7 @@ test "paths that are relative, climb or name no entry are refused" {
     assert leaf_of(place).eq(b"b")
 }
 
+@target(os: "linux")
 test "a mount point and a folder that contains one are refused" {
     provide { TestDisk } {
         assert (try refuse_mounts(b"/proc")).err() == .Some(.HoldsMount)
@@ -63,6 +64,7 @@ test "a mount point and a folder that contains one are refused" {
     }
 }
 
+@target(os: "linux")
 test "every volume is a mount point with coherent space" {
     provide { TestDisk, Volumes.Live, Mounts.Live } {
         let points = Mounts.all()?

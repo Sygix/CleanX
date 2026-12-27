@@ -36,7 +36,7 @@ priv fn draw_beginning(s: State, path: [u8], progress: cleanx.look.ScanProgress,
         v.decorative()
         v.row("body", ui.Box { h: .Fixed(shape.body_h), gap: COLUMN_GAP, align: .Start }) { mut v =>
             v.row("files", ui.Box { w: .Fixed(shape.list_w), h: .Fixed(TOOLS_H), align: .Center }) { mut v =>
-                cleanx.look.fitted_words(mut v, "name", place_name(s.personal, path), cleanx.look.Words { variant: .Strong }, shape.rows_w, look)
+                cleanx.look.fitted_words(mut v, "name", place_name(s.os, s.personal, path), cleanx.look.Words { variant: .Strong }, shape.rows_w, look)
             }
             v.col("side", part(shape.side_w, shape.body_h)) { mut v => cleanx.look.scan_progress(mut v, "scan", progress, shape.side_w, look, .Some(.Cancel)) }
         }

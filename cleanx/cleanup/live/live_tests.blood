@@ -26,9 +26,10 @@ priv fn plan_all(base: str, tree: cleanx.core.Tree) -> cleanx.cleanup.Plan
     let trash = std.bytes.of_str(std.path.join(base, "Trash"))
     let home = std.bytes.of_str(std.path.join(base, "home"))
     let data = std.bytes.of_str(std.path.join(base, "own"))
-    cleanx.cleanup.plan(tree, ids, cleanx.cleanup.Guard.read(tree.path(cleanx.core.ROOT), home, [trash], data)?)
+    cleanx.cleanup.plan(tree, ids, cleanx.cleanup.Guard.read(std.os.target(), tree.path(cleanx.core.ROOT), home, [trash], data)?)
 }
 
+@target(os: "linux")
 test "real entries move to the trash with their content and the rest stays" {
     provide { RealDisk } {
         let tmp = std.r#test.TempDir.with_prefix("cleanup")?
@@ -56,6 +57,7 @@ test "real entries move to the trash with their content and the rest stays" {
     }
 }
 
+@target(os: "linux")
 test "a real deletion frees only what no other link keeps and leaves a replaced entry alone" {
     provide { RealDisk } {
         let tmp = std.r#test.TempDir.with_prefix("cleanup")?
@@ -85,6 +87,7 @@ test "a real deletion frees only what no other link keeps and leaves a replaced 
     }
 }
 
+@target(os: "linux")
 test "a folder that keeps a locked part is partly deleted and must be scanned again" {
     provide { RealDisk } {
         if std.os.current_euid() == .Some(0) { return }
@@ -110,6 +113,7 @@ test "a folder that keeps a locked part is partly deleted and must be scanned ag
     }
 }
 
+@target(os: "linux")
 test "a real home given through a link is protected and its contents are not" {
     provide { RealDisk } {
         let tmp = std.r#test.TempDir.with_prefix("cleanup")?
@@ -125,7 +129,7 @@ test "a real home given through a link is protected and its contents are not" {
             let ids = [id for id in tree.children(cleanx.core.ROOT)]
             let home = std.bytes.of_str(tmp.join("home")?)
             let data = std.bytes.of_str(tmp.join("own")?)
-            let planned = cleanx.cleanup.plan(tree, ids, cleanx.cleanup.Guard.read(tree.path(cleanx.core.ROOT), home, [], data)?)
+            let planned = cleanx.cleanup.plan(tree, ids, cleanx.cleanup.Guard.read(std.os.target(), tree.path(cleanx.core.ROOT), home, [], data)?)
             let report = cleanx.cleanup.execute(planned, .Permanent, cleanx.cleanup.Progress.new())
             assert report.gone().len() == 1
         }
@@ -133,6 +137,7 @@ test "a real home given through a link is protected and its contents are not" {
     }
 }
 
+@target(os: "linux")
 test "a home replaced after the plan stops the cleanup" {
     provide { RealDisk } {
         let tmp = std.r#test.TempDir.with_prefix("cleanup")?

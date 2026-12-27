@@ -21,7 +21,7 @@ priv fn read_request(args: [str]) -> Request {
     request
 }
 
-priv fn visit(request: Request) -> cleanx.app.State needs { std.sys.Clock, std.tasks.Tasks } {
+priv fn visit(request: Request) -> cleanx.app.State needs { std.sys.Clock, std.tasks.Tasks, cleanx.app.HostWindow } {
     let behind = opened_folders("/home/camille")
     let disk = invented_disk("/home/camille")
     if request.stop is .Partial | .Gaps | .Asked | .Reading | .Read { close_folders(mut disk, "/home/camille") }
@@ -45,7 +45,7 @@ priv fn visit(request: Request) -> cleanx.app.State needs { std.sys.Clock, std.t
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, cleanx.app.HostWindow } {
         let request = read_request(std.os.args())
         show(visit(request), request)
     }

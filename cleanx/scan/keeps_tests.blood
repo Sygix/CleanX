@@ -66,6 +66,7 @@ test "a shared folder keeps the entries of others, and a frozen one keeps everyt
     }
 }
 
+@target(os: "linux")
 test "a folder of a real disk that cannot be changed is seen before anything is erased" {
     provide { LiveDisk } {
         if std.os.current_euid() == .Some(0) { return }

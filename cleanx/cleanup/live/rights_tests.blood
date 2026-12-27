@@ -22,6 +22,7 @@ priv fn close_all(move handles: Vec<std.os.DirFd>) needs { std.os.Libc } {
     handles.drain_with { move h => std.os.DirFd.close_quiet(move h) }
 }
 
+@target(os: "linux")
 test "a folder is refused before anything is erased when it could not be erased whole" {
     provide { Everything } {
         if std.os.current_euid() == .Some(0) { return }

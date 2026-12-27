@@ -21,6 +21,7 @@ priv fn populate(dir: [u8], depth: u64, outside: str) -> u64 needs { std.os.Libc
     made
 }
 
+@target(os: "linux")
 test "removing a folder deletes and counts everything inside and nothing outside" {
     provide { TestDisk } {
         let tmp = std.r#test.TempDir.with_prefix("remove")?
@@ -40,6 +41,7 @@ test "removing a folder deletes and counts everything inside and nothing outside
     }
 }
 
+@target(os: "linux")
 test "removing a link leaves its target alone" {
     provide { TestDisk } {
         let tmp = std.r#test.TempDir.with_prefix("remove")?
@@ -57,6 +59,7 @@ test "removing a link leaves its target alone" {
     }
 }
 
+@target(os: "linux")
 test "what cannot be removed stays at its original path and is reported" {
     provide { TestDisk } {
         if !permissions_apply() { return }
@@ -97,6 +100,7 @@ test "what cannot be removed stays at its original path and is reported" {
     }
 }
 
+@target(os: "linux")
 test "a hard-linked file counts as freed only when its last link goes" {
     provide { TestDisk } {
         let tmp = std.r#test.TempDir.with_prefix("remove")?
@@ -119,6 +123,7 @@ test "a hard-linked file counts as freed only when its last link goes" {
     }
 }
 
+@target(os: "linux")
 test "folders nested deeper than any path limit or handle limit are removed" {
     provide { TestDisk } {
         let tmp = std.r#test.TempDir.with_prefix("remove")?
@@ -138,6 +143,7 @@ test "folders nested deeper than any path limit or handle limit are removed" {
     }
 }
 
+@target(os: "linux")
 test "an entry replaced before removal is not removed" {
     provide { TestDisk } {
         let tmp = std.r#test.TempDir.with_prefix("remove")?
@@ -166,6 +172,7 @@ test "an entry replaced before removal is not removed" {
     }
 }
 
+@target(os: "linux")
 test "a read-only parent keeps the entry in place" {
     provide { TestDisk } {
         if !permissions_apply() { return }
