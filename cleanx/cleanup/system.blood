@@ -19,13 +19,13 @@ priv const MACOS_OPEN: [str; 8] = [
     "/users", "/volumes"
 ]
 
-priv const WINDOWS_CLOSED: [str; 15] = [
-    "/$$recycle.bin", "/boot", "/bootmgr", "/documents and settings", "/efi", "/hiberfil.sys", "/pagefile.sys"
-    "/program files", "/program files (x86)", "/programdata", "/recovery", "/swapfile.sys"
-    "/system volume information", "/users/default", "/windows"
+priv const WINDOWS_CLOSED: [str; 20] = [
+    "/$$recycle.bin", "/$$winreagent", "/boot", "/bootmgr", "/bootnxt", "/config.msi", "/documents and settings", "/efi"
+    "/hiberfil.sys", "/pagefile.sys", "/program files", "/program files (x86)", "/programdata", "/recovery", "/swapfile.sys"
+    "/system volume information", "/users/all users", "/users/default", "/users/default user", "/windows"
 ]
 
-priv const WINDOWS_OPEN: [str; 2] = ["/users", "/windows/temp"]
+priv const WINDOWS_OPEN: [str; 3] = ["/users", "/users/public", "/windows/temp"]
 
 priv const WINDOWS_LANDMARKS: [str; 5] = ["Program Files", "Program Files (x86)", "ProgramData", "Users", "Windows"]
 

@@ -48,10 +48,11 @@ test "Windows system folders are refused on every drive and with either separato
         "C:\\", "D:", "c:\\windows", "C:\\Windows/System32", "D:\\Program Files\\x", "C:\\Program Files (x86)", "C:\\ProgramData\\x"
         "C:\\Users", "C:/Users/Me", "C:\\Users\\Default\\x", "D:\\$$Recycle.Bin\\S-1", "C:\\pagefile.sys", "\\\\?\\C:\\Windows\\x"
         "C:\\Windows\\Temp", "C:\\Users\\me\\AppData", "C:\\Users\\me\\AppData\\Local\\CleanX\\db", "\\\\server\\share\\x", "Users\\me", "C:\\a\\..\\Windows"
+        "C:\\Users\\All Users", "C:\\Users\\Default User", "C:\\Users\\Public", "C:\\Documents and Settings", "C:\\Config.Msi", "C:\\$$WinREAgent"
     ] {
         assert refused_on(.Windows, path)
     }
-    for path in ["C:\\Users\\me\\Downloads", "C:\\Windows\\Temp\\x", "D:\\games", "C:\\Windows.old", "\\\\?\\C:\\Users\\me\\Videos"] {
+    for path in ["C:\\Users\\me\\Downloads", "C:\\Windows\\Temp\\x", "D:\\games", "C:\\Windows.old", "\\\\?\\C:\\Users\\me\\Videos", "C:\\Users\\Public\\Videos\\film"] {
         assert !refused_on(.Windows, path)
     }
 }
