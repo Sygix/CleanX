@@ -405,11 +405,15 @@ int32_t cleanx_win_open(int32_t parent, const uint8_t *name, size_t len, uint32_
 
 void cleanx_win_close(int32_t entry) { CloseHandle(cx_handle(entry)); }
 
-static bool may_remove_children(HANDLE folder) {
+HANDLE cx_reopen(HANDLE entry, ACCESS_MASK access) {
     HANDLE h = NULL;
-    if (!NT_SUCCESS(open_below(folder, L"", 0, FILE_DELETE_CHILD, &h))) return false;
-    CloseHandle(h);
-    return true;
+    return NT_SUCCESS(open_below(entry, L"", 0, access, &h)) ? h : NULL;
+}
+
+static bool may_remove_children(HANDLE folder) {
+    HANDLE h = cx_reopen(folder, FILE_DELETE_CHILD);
+    if (h) CloseHandle(h);
+    return h != NULL;
 }
 
 static bool may_remove(HANDLE folder, const FILE_ID_BOTH_DIR_INFO *found) {

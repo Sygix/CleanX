@@ -128,8 +128,8 @@ static int64_t size_of(HANDLE item) {
     FILE_STANDARD_INFO info;
     if (!GetFileInformationByHandleEx(item, FileStandardInfo, &info, sizeof info)) return 0;
     if (!info.Directory) return info.EndOfFile.QuadPart;
-    HANDLE folder = ReOpenFile(item, FILE_LIST_DIRECTORY | SYNCHRONIZE, SHARE_ALL, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
-    if (folder == INVALID_HANDLE_VALUE) return 0;
+    HANDLE folder = cx_reopen(item, FILE_LIST_DIRECTORY);
+    if (!folder) return 0;
     int64_t total = size_below(folder, 0);
     CloseHandle(folder);
     return total;

@@ -8,7 +8,11 @@ priv bundle WindowsDisk = {
 priv fn is_windows() -> bool { std.os.target() is .Windows }
 
 priv fn shell(line: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
-    std.sys.Process.run(std.sys.argv_command(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $line"]))?.stdout
+    let command = std.sys.command("powershell.exe")
+    for word in ["-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $line"] {
+        std.sys.arg(mut command, word)
+    }
+    std.sys.Process.run(command)?.stdout
 }
 
 priv fn scanned(path: str) -> cleanx.core.Tree needs { cleanx.scan.Source, std.tasks.Tasks } fails { NotFound } {
@@ -141,22 +145,28 @@ test "Windows finds in its own bin what CleanX put there, and can restore it" {
     }
 }
 
-test "a bin kept apart on Windows receives the entry and its former place" {
+test "a bin kept apart on Windows receives the entries, their size and their former place" {
     if !is_windows() { return }
     provide { std.Unsafe } {
         provide { WindowsDisk } {
             let tmp = std.r#test.TempDir.with_prefix("apart")?
             defer std.r#test.TempDir.close_quiet(move tmp)
-            std.sys.write_text(tmp.join("note.txt")?, "text")?
+            std.sys.Fs.make_dir_all(tmp.join("books/inner")?)?
+            std.sys.write_text(tmp.join("books/inner/f")?, "cached")?
+            std.sys.write_text(tmp.join("note1")?, "text")?
             let tree = scanned(tmp.path())?
             let bin = cleanx.platform.with_slashes(std.bytes.of_str(tmp.join("own/Trash")?))
             provide { cleanx.platform.Trash.Live(.Only { folder: bin }) } {
-                let report = cleaned(tree, ["note.txt"], .Trash)?
-                let .Trashed { at } = report.entries[0].outcome else { fail NotFound {} }
-                let kept = std.text.from_utf8_lossy(at)
-                assert std.sys.Fs.read_text(kept)? == "text"
-                let notice = std.sys.Fs.read(std.text.replace(kept, "$$R", "$$I"))?
-                assert notice.len() == 28 + 2 * (tree.path(cleanx.core.ROOT).len() + 10) && notice[0] == 2 && notice[8] == 4
+                let report = cleaned(tree, ["books", "note1"], .Trash)?
+                for entry in report.entries {
+                    let .Trashed { at } = entry.outcome else { fail NotFound {} }
+                    let kept = std.text.from_utf8_lossy(at)
+                    let is_folder = entry.item.expect.dir
+                    assert std.sys.Fs.read_text(if is_folder { "$kept/inner/f" } else { kept.clone() })? == (if is_folder { "cached" } else { "text" })
+                    let notice = std.sys.Fs.read(std.text.replace(kept, "$$R", "$$I"))?
+                    assert notice.len() == 28 + 2 * (tree.path(cleanx.core.ROOT).len() + 7)
+                    assert notice[0] == 2 && notice[8] == (if is_folder { 6 } else { 4 })
+                }
             }
         }
     }

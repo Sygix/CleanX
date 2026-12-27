@@ -33,6 +33,7 @@ _Static_assert(sizeof(CxStat) == 48, "cleanx.windows.Stat");
 _Static_assert(sizeof(CxRecord) == 56, "cleanx.windows records");
 
 HANDLE  cx_handle(int32_t raw);
+HANDLE  cx_reopen(HANDLE entry, ACCESS_MASK access);
 int32_t cx_errno(DWORD error);
 int64_t cx_wide(const uint8_t *text, size_t len, WCHAR *out, size_t cap);
 int64_t cx_narrow(const WCHAR *text, size_t len, uint8_t *out, size_t cap);
