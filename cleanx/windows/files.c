@@ -46,6 +46,10 @@ typedef struct {
 typedef NTSTATUS(NTAPI *QueryByName)(POBJECT_ATTRIBUTES, PIO_STATUS_BLOCK, PVOID, ULONG, int);
 
 #ifndef __MINGW32__
+#pragma comment(linker, "/include:memchr")
+#pragma comment(linker, "/include:strstr")
+#pragma comment(linker, "/include:wcschr")
+#pragma comment(linker, "/include:wcsrchr")
 __declspec(dllimport) NTSTATUS NTAPI NtQueryInformationFile(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, int);
 __declspec(dllimport) NTSTATUS NTAPI NtSetInformationFile(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, int);
 #endif
