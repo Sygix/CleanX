@@ -14,6 +14,7 @@ function Set-StaticRuntime {
     New-Item -ItemType Directory $runtime | Out-Null
     Copy-Item "$env:VCToolsInstallDir\lib\x64\libcmt.lib" "$runtime\msvcrt.lib"
     Copy-Item "$env:VCToolsInstallDir\lib\x64\libvcruntime.lib" "$runtime\vcruntime.lib"
+    Copy-Item "$env:UniversalCRTSdkDir\Lib\$env:UCRTVersion\ucrt\x64\ucrt.lib" "$runtime\libucrt.lib"
     $env:LIB = "$runtime;$env:LIB"
 }
 

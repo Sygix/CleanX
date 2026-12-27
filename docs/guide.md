@@ -6,7 +6,7 @@ The interface is in French; this guide gives the French labels.
 
 **Accueil** shows the free space of the disk that holds your personal folder. Press **Analyser mon dossier personnel**, or **Analyser** beside another disk, or **Relancer** beside an earlier scan. Scanning only reads: nothing is changed. **Arrêter** stops at once.
 
-**Choisir un dossier…** opens a list of folders. Click a folder to go into it: its neighbours are on the left, what it contains is on the right. The shortcuts at the top lead to your personal folder, the computer and the other disks. You can also type a path. A lock marks a folder you may not read.
+**Choisir un dossier…** opens a list of folders. Click a folder to go into it: its neighbours are on the left, what it contains is on the right. The shortcuts at the top lead to your personal folder, the computer and the other disks; on Windows, each disk has its letter. You can also type a path. A lock marks a folder you may not read.
 
 Each disk appears once. Small partitions that only start the system, and second views of the same disk, are not listed; the chooser reaches them through **Ordinateur**. Sizes are in Go, Mo and Ko, counted in thousands as on the box of a disk.
 
@@ -23,7 +23,7 @@ A scan stays on the disk it started from. Other disks mounted inside the folder 
 - The colours under the map are kinds of files, with their sizes. Click one to list its largest files; the map dims the rest. Click it again, or its cross above the list, to see every type.
 - The search field looks at the names in this folder and below.
 - What cannot be cleaned has a lock instead of a box, and says why: **Protégé**, **Verrouillé**, **Accès partiel** (a locked folder is inside) or **Autre disque**.
-- Some folders belong to the system or to someone else. **Autoriser…** asks your system for an administrator’s password, then CleanX reads their names and sizes, and nothing more. It never sees the password, and these folders cannot be cleaned.
+- Some folders belong to the system or to someone else. On Linux, **Autoriser…** asks your system for an administrator’s password, then CleanX reads their names and sizes, and nothing more. It never sees the password, and these folders cannot be cleaned.
 - **Se recrée tout seul** marks caches and `node_modules`: programs make them again when they need them. Nothing is ticked in advance.
 
 You can explore while the scan is still running. Sizes then count what was found so far, and three dots mark the folders that are not finished. The boxes appear at the end. On another screen, a small vessel beside **Analyse** shows how far the scan is. If you cancel, this partial view is not kept.
@@ -36,7 +36,7 @@ A file with several names (hard links) is counted once.
 
 Tick files or folders, then press **Vérifier et nettoyer**. **Nettoyage** lists what will go, with the total. Untick what you want to keep. A lock marks what will stay in place, and the line says why.
 
-**Mettre à la corbeille** moves the items to your desktop's trash, where you can restore them. The space is freed only when you empty the trash; **Ouvrir la corbeille** opens it afterwards.
+**Mettre à la corbeille** moves the items to your desktop's trash, or to the Recycle Bin on Windows, where you can restore them. The space is freed only when you empty the trash; **Ouvrir la corbeille** opens it afterwards.
 
 **Supprimer définitivement…** erases for good. CleanX first reads the selected folders again, tells you if something changed since the scan, and asks you to tick a box. When you confirm, it reads them once more: if something changed meanwhile, nothing is erased and it asks again with the new figures. A folder that holds something you may not erase stays whole; you can still move it to the trash.
 
@@ -44,7 +44,7 @@ If a disk has no usable trash, CleanX says so and leaves the item in place. It n
 
 ### What CleanX refuses
 
-- system folders such as `/usr`, `/etc` or `/var` (the contents of `/tmp`, `/var/tmp` and `/var/cache` are allowed)
+- system folders such as `/usr`, `/etc` or `/var` (the contents of `/tmp`, `/var/tmp` and `/var/cache` are allowed), and `Windows`, `Program Files` or `ProgramData` on Windows
 - your home folder itself, and any folder that contains it
 - mounted disks, Btrfs subvolumes, and folders that contain one
 - the trash, and CleanX's own data
@@ -62,7 +62,7 @@ The report gives the total, then only what stayed in place and why. **éléments
 
 ## Your data
 
-CleanX keeps your settings and the last 200 scans and cleanups in `$XDG_DATA_HOME/cleanx`, usually `~/.local/share/cleanx`, readable only by you. **Effacer…** beside **Historique** in **Réglages** removes the history.
+CleanX keeps your settings and the last 200 scans and cleanups in `$XDG_DATA_HOME/cleanx`, usually `~/.local/share/cleanx`, readable only by you. On Windows the folder is `%LOCALAPPDATA%\cleanx`. **Effacer…** beside **Historique** in **Réglages** removes the history.
 
 `cleanx --data FOLDER` uses another folder for that data, and for the trash.
 

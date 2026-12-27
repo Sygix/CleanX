@@ -21,25 +21,31 @@
 
 ## Try it
 
-CleanX runs on Linux and its interface is in French. Download a package from
-[the latest release](https://github.com/Sygix/CleanX/releases/latest): use the
-`.rpm` on Fedora or the `.deb` on Debian 13 or Ubuntu 24.04 and newer. Open the
-file with your software installer, then launch **CleanX** from your applications
-menu. You can also install the downloaded package with `sudo dnf install ./cleanx-*.rpm`
-on Fedora or `sudo apt install ./cleanx_*.deb` on Debian and Ubuntu.
+CleanX runs on Linux and Windows, and its interface is in French. Everything is in
+[the latest release](https://github.com/Sygix/CleanX/releases/latest).
+
+**Windows 10 or 11 (64-bit).** Download the `.zip`, extract it and open
+`CleanX.exe`. There is nothing to install. The program is not signed: if Windows
+shows a blue warning, choose **More info**, then **Run anyway**.
+
+**Linux.** Use the `.rpm` on Fedora or the `.deb` on Debian 13 or Ubuntu 24.04 and
+newer. Open the file with your software installer, then launch **CleanX** from your
+applications menu. You can also install the downloaded package with
+`sudo dnf install ./cleanx-*.rpm` on Fedora or `sudo apt install ./cleanx_*.deb` on
+Debian and Ubuntu.
 
 For portable use, download the **AppImage** from the release, mark it as
 executable and open it. If FUSE is unavailable, pass `--appimage-extract-and-run`.
 The AppImage runs without installation. Use the RPM or DEB for the optional
 **Autoriser…** feature that reads protected folders.
 
-To build from source:
+To build from source on Linux:
 
 1. Install [mise](https://mise.jdx.dev) and the libraries listed in the [developer guide](docs/developers.md#set-up).
 2. Run `mise install`, then `tools/setup.sh`, then `tools/build.sh`.
 3. Start `dist/cleanx`, or `dist/cleanx /a/folder` to scan it at once.
 
-Keep backups. CleanX is young, and so is [Blood](https://github.com/anomalyco/blood), the language it is written in. macOS and Windows are not supported yet.
+Keep backups. CleanX is young, and so is [Blood](https://github.com/anomalyco/blood), the language it is written in. The Windows version is new, and macOS is not supported yet.
 
 [User guide](docs/guide.md) · [Developer guide](docs/developers.md)
 

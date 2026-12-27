@@ -1,6 +1,6 @@
 # CleanX for developers and coding agents
 
-CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.19. Everything below is a contract between packages: change this page in the same commit as the code.
+CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.25. Everything below is a contract between packages: change this page in the same commit as the code.
 
 ## Set up
 
@@ -10,6 +10,8 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.19. Everyth
 4. `. tools/env.sh`, then use `blood`. `tools/check.sh [package...]` checks, lints and tests.
    `tools/build.sh` makes a release build in `dist/`: `cleanx`, `cleanx-reader`, the graphics library and the licences.
 5. `tools/ci.sh` does all of this from nothing in a disposable Fedora 45 container, as GitHub Actions does. It installs packages and creates a user: never run it on your own system. On an Ubuntu host the container needs `--security-opt apparmor=unconfined`: AppArmor refuses paths longer than 8192 bytes, and the tests build longer ones.
+
+Windows: `tools/ci-windows.ps1 -Task test` and `-Task build` do the same work on a clean GitHub Actions `windows-2025` machine, with its Visual Studio Build Tools and LLVM. `tools/build-windows.ps1 OUTPUT` builds `CleanX/CleanX.exe`: it links the C runtime of Visual Studio into the program and refuses a build that would still need its DLL. `tools/open-windows.ps1 PROGRAM OUTPUT` opens the window, scans a small folder, closes it and keeps two captures. On a machine without a graphics card Windows draws it with WARP.
 
 For the Linux installers, run `tools/package-linux.sh rpm VERSION OUTPUT_DIRECTORY`
 with `rpmbuild`, or `tools/package-linux.sh deb VERSION OUTPUT_DIRECTORY` with
@@ -29,8 +31,9 @@ that the native packages give it.
 | Package | Role | May depend on |
 |---|---|---|
 | `cleanx.core` | the scanned tree, statistics, formatting; pure | nothing |
-| `cleanx.platform` | volumes, free space, trash; the only package with C calls | nothing |
-| `cleanx.scan` | bounded parallel scan | `core`, `walk` |
+| `cleanx.windows` | files and the Recycle Bin of Windows, in C behind `Calls`; every call fails `ENOSYS` elsewhere | nothing |
+| `cleanx.platform` | volumes, free space, trash | `windows` |
+| `cleanx.scan` | bounded parallel scan | `core`, `walk`, `windows` |
 | `cleanx.access` | reads folders that need the administrator's permission | `core`, `platform`, `scan` |
 | `cleanx.reader` | the `cleanx-reader` program, the only part that runs as root | `access`, `scan` |
 | `cleanx.cleanup` | deletion rules and execution | `core`, `platform` |
@@ -61,6 +64,16 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - `treemap(items: [u64], w: f32, h: f32) -> Vec<Rect>` is squarified and keeps the order of `items`.
 - `format_bytes(u64) -> str`, `format_duration_ms(u64) -> str`, `format_count(u64) -> str` in French, with units of a thousand written `Ko`, `Mo`, `Go`, one decimal below 100, and no-break spaces.
 
+## `cleanx.windows`
+
+- Paths are written with `/` everywhere in CleanX: `C:/Users/me`, `C:/`, `//server/share`. `cleanx.look` shows them with `\`, and only this package turns them into what Windows wants, without a length limit.
+- `open_root(path)` follows links, as the user names a folder. `reach(path)` takes a real path and fails `ELOOP` when a link is on the way. `locate(path)` gives the real path and the identity of anything. Then `Handle.open(name, purpose)` opens one entry of an opened folder and never goes through a junction or a symbolic link: a link is opened itself.
+- `Stat.kind()` is `Dir`, `File`, `Link` or `Mount`: a junction to another disk is a `Mount`, any other junction a `Link`. OneDrive files that are not on the disk are measured without being downloaded.
+- `Batch.fill` and `Batch.next` read a folder block by block, with sizes, identities and link counts, and tell which entries the user may not take out of it.
+- `Handle.remove` erases the opened entry, whatever its name has become. `Handle.recycle(path, only)` moves the opened entry into the Recycle Bin of its disk and writes the notice Explorer needs to restore it, or does the same in the folder `only`. A disk without a Recycle Bin is `ENOTSUP`: nothing is erased instead.
+- Providing a layer that uses these calls also needs `std.Unsafe` on Windows: put `provide { std.Unsafe } { ... }` around the others.
+- Its tests are in `cleanup/live/windows_tests.blood`. They return at once on other systems.
+
 ## `cleanx.platform`
 
 - `shareable service Volumes`: `list() -> Vec<Volume>` and `space(path: [u8]) -> Space`, both failing `PlatformError`.
@@ -74,7 +87,9 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - `shareable service Rights`: `may_part(path, expect, how: Parting) -> bool` fails `EntryError`. It tells whether the user may take this entry out of its folder: the folder is writable and searchable, a sticky folder keeps the entries of others, and nothing is immutable or append-only. A folder must also be writable itself to be `Moved`. It says nothing about what is inside a folder to be `Erased`. `Rights.Memory(kept)` refuses the listed paths.
 - `shareable service Places`: `locate(path: [u8]) -> Located { path, id: Option<Expected> } fails { PlatformError }` follows links and gives the real path and identity. `id` is `.None` when nothing is there; the path is then resolved as far as it exists. Anything else that prevents identification is a failure. `Places.Memory` takes a list of `FakePlace { path, found }`; other paths are missing.
 - Every service has a `.Live` layer and a `.Memory` layer for tests. The live layers need `std.os.Libc` and `PlatformSys`; `Trash.Live(place)` also needs `std.sys.Clock`: `TrashPlace.Usual { home: home_trash() }` uses that folder or the trash of the entry's own disk, and `TrashPlace.Only { folder }` never any other than its folder, so that an entry on another disk is `Unsupported`. Tests always pass a folder inside their `TempDir`. `Trash.Memory` and `Remover.Memory` take a list of `FakeEntry` and log what they took in `Trash.Log` and `Remover.Log`.
-- Outside Linux: `Volumes` works on macOS and Windows and `Mounts` on macOS, neither run on a real machine yet. `Mounts` on Windows, `Places`, `Trash` and `Remover` fail `Unsupported`.
+- `root_len(path)` and `above(path)` cut a path without going above `/`, `C:/` or `//server/share`.
+- On Windows, `Mounts` lists each drive and each folder where a disk is mounted, and `Trash`, `Remover`, `Rights` and `Places` compare the volume and the file number of the opened entry. `Remover` deletes the opened entry itself, so it does not rename it first. The live layers need `cleanx.windows.Calls`.
+- On macOS `Volumes` and `Mounts` exist but have never run on a real machine; `Places`, `Trash` and `Remover` fail `Unsupported`.
 
 ## `cleanx.scan`
 
@@ -84,7 +99,7 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - A folder that cannot be read, or not to its end, is marked `Unreadable` and keeps what was read; it makes the scan `Partial`. That includes a folder that disappeared or became a link after it was listed. A file that disappeared is left out.
 - An entry on another mount is a `MountPoint` gap of size 0, a single file included, and does not make a scan partial. Mounts are compared by `statx` mount id; a Btrfs subvolume that is not mounted by itself is entered.
 - `Progress.new()`, `counts() -> Counts { files, folders, bytes, errors }`, `cancel()` and `is_cancelled()` work from any thread. Use a new one for each scan. `bytes` counts every hard link, so it can exceed the final size. A cancel is seen after at most one block of about 1000 entries. `peek() -> Option<Tree>` copies what the running scan has found so far, and is `None` before, after, and once cancelled. `Progress` holds a lock, so it ends with `close()`.
-- `shareable service Source` gives access to folders through handles, because a path can be longer than the system accepts: `root(path)`, `reach(path, expect)`, `open(parent, name)`, `read(folder, mut listing) -> bool` (one block at a time, `false` at the end), `close(folder)` and `handle_limit()`. `Source.Live` needs `std.os.Libc` and works on Linux 5.8 or later; elsewhere `run` returns `Failed`. `Source.Memory(tree)` serves a `MemoryTree` with chosen errors.
+- `shareable service Source` gives access to folders through handles, because a path can be longer than the system accepts: `root(path)`, `reach(path, expect)`, `open(parent, name)`, `read(folder, mut listing) -> bool` (one block at a time, `false` at the end), `close(folder)` and `handle_limit()`. `Source.Live` needs `std.os.Libc` and works on Linux 5.8 or later and, with `cleanx.windows.Calls`, on Windows 10 or 11; elsewhere `run` returns `Failed`. `Source.Memory(tree)` serves a `MemoryTree` with chosen errors.
 - `Source.reach` opens a folder by its absolute real path without following any link, and fails `ScanFailure.Changed` when `expect` is given and another folder, or none, is there. `Source.Memory` takes the root of its tree for `/`.
 - Each worker keeps the folders above its current one open, up to a fixed number, and reopens the others from the root one name at a time without following links.
 - `look_again(path, opts, progress) -> SecondLook { outcome, kept, example }` is `run` for the moment before a permanent deletion. `kept` counts what the user could not erase: a filled folder that is not writable and searchable, an entry of someone else in a sticky folder, an immutable or append-only entry, and a folder whose reading is denied. `example` is the path of one of them. It costs one more system call per filled folder: 142 ms against 136 ms for 201,000 entries in 20,000 folders (best of 50, warm).
@@ -118,7 +133,7 @@ Never start `Administrator.Live` in a test: it opens a password dialog.
 ## `cleanx.cleanup`
 
 - `plan(tree, ids, guard: Guard) -> Plan` is pure. `Plan.items() -> [Item]` is what may be erased, `Plan.refused() -> [RefusedItem]` the rest with a `Refusal`, both in id order, and `Plan.reclaimable() -> u64` what the accepted items would really free. Only `plan` can make a `Plan`. `obstacle(tree, id, guard) -> Option<Refusal>` gives the same answer for one entry without looking below it, so it is cheap enough for the rows in view; `plan` still checks everything.
-- `Guard.read(root, home, trash, data) -> Guard needs { Mounts, Places } fails { GuardError }` is the only way to get a `Guard`: read a new one for each plan, away from the window's thread. `root` is `Tree.path(ROOT)`: with a tree that has another root, `plan` refuses everything as `PlaceChanged`. `home` is the home folder, `trash` every trash folder CleanX uses (`home_trash()`) and `data` CleanX's own data folder, all absolute; links in them are resolved. A place that does not exist is fine. One that exists but cannot be identified, a path with `.` or `..`, or unreadable mounts give a `GuardError` (`Unclear { path }`, `Unreadable { path, error }`, `MountsUnreadable { error }`) and nothing can be erased. Outside Linux it always fails, as `Trash` and `Remover` do.
+- `Guard.read(root, home, trash, data) -> Guard needs { Mounts, Places } fails { GuardError }` is the only way to get a `Guard`: read a new one for each plan, away from the window's thread. `root` is `Tree.path(ROOT)`: with a tree that has another root, `plan` refuses everything as `PlaceChanged`. `home` is the home folder, `trash` every trash folder CleanX uses (`home_trash()`) and `data` CleanX's own data folder, all absolute; links in them are resolved. A place that does not exist is fine. One that exists but cannot be identified, a path with `.` or `..`, or unreadable mounts give a `GuardError` (`Unclear { path }`, `Unreadable { path, error }`, `MountsUnreadable { error }`) and nothing can be erased. It works on Linux and Windows, and always fails elsewhere.
 - The guard also holds the device and inode of the home, trash, data and system folders, and of the folders above the scan root. A protected folder is therefore recognised when the scan reached it by another path: a bind mount, a link, or the top of a Btrfs disk mounted elsewhere. `at` is then its usual path. Not recognised: a snapshot or a copy, which has its own identity, and the trash of another mount (`.Trash-*`) seen by a second path.
 - `locked_items(items, mode) -> Vec<RefusedItem> needs { Rights }` finds the items that cannot leave their folder (`Refusal.Locked`). `Plan.refuse(mut plan, tree, refused)` takes items out of the plan, with their reason, and counts again what it would free. The app must call both before the user confirms, away from the window's thread, and for a permanent deletion also refuse as `HoldsLocked { count, example }` each folder whose `cleanx.scan.look_again` has `kept > 0`. An item can then end `PartlyDeleted` only because of something that changed or failed later.
 - A selection nested in an accepted selection is dropped. One nested in a refused selection is judged on its own.
