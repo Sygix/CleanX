@@ -22,6 +22,7 @@
 #define NT_REMOTE_DEVICE       0x00000010u
 #define MARKS_OF_FORMER_PLACE  (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)
 #define MOST_LISTINGS          4
+#define TOP_OF_DISK            (UINT64_MAX - 1)
 
 typedef struct {
     LARGE_INTEGER id, created, accessed, written, changed, allocated, size;
@@ -318,6 +319,11 @@ static void take_stat(CxStat *out, HANDLE h, const StatInfo *in) {
     out->kind = kind_of(h, in->attributes, in->tag);
 }
 
+static bool is_top_of_disk(HANDLE h) {
+    WCHAR name[4];
+    return GetFinalPathNameByHandleW(h, name, 4, FILE_NAME_OPENED | VOLUME_NAME_NONE) == 1 && name[0] == L'\\';
+}
+
 static int32_t read_stat(HANDLE h, CxStat *out) {
     StatInfo info;
     IO_STATUS_BLOCK io;
@@ -340,7 +346,10 @@ static int32_t read_stat(HANDLE h, CxStat *out) {
     if (!volume_of(h, &out->dev)) return EIO;
     if (!is_usable_id(out->ino)) {
         uint64_t volume;
-        if (!long_identity(h, &volume, &out->ino)) return ENOTSUP;
+        if (!long_identity(h, &volume, &out->ino)) {
+            if (!is_top_of_disk(h)) return ENOTSUP;
+            out->ino = TOP_OF_DISK;
+        }
     }
     return 0;
 }
