@@ -217,14 +217,6 @@ static void name_by_drive(const WCHAR *asked, WCHAR *found) {
     free(share);
 }
 
-static WCHAR *real_path(HANDLE h, const WCHAR *asked) {
-    WCHAR *out = malloc(CX_WIDE_CAP * sizeof(WCHAR));
-    if (!out) return NULL;
-    if (final_path(h, out)) name_by_drive(asked, out);
-    else wcscpy_s(out, CX_WIDE_CAP, asked);
-    return out;
-}
-
 int64_t cx_shown_path(const WCHAR *path, uint8_t *out, size_t cap) {
     const WCHAR *from = path;
     size_t start = 0;
@@ -360,6 +352,17 @@ static int32_t finish_open(HANDLE h, bool wants_dir, int32_t *folder, CxStat *st
     return error;
 }
 
+static int64_t real_path(HANDLE h, const WCHAR *asked, bool is_exact, uint8_t *real, size_t cap) {
+    WCHAR *found = malloc(CX_WIDE_CAP * sizeof(WCHAR));
+    if (!found) return -ENOMEM;
+    bool is_known = final_path(h, found);
+    if (is_known) name_by_drive(asked, found);
+    int32_t error = !is_exact ? 0 : !is_known ? ENOTSUP : is_same_path(asked, found) ? 0 : ELOOP;
+    int64_t n = error ? -error : cx_shown_path(is_known ? found : asked, real, cap);
+    free(found);
+    return n;
+}
+
 static int64_t open_path(const uint8_t *path, size_t len, DWORD access, bool is_exact, int32_t *folder, CxStat *stat, uint8_t *real, size_t cap) {
     int32_t error = 0;
     WCHAR *asked = is_exact ? cx_exact_path(path, len, &error) : asked_path(path, len, &error);
@@ -367,13 +370,11 @@ static int64_t open_path(const uint8_t *path, size_t len, DWORD access, bool is_
     DWORD flags = FILE_FLAG_BACKUP_SEMANTICS | (is_exact ? FILE_FLAG_OPEN_REPARSE_POINT : 0);
     HANDLE h = CreateFileW(asked, access | SYNCHRONIZE, CX_SHARE_ALL, NULL, OPEN_EXISTING, flags, NULL);
     int64_t n = h == INVALID_HANDLE_VALUE ? -cx_errno(GetLastError()) : 0;
-    WCHAR *found = n == 0 ? real_path(h, asked) : NULL;
     if (n == 0) {
-        n = !found ? -ENOMEM : is_exact && !is_same_path(asked, found) ? -ELOOP : cx_shown_path(found, real, cap);
+        n = real_path(h, asked, is_exact, real, cap);
         if (n < 0) CloseHandle(h);
     }
     free(asked);
-    free(found);
     if (n < 0) return n;
     error = finish_open(h, access & FILE_LIST_DIRECTORY, folder, stat);
     return error ? -error : n;
