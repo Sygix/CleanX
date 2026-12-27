@@ -1,6 +1,7 @@
 %global debug_package %{nil}
 %global __os_install_post %{nil}
 %global _build_id_links none
+%global _binary_payload w19.zstdio
 %global source_date_epoch_from_changelog 0
 %global __provides_exclude_from ^%{_libexecdir}/cleanx/libwgpu_native\\.so$
 %global __requires_exclude ^libwgpu_native\\.so\\(\\)\\(64bit\\)$

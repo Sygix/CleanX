@@ -42,10 +42,19 @@ jobs:
       - run: tools/ci.sh build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: linux-build
-          path: dist/
+          path: packages/*.rpm
+          archive: false
           if-no-files-found: error
-          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: packages/*.deb
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: packages/*.AppImage
+          archive: false
+          if-no-files-found: error
 
   linux-package:
     name: linux-package (${{ matrix.format }})
@@ -60,7 +69,7 @@ jobs:
             image: registry.fedoraproject.org/fedora:45
           - format: deb
             image: ubuntu:24.04
-          - format: appimage
+          - format: AppImage
             image: ubuntu:24.04
     container: ${{ matrix.image }}
     steps:
@@ -69,14 +78,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: linux-build
-          path: dist
-      - run: tools/ci-package.sh ${{ matrix.format }} packages
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          path: packages/*
-          archive: false
-          if-no-files-found: error
+          pattern: '*.${{ matrix.format }}'
+          path: packages
+          merge-multiple: true
+          skip-decompress: true
+      - run: tools/ci-prove.sh packages/*.${{ matrix.format }}
 
   windows-test:
     runs-on: windows-2025

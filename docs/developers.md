@@ -16,7 +16,7 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.25. Everyth
        sh -c 'mkdir /cleanx && cd /cleanx && tar -x && tools/ci.sh rest'
    ```
 
-   `static` checks and lints every package, and `app`, `look` and `rest` test the groups of `tools/packages.sh`. `build` runs `tools/build.sh`: use `ubuntu:24.04`, because a program built on a newer system needs a newer glibc than the packages promise. On an Ubuntu host the tests need `--security-opt apparmor=unconfined`: AppArmor refuses paths longer than 8192 bytes, and the tests build longer ones.
+   `static` checks and lints every package, and `app`, `look` and `rest` test the groups of `tools/packages.sh`. `build` runs `tools/build.sh` and makes the three packages: use `ubuntu:24.04`, because a program built on a newer system needs a newer glibc than the packages promise. On an Ubuntu host the tests need `--security-opt apparmor=unconfined`: AppArmor refuses paths longer than 8192 bytes, and the tests build longer ones.
 
 Windows: `tools/ci-windows.ps1` needs a clean GitHub Actions `windows-2025` machine, with its Visual Studio Build Tools and LLVM. `-Task test` runs the tests that apply to Windows, and only them: `blood check` and `blood lint` run on Linux. `-Task build` builds the program, packs the `.zip`, extracts it and opens the window from it. `tools/build-windows.ps1 OUTPUT` builds `CleanX/CleanX.exe`: it links the C runtime of Visual Studio into the program and refuses a build that would still need its DLL, or that holds the path of the checkout or of your home folder. `tools/open-windows.ps1 PROGRAM OUTPUT` opens the window, scans a small folder, closes it and keeps two captures. On a machine without a graphics card Windows draws it with WARP.
 
@@ -39,7 +39,8 @@ that the native packages give it.
 `.github/workflows/test.yml` runs on each push to `main` and each pull request to `main`. Its jobs run side by side to answer in two to three minutes:
 
 - `linux-test` checks and lints every package, and tests them in the groups `app`, `look` and `rest` of `tools/packages.sh`.
-- `linux-build` makes `dist/`. From it, `linux-package` makes the `.rpm`, the `.deb` and the AppImage with `tools/ci-package.sh`, which installs or extracts each one on a clean Fedora 45 or Ubuntu 24.04, checks its files and libraries, and draws the window with the software Vulkan driver: a picture of a single colour is refused.
+- `linux-build` makes `dist/`, and from it the `.rpm`, the `.deb` and the AppImage with `tools/ci-package.sh`.
+- `linux-package` proves each one with `tools/ci-prove.sh`, which installs or extracts it on a clean Fedora 45 or Ubuntu 24.04, checks its files and libraries, and draws the window with the software Vulkan driver: a picture of a single colour is refused.
 - `windows-test` runs the tests that apply to Windows, in the same groups. `look` keeps its temporary files on the second disk of the machine: `history` waits for the disk at each write, and the system disk is slow to answer.
 - `windows-build` makes the `.zip` and opens the window from it. Its captures are the artifact `windows-captures`.
 
@@ -59,7 +60,7 @@ If a release fails:
 - `publish` stopped and left a draft: delete the draft first, then run the job again.
 - A wrong tag or version: delete the tag on GitHub and in your checkout, fix, then tag again.
 
-Each downloaded tool is pinned by its SHA-256 in `tools/`. To change the AppImage runtime, also name its commit in `packaging/linux/AppImage-runtime.txt`: `linux-package (appimage)` compares them.
+Each downloaded tool is pinned by its SHA-256 in `tools/`. To change the AppImage runtime, also name its commit in `packaging/linux/AppImage-runtime.txt`: `linux-package (AppImage)` compares them.
 
 ## Packages
 

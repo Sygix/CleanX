@@ -6,13 +6,13 @@ cd "$(dirname "$0")/.."
 fedora="git unzip findutils binutils util-linux clang lld"
 fedora_window="wayland-devel libxcb-devel libxkbcommon-devel libxkbcommon-x11-devel freetype-devel harfbuzz-devel
     fontconfig-devel google-noto-sans-fonts mesa-vulkan-drivers"
-ubuntu="git unzip binutils ca-certificates curl clang-20 lld-20 libwayland-dev libxcb1-dev libxcb-randr0-dev libxkbcommon-dev
+ubuntu="git unzip binutils ca-certificates curl file rpm clang-20 lld-20 libwayland-dev libxcb1-dev libxcb-randr0-dev libxkbcommon-dev
     libxkbcommon-x11-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev"
 case ${1:-} in
     static) packages=$fedora work="tools/check.sh --static" ;;
     app | look) packages="$fedora $fedora_window" work="tools/check.sh --test $(tools/packages.sh "$1")" ;;
     rest) packages=$fedora work="tools/check.sh --test $(tools/packages.sh rest)" ;;
-    build) packages=$ubuntu work=tools/build.sh PATH=/usr/lib/llvm-20/bin:$PATH ;;
+    build) packages=$ubuntu work="tools/build.sh && tools/ci-package.sh packages" PATH=/usr/lib/llvm-20/bin:$PATH ;;
     *) echo "usage: tools/ci.sh static|app|look|rest|build" >&2; exit 2 ;;
 esac
 
