@@ -49,11 +49,17 @@ To release:
 
 1. Change `version` in `cleanx/app/package.blood`. It is the only place that holds the version: `2.1.0`, or `2.1.0-rc.1` for a pre-release.
 2. Merge into `main`.
-3. Push the tag, the version after a `v`: `git tag v2.1.0 && git push origin v2.1.0`.
+3. Tag what is on GitHub, not your local branch, with the version after a `v`: `git fetch origin && git tag v2.1.0 origin/main && git push origin v2.1.0`.
 
 `.github/workflows/release.yml` runs the same jobs on the tagged commit. When all of them pass, it creates the GitHub release with the four files, their `SHA256SUMS` and notes made from the merged pull requests. It publishes nothing if a job fails, if the tag is not the version, or if the release already exists.
 
-Each downloaded tool is pinned by its SHA-256 in `tools/`. The AppImage runtime comes from the `continuous` release of its project, where each change replaces the file. `linux-package (appimage)` then fails: read what changed, then update the checksum in `tools/ci-package.sh` and the source in `packaging/linux/AppImage-runtime.txt`.
+If a release fails:
+
+- A passing problem, such as the network: run the failed jobs again.
+- `publish` stopped and left a draft: delete the draft first, then run the job again.
+- A wrong tag or version: delete the tag on GitHub and in your checkout, fix, then tag again.
+
+Each downloaded tool is pinned by its SHA-256 in `tools/`. To change the AppImage runtime, also name its commit in `packaging/linux/AppImage-runtime.txt`: `linux-package (appimage)` compares them.
 
 ## Packages
 
