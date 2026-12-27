@@ -345,11 +345,16 @@ static int32_t read_stat(HANDLE h, CxStat *out) {
     return 0;
 }
 
-static int32_t finish_open(HANDLE h, bool wants_dir, int32_t *folder, CxStat *stat) {
-    int32_t error = read_stat(h, stat);
-    if (!error && wants_dir && stat->kind != CX_DIR) error = stat->kind == CX_FILE ? ENOTDIR : ELOOP;
-    if (error) CloseHandle(h);
-    else *folder = raw_of(h);
+static int32_t refuse_kind(const CxStat *stat, bool wants_dir) {
+    if (!wants_dir || stat->kind == CX_DIR) return 0;
+    return stat->kind == CX_FILE ? ENOTDIR : ELOOP;
+}
+
+static int32_t open_named(const WCHAR *path, DWORD access, DWORD flags, HANDLE *entry, CxStat *stat) {
+    *entry = CreateFileW(path, access | SYNCHRONIZE, CX_SHARE_ALL, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | flags, NULL);
+    if (*entry == INVALID_HANDLE_VALUE) return cx_errno(GetLastError());
+    int32_t error = read_stat(*entry, stat);
+    if (error) CloseHandle(*entry);
     return error;
 }
 
@@ -364,21 +369,24 @@ static int64_t real_path(HANDLE h, const WCHAR *asked, bool is_exact, uint8_t *r
     return n;
 }
 
-static int64_t open_path(const uint8_t *path, size_t len, DWORD access, bool is_exact, int32_t *folder, CxStat *stat, uint8_t *real, size_t cap) {
+static int64_t open_path(const uint8_t *path, size_t len, DWORD access, bool is_exact, int32_t *entry, CxStat *stat, uint8_t *real, size_t cap) {
     int32_t error = 0;
     WCHAR *asked = is_exact ? cx_exact_path(path, len, &error) : asked_path(path, len, &error);
     if (!asked) return -error;
-    DWORD flags = FILE_FLAG_BACKUP_SEMANTICS | (is_exact ? FILE_FLAG_OPEN_REPARSE_POINT : 0);
-    HANDLE h = CreateFileW(asked, access | SYNCHRONIZE, CX_SHARE_ALL, NULL, OPEN_EXISTING, flags, NULL);
-    int64_t n = h == INVALID_HANDLE_VALUE ? -cx_errno(GetLastError()) : 0;
-    if (n == 0) {
-        n = real_path(h, asked, is_exact, real, cap);
-        if (n < 0) CloseHandle(h);
+    HANDLE h;
+    error = open_named(asked, access, is_exact ? FILE_FLAG_OPEN_REPARSE_POINT : 0, &h, stat);
+    if (!error && is_exact && stat->kind == CX_MOUNT) {
+        CloseHandle(h);
+        error = open_named(asked, access, 0, &h, stat);
     }
+    int64_t n = error ? -error : real_path(h, asked, is_exact, real, cap);
     free(asked);
-    if (n < 0) return n;
-    error = finish_open(h, access & FILE_LIST_DIRECTORY, folder, stat);
-    return error ? -error : n;
+    if (error) return n;
+    if (n >= 0) error = refuse_kind(stat, access & FILE_LIST_DIRECTORY);
+    if (error) n = -error;
+    if (n < 0) CloseHandle(h);
+    else *entry = raw_of(h);
+    return n;
 }
 
 int64_t cleanx_win_open_root(const uint8_t *path, size_t len, int32_t *folder, CxStat *stat, uint8_t *real, size_t cap) {
@@ -416,7 +424,12 @@ int32_t cleanx_win_open(int32_t parent, const uint8_t *name, size_t len, uint32_
         if (error != EBUSY || !(how & CX_TO_REMOVE)) break;
         Sleep(wait);
     }
-    return error ? error : finish_open(h, how & CX_TO_LIST, entry, stat);
+    if (error) return error;
+    error = read_stat(h, stat);
+    if (!error) error = refuse_kind(stat, how & CX_TO_LIST);
+    if (error) CloseHandle(h);
+    else *entry = raw_of(h);
+    return error;
 }
 
 void cleanx_win_close(int32_t entry) { CloseHandle(cx_handle(entry)); }

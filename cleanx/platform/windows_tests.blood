@@ -52,6 +52,47 @@ test "a Windows place reached through a junction gives its real path, and a circ
 }
 
 @target(os: "windows")
+@tag("administrator")
+test "a disk mounted on a Windows folder can be cleaned, and the folder that holds it cannot" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk, Trash.Live(.Usual { home: .None }), Remover.Live } {
+            let tmp = std.r#test.TempDir.with_prefix("mounted")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            std.sys.Fs.make_dir_all(tmp.join("holder/disk")?)?
+            let (point, file) = (tmp.join("holder/disk")?, tmp.join("disk.vhd")?)
+            std.sys.write_text(tmp.join("attach")?, """
+                create vdisk file="$file" maximum=64 type=expandable
+                attach vdisk
+                create partition primary
+                format fs=ntfs quick
+                remove all noerr
+                assign mount="$point"
+                """)?
+            std.sys.write_text(tmp.join("detach")?, """
+                select vdisk file="$file"
+                detach vdisk
+                """)?
+            defer { let _: Option<str> = try shell("mountvol '$point' /D; diskpart /s '${tmp.join("detach")?}' | Out-Null") }
+            let _ = shell("diskpart /s '${tmp.join("attach")?}' | Out-Null; if ($$LASTEXITCODE) { exit 1 }")?
+            std.sys.Fs.make_dir_all("$point/old/inner")?
+            for name in ["old/inner/f", "note"] { std.sys.write_text("$point/$name", "text")? }
+            let (holder, holder_id) = chosen(tmp.join("holder")?)?
+            assert Mounts.all()?.any({ one => same_letters(one, join_bytes(holder, b"disk")) })
+            for name in ["old", "note"] {
+                let (at, expect) = chosen("$point/$name")?
+                assert at.view_of().starts_with(holder) && Rights.may_part(at, expect, .Erased)?
+                let report = RemoveReport.new()
+                Remover.remove(at, expect, mut report)?
+                assert report.failed == 0 && !std.sys.Fs.exists("$point/$name")?
+            }
+            let report = RemoveReport.new()
+            assert (try Remover.remove(holder, holder_id, mut report)).err() == .Some(.HoldsMount)
+            assert (try Trash.put(holder, holder_id)).err() == .Some(.HoldsMount)
+        }
+    }
+}
+
+@target(os: "windows")
 test "an entry whose removal is denied may not leave its Windows folder" {
     provide { std.Unsafe } {
         provide { WindowsDisk } {
