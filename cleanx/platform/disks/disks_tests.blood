@@ -76,11 +76,14 @@ test "a disk mounted on a folder can be cleaned, its folder cannot, and only an 
             assert kept_at.contains("/holder/disk/$$Recycle.Bin/S-1-") && std.sys.Fs.read_text(kept_at)? == "text"
             assert recycled("$card/kept")? is .Err(.Unsupported) && recycled("$card/old")? is .Err(.Unsupported)
             assert !std.sys.Fs.exists("$disk/kept")? && std.sys.Fs.read_text("$card/kept")? == "text"
-            for name in ["disk/old", "disk/note", "card/old", "card/note"] {
-                let path = tmp.join("holder/$name")?
-                let (at, expect) = chosen(path)?
-                assert std.text.from_utf8_lossy(at).ends_with("/holder/$name") && cleanx.platform.Rights.may_part(at, expect, .Erased)?
-                assert erased(path)?.is_ok() && !std.sys.Fs.exists(path)?
+            for top in [disk.clone(), card.clone()] {
+                let real_top = std.text.from_utf8_lossy(chosen(top)?.0)
+                for name in ["old", "note"] {
+                    let (at, expect) = chosen("$top/$name")?
+                    assert std.text.from_utf8_lossy(at) == "$real_top/$name"
+                    assert (try cleanx.platform.Rights.may_part(at, expect, .Erased)) == .Ok(true)
+                    assert erased("$top/$name")? == .Ok(()) && !std.sys.Fs.exists("$top/$name")?
+                }
             }
 
             std.sys.write_text(tmp.join("note")?, "text")?
