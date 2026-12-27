@@ -74,6 +74,7 @@ Animations follow your desktop's reduced-motion setting when CleanX starts.
 | What you see | What to do |
 |---|---|
 | A disk is missing or slow to appear | A network disk may not be answering. The rest of CleanX keeps working; come back to **Accueil** later, the list is read again each time. |
-| "ce disque n'a pas de corbeille utilisable" | The disk does not allow a trash. Delete the item with your file manager, or choose permanent deletion. On Windows, this also protects a file that is only in OneDrive: choose **Toujours conserver sur cet appareil** in Explorer first. |
+| "ce disque n'a pas de corbeille utilisable" | The disk does not allow a trash. Delete the item with your file manager, or choose permanent deletion. |
+| "la Corbeille ne peut pas le recevoir" | On Windows, the item is on a USB stick, on a FAT or exFAT disk or on a network disk, or it has files that are only in OneDrive. For those, choose **Toujours conserver sur cet appareil** in Explorer first. Permanent deletion works, but it also removes the files from OneDrive. |
 | "une autre fenêtre l'utilise" | Another CleanX window is writing the history. Try again. |
 | "le fichier est endommagé" | The history file is damaged. CleanX still scans and cleans, and does not touch the file. Move it away to start a new one. |
