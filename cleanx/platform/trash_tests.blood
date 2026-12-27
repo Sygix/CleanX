@@ -204,13 +204,14 @@ test "a disk trash is shared only when sticky and private only when it belongs t
 
 test "the home trash follows the data folder and ignores a relative one" {
     provide { std.sys.Env.Test } {
-        assert home_trash() is .None
+        assert home_trash(.Linux) is .None
         std.sys.Env.Test.set("HOME", "/home/me")
-        assert home_trash() == .Some(b"/home/me/.local/share/Trash".to_vec())
+        assert home_trash(.Linux) == .Some(b"/home/me/.local/share/Trash".to_vec())
         std.sys.Env.Test.set("XDG_DATA_HOME", "relative")
-        assert home_trash() == .Some(b"/home/me/.local/share/Trash".to_vec())
+        assert home_trash(.Linux) == .Some(b"/home/me/.local/share/Trash".to_vec())
         std.sys.Env.Test.set("XDG_DATA_HOME", "/data")
-        assert home_trash() == .Some(b"/data/Trash".to_vec())
+        assert home_trash(.Linux) == .Some(b"/data/Trash".to_vec())
+        assert home_trash(.Windows) is .None
     }
 }
 

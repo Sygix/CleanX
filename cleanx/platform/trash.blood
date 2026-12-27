@@ -4,7 +4,8 @@ pub shareable service Trash {
     fn put(path: [u8], expect: Expected) -> Trashed fails { EntryError };
 }
 
-pub fn home_trash() -> Option<Vec<u8>> needs { std.sys.Env } {
+pub fn home_trash(os: std.os.Os) -> Option<Vec<u8>> needs { std.sys.Env } {
+    if os is .Windows { return .None }
     if std.sys.Env.var("XDG_DATA_HOME") is .Some(data) && data.starts_with("/") {
         return .Some(join_bytes(data, b"Trash"))
     }
