@@ -10,11 +10,10 @@
 
 #include "files.h"
 
-#define SHARE_ALL    (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-#define WIDE_CAP     32768u
 #define MOST_TRIES   64
 #define LONGEST_TYPE 32u
 #define DEEPEST      256
+#define NOT_LOCAL    (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_OFFLINE)
 
 typedef struct {
     int64_t  version, size;
@@ -84,7 +83,7 @@ static void make_folders(WCHAR *path) {
 
 static HANDLE open_bin(const WCHAR *path, int32_t *error) {
     DWORD access = FILE_LIST_DIRECTORY | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
-    HANDLE h = CreateFileW(path, access, SHARE_ALL, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    HANDLE h = CreateFileW(path, access, CX_SHARE_ALL, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
     BY_HANDLE_FILE_INFORMATION info;
     if (h == INVALID_HANDLE_VALUE) {
         *error = cx_errno(GetLastError());
@@ -97,42 +96,62 @@ static HANDLE open_bin(const WCHAR *path, int32_t *error) {
     return NULL;
 }
 
-static int64_t size_below(HANDLE folder, int depth) {
-    uint8_t *batch = depth < DEEPEST ? malloc(WIDE_CAP) : NULL;
-    int64_t total = 0;
-    if (!batch) return 0;
+static int32_t weigh_folder(HANDLE folder, int depth, int64_t *size);
+
+static int32_t weigh_found(HANDLE folder, const FILE_ID_BOTH_DIR_INFO *found, int depth, int64_t *size) {
+    if (cx_is_dots(found)) return 0;
+    if (found->FileAttributes & (NOT_LOCAL | FILE_ATTRIBUTE_RECALL_ON_OPEN)) return ENOTSUP;
+    if (!(found->FileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        *size += found->EndOfFile.QuadPart;
+        return 0;
+    }
+    if (found->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT && IsReparseTagNameSurrogate(found->EaSize)) return 0;
+    HANDLE below;
+    int32_t error = cx_open_below(folder, found->FileName, (USHORT)found->FileNameLength, FILE_LIST_DIRECTORY, &below);
+    if (error) return error == ENOENT ? 0 : error;
+    error = weigh_folder(below, depth + 1, size);
+    CloseHandle(below);
+    return error;
+}
+
+static int32_t weigh_folder(HANDLE folder, int depth, int64_t *size) {
+    if (depth == DEEPEST) return ENOTSUP;
+    uint8_t *batch = malloc(CX_BATCH);
+    if (!batch) return ENOMEM;
     FILE_INFO_BY_HANDLE_CLASS how = FileIdBothDirectoryRestartInfo;
-    while (GetFileInformationByHandleEx(folder, how, batch, WIDE_CAP)) {
+    int32_t error = 0;
+    while (!error) {
+        if (!GetFileInformationByHandleEx(folder, how, batch, CX_BATCH)) {
+            DWORD end = GetLastError();
+            if (end != ERROR_NO_MORE_FILES && end != ERROR_FILE_NOT_FOUND) error = cx_errno(end);
+            break;
+        }
         how = FileIdBothDirectoryInfo;
-        for (const uint8_t *at = batch;;) {
+        for (const uint8_t *at = batch; !error;) {
             const FILE_ID_BOTH_DIR_INFO *found = (const void *)at;
-            uint8_t name[800];
-            int64_t len = cx_narrow(found->FileName, found->FileNameLength / 2, name, sizeof name);
-            CxStat stat;
-            int32_t below = 0;
-            if (!(found->FileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
-                total += found->EndOfFile.QuadPart;
-            } else if (len > 0 && cleanx_win_open((int32_t)(intptr_t)folder, name, (size_t)len, CX_TO_LIST, &below, &stat) == 0) {
-                total += size_below(cx_handle(below), depth + 1);
-                CloseHandle(cx_handle(below));
-            }
+            error = weigh_found(folder, found, depth, size);
             if (found->NextEntryOffset == 0) break;
             at += found->NextEntryOffset;
         }
     }
     free(batch);
-    return total;
+    return error;
 }
 
-static int64_t size_of(HANDLE item) {
+static int32_t weigh(HANDLE item, int64_t *size) {
     FILE_STANDARD_INFO info;
-    if (!GetFileInformationByHandleEx(item, FileStandardInfo, &info, sizeof info)) return 0;
-    if (!info.Directory) return info.EndOfFile.QuadPart;
-    HANDLE folder = cx_reopen(item, FILE_LIST_DIRECTORY);
-    if (!folder) return 0;
-    int64_t total = size_below(folder, 0);
+    FILE_ATTRIBUTE_TAG_INFO mark;
+    if (!GetFileInformationByHandleEx(item, FileStandardInfo, &info, sizeof info)) return cx_errno(GetLastError());
+    if (!GetFileInformationByHandleEx(item, FileAttributeTagInfo, &mark, sizeof mark)) return cx_errno(GetLastError());
+    if (mark.FileAttributes & NOT_LOCAL) return ENOTSUP;
+    *size = info.Directory ? 0 : info.EndOfFile.QuadPart;
+    if (!info.Directory || IsReparseTagNameSurrogate(mark.ReparseTag)) return 0;
+    HANDLE folder;
+    int32_t error = cx_open_below(item, L"", 0, FILE_LIST_DIRECTORY, &folder);
+    if (error) return error;
+    error = weigh_folder(folder, 0, size);
     CloseHandle(folder);
-    return total;
+    return error;
 }
 
 static int32_t write_notice(const WCHAR *path, const WCHAR *item, int64_t size) {
@@ -166,7 +185,9 @@ static const WCHAR *type_of(const WCHAR *item) {
 }
 
 static int32_t stow(HANDLE item, HANDLE bin, const WCHAR *bin_path, const WCHAR *shown, WCHAR *kept, size_t cap) {
-    int64_t size = size_of(item);
+    int64_t size = 0;
+    int32_t refusal = weigh(item, &size);
+    if (refusal) return refusal;
     WCHAR drawn[8], name[64];
     for (int i = 0; i < MOST_TRIES; i++) {
         if (!draw_letters(drawn, 6)) return EIO;
@@ -189,14 +210,14 @@ int64_t cleanx_win_recycle(int32_t entry, const uint8_t *path, size_t len, const
     if (!cx_is_local(item)) return -ENOTSUP;
     int32_t error = 0;
     WCHAR *from = cx_exact_path(path, len, &error);
-    WCHAR *bin_path = error ? NULL : only_len ? cx_exact_path(only, only_len, &error) : malloc(WIDE_CAP * sizeof(WCHAR));
-    WCHAR *kept = malloc(WIDE_CAP * sizeof(WCHAR));
+    WCHAR *bin_path = error ? NULL : only_len ? cx_exact_path(only, only_len, &error) : malloc(CX_WIDE_CAP * sizeof(WCHAR));
+    WCHAR *kept = malloc(CX_WIDE_CAP * sizeof(WCHAR));
     int64_t n = 0;
     if (!error && (!from || !bin_path || !kept)) error = ENOMEM;
-    if (!error && only_len == 0) error = usual_bin(from, bin_path, WIDE_CAP);
+    if (!error && only_len == 0) error = usual_bin(from, bin_path, CX_WIDE_CAP);
     if (!error && only_len) make_folders(bin_path);
     if (!error) bin = open_bin(bin_path, &error);
-    if (!error) error = stow(item, bin, bin_path, from + 4, kept, WIDE_CAP);
+    if (!error) error = stow(item, bin, bin_path, from + 4, kept, CX_WIDE_CAP);
     if (!error) {
         n = cx_shown_path(kept, out, cap);
         if (only_len == 0) {

@@ -11,10 +11,6 @@
 
 #include "files.h"
 
-#define SHARE_ALL (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-#define WIDE_CAP  32768u
-#define BATCH     32768u
-
 #define NT_OPEN                0x00000001u
 #define NT_SYNCHRONOUS         0x00000020u
 #define NT_BACKUP_INTENT       0x00004000u
@@ -147,10 +143,10 @@ static bool is_drive(const WCHAR *path) {
 }
 
 WCHAR *cx_exact_path(const uint8_t *path, size_t len, int32_t *error) {
-    WCHAR *out = malloc((WIDE_CAP + 8) * sizeof(WCHAR));
+    WCHAR *out = malloc((CX_WIDE_CAP + 8) * sizeof(WCHAR));
     if (!out) { *error = ENOMEM; return NULL; }
     WCHAR *body = out + 8;
-    int64_t n = cx_wide(path, len, body, WIDE_CAP - 8);
+    int64_t n = cx_wide(path, len, body, CX_WIDE_CAP - 8);
     *error = n < 0 ? (int32_t)-n : EINVAL;
     if (n < 3) goto refused;
     for (int64_t i = 0; i < n; i++) if (body[i] == L'/') body[i] = L'\\';
@@ -175,21 +171,21 @@ refused:
 }
 
 static WCHAR *asked_path(const uint8_t *path, size_t len, int32_t *error) {
-    WCHAR *text = malloc(WIDE_CAP * sizeof(WCHAR));
-    WCHAR *full = malloc(WIDE_CAP * sizeof(WCHAR));
-    uint8_t *plain = malloc(WIDE_CAP * 3);
+    WCHAR *text = malloc(CX_WIDE_CAP * sizeof(WCHAR));
+    WCHAR *full = malloc(CX_WIDE_CAP * sizeof(WCHAR));
+    uint8_t *plain = malloc(CX_WIDE_CAP * 3);
     WCHAR *out = NULL;
     *error = ENOMEM;
     if (text && full && plain) {
-        int64_t n = cx_wide(path, len, text, WIDE_CAP - 2);
+        int64_t n = cx_wide(path, len, text, CX_WIDE_CAP - 2);
         *error = n < 0 ? (int32_t)-n : 0;
         if (n == 2 && is_drive(text)) { text[2] = L'\\'; text[3] = 0; }
         const WCHAR *start = n > 6 && wcsncmp(text, L"\\\\?\\", 4) == 0 && is_drive(text + 4) ? text + 4 : text;
         if (n == 0) *error = ENOENT;
-        DWORD got = *error ? 0 : GetFullPathNameW(start, WIDE_CAP, full, NULL);
-        if (!*error && (got == 0 || got >= WIDE_CAP)) *error = got ? ENAMETOOLONG : cx_errno(GetLastError());
+        DWORD got = *error ? 0 : GetFullPathNameW(start, CX_WIDE_CAP, full, NULL);
+        if (!*error && (got == 0 || got >= CX_WIDE_CAP)) *error = got ? ENAMETOOLONG : cx_errno(GetLastError());
         if (!*error) {
-            int64_t bytes = cx_narrow(full, got, plain, WIDE_CAP * 3);
+            int64_t bytes = cx_narrow(full, got, plain, CX_WIDE_CAP * 3);
             out = bytes < 0 ? NULL : cx_exact_path(plain, (size_t)bytes, error);
         }
     }
@@ -198,17 +194,17 @@ static WCHAR *asked_path(const uint8_t *path, size_t len, int32_t *error) {
 }
 
 static DWORD final_path(HANDLE h, WCHAR *out) {
-    DWORD n = GetFinalPathNameByHandleW(h, out, WIDE_CAP, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
-    if (n == 0) n = GetFinalPathNameByHandleW(h, out, WIDE_CAP, FILE_NAME_OPENED | VOLUME_NAME_DOS);
-    return n < WIDE_CAP ? n : 0;
+    DWORD n = GetFinalPathNameByHandleW(h, out, CX_WIDE_CAP, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (n == 0) n = GetFinalPathNameByHandleW(h, out, CX_WIDE_CAP, FILE_NAME_OPENED | VOLUME_NAME_DOS);
+    return n < CX_WIDE_CAP ? n : 0;
 }
 
 static void name_by_drive(const WCHAR *asked, WCHAR *found) {
     if (wcsncmp(found, L"\\\\?\\UNC\\", 8) != 0 || !is_drive(asked + 4)) return;
     WCHAR drive[8] = { L'\\', L'\\', L'?', L'\\', asked[4], L':', L'\\', 0 };
-    HANDLE h = CreateFileW(drive, FILE_READ_ATTRIBUTES, SHARE_ALL, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    HANDLE h = CreateFileW(drive, FILE_READ_ATTRIBUTES, CX_SHARE_ALL, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
     if (h == INVALID_HANDLE_VALUE) return;
-    WCHAR *share = malloc(WIDE_CAP * sizeof(WCHAR));
+    WCHAR *share = malloc(CX_WIDE_CAP * sizeof(WCHAR));
     DWORD n = share ? final_path(h, share) : 0;
     CloseHandle(h);
     if (n && share[n - 1] == L'\\') share[--n] = 0;
@@ -222,10 +218,10 @@ static void name_by_drive(const WCHAR *asked, WCHAR *found) {
 }
 
 static WCHAR *real_path(HANDLE h, const WCHAR *asked) {
-    WCHAR *out = malloc(WIDE_CAP * sizeof(WCHAR));
+    WCHAR *out = malloc(CX_WIDE_CAP * sizeof(WCHAR));
     if (!out) return NULL;
     if (final_path(h, out)) name_by_drive(asked, out);
-    else wcscpy_s(out, WIDE_CAP, asked);
+    else wcscpy_s(out, CX_WIDE_CAP, asked);
     return out;
 }
 
@@ -257,13 +253,13 @@ static bool is_same_path(const WCHAR *a, const WCHAR *b) {
     return n == bare_len(b) && CompareStringOrdinal(a, (int)n, b, (int)n, TRUE) == CSTR_EQUAL;
 }
 
-static NTSTATUS open_below(HANDLE parent, PCWSTR name, USHORT bytes, ACCESS_MASK access, HANDLE *out) {
+int32_t cx_open_below(HANDLE parent, const WCHAR *name, USHORT bytes, ACCESS_MASK access, HANDLE *entry) {
     UNICODE_STRING text = { bytes, bytes, (PWSTR)name };
     OBJECT_ATTRIBUTES object;
     InitializeObjectAttributes(&object, &text, OBJ_CASE_INSENSITIVE, parent, NULL);
     IO_STATUS_BLOCK io;
     ULONG how = NT_SYNCHRONOUS | NT_BACKUP_INTENT | NT_OPEN_REPARSE_POINT | NT_OPEN_NO_RECALL;
-    return NtCreateFile(out, access | SYNCHRONIZE, &object, &io, NULL, 0, SHARE_ALL, NT_OPEN, how, NULL, 0);
+    return errno_of(NtCreateFile(entry, access | SYNCHRONIZE, &object, &io, NULL, 0, CX_SHARE_ALL, NT_OPEN, how, NULL, 0));
 }
 
 bool cx_is_local(HANDLE entry) {
@@ -369,7 +365,7 @@ static int64_t open_path(const uint8_t *path, size_t len, DWORD access, bool is_
     WCHAR *asked = is_exact ? cx_exact_path(path, len, &error) : asked_path(path, len, &error);
     if (!asked) return -error;
     DWORD flags = FILE_FLAG_BACKUP_SEMANTICS | (is_exact ? FILE_FLAG_OPEN_REPARSE_POINT : 0);
-    HANDLE h = CreateFileW(asked, access | SYNCHRONIZE, SHARE_ALL, NULL, OPEN_EXISTING, flags, NULL);
+    HANDLE h = CreateFileW(asked, access | SYNCHRONIZE, CX_SHARE_ALL, NULL, OPEN_EXISTING, flags, NULL);
     int64_t n = h == INVALID_HANDLE_VALUE ? -cx_errno(GetLastError()) : 0;
     WCHAR *found = n == 0 ? real_path(h, asked) : NULL;
     if (n == 0) {
@@ -414,7 +410,7 @@ int32_t cleanx_win_open(int32_t parent, const uint8_t *name, size_t len, uint32_
     HANDLE h = NULL;
     int32_t error = 0;
     for (DWORD wait = 1; wait <= 8; wait *= 2) {
-        error = errno_of(open_below(cx_handle(parent), text, (USHORT)(n * sizeof(WCHAR)), access, &h));
+        error = cx_open_below(cx_handle(parent), text, (USHORT)(n * sizeof(WCHAR)), access, &h);
         if (error != EBUSY || !(how & CX_TO_REMOVE)) break;
         Sleep(wait);
     }
@@ -423,22 +419,18 @@ int32_t cleanx_win_open(int32_t parent, const uint8_t *name, size_t len, uint32_
 
 void cleanx_win_close(int32_t entry) { CloseHandle(cx_handle(entry)); }
 
-HANDLE cx_reopen(HANDLE entry, ACCESS_MASK access) {
-    HANDLE h = NULL;
-    return NT_SUCCESS(open_below(entry, L"", 0, access, &h)) ? h : NULL;
-}
-
 static bool may_remove_children(HANDLE folder) {
-    HANDLE h = cx_reopen(folder, FILE_DELETE_CHILD);
-    if (h) CloseHandle(h);
-    return h != NULL;
+    HANDLE h;
+    if (cx_open_below(folder, L"", 0, FILE_DELETE_CHILD, &h)) return false;
+    CloseHandle(h);
+    return true;
 }
 
 static bool may_remove(HANDLE folder, const FILE_ID_BOTH_DIR_INFO *found) {
     HANDLE h = NULL;
-    NTSTATUS status = open_below(folder, found->FileName, (USHORT)found->FileNameLength, DELETE, &h);
-    if (NT_SUCCESS(status)) CloseHandle(h);
-    return errno_of(status) != EACCES;
+    int32_t error = cx_open_below(folder, found->FileName, (USHORT)found->FileNameLength, DELETE, &h);
+    if (!error) CloseHandle(h);
+    return error != EACCES;
 }
 
 static int32_t stat_by_name(HANDLE folder, const FILE_ID_BOTH_DIR_INFO *found, StatInfo *info) {
@@ -453,7 +445,7 @@ static int32_t stat_by_name(HANDLE folder, const FILE_ID_BOTH_DIR_INFO *found, S
 
 static int32_t stat_by_handle(HANDLE folder, const FILE_ID_BOTH_DIR_INFO *found, CxStat *out) {
     HANDLE h = NULL;
-    int32_t error = errno_of(open_below(folder, found->FileName, (USHORT)found->FileNameLength, FILE_READ_ATTRIBUTES, &h));
+    int32_t error = cx_open_below(folder, found->FileName, (USHORT)found->FileNameLength, FILE_READ_ATTRIBUTES, &h);
     if (error) return error;
     error = read_stat(h, out);
     CloseHandle(h);
@@ -484,7 +476,7 @@ static int32_t describe(HANDLE folder, uint64_t volume, const FILE_ID_BOTH_DIR_I
     return 0;
 }
 
-static bool is_dots(const FILE_ID_BOTH_DIR_INFO *found) {
+bool cx_is_dots(const FILE_ID_BOTH_DIR_INFO *found) {
     return found->FileName[0] == L'.' && (found->FileNameLength == 2 || (found->FileNameLength == 4 && found->FileName[1] == L'.'));
 }
 
@@ -494,7 +486,7 @@ static int64_t list_batch(HANDLE folder, uint64_t volume, bool weighs_rights, co
     for (const uint8_t *at = batch;;) {
         const FILE_ID_BOTH_DIR_INFO *found = (const void *)at;
         CxRecord record = { 0 };
-        if (!is_dots(found) && describe(folder, volume, found, &record.stat) == 0) {
+        if (!cx_is_dots(found) && describe(folder, volume, found, &record.stat) == 0) {
             if (used + sizeof record + found->FileNameLength / 2 * 3 > cap) return -ENOMEM;
             if (weighs_rights && !(record.stat.attributes & CX_REMOVABLE)) {
                 if (parent_lets_go < 0) parent_lets_go = may_remove_children(folder);
@@ -513,13 +505,13 @@ static int64_t list_batch(HANDLE folder, uint64_t volume, bool weighs_rights, co
 
 int64_t cleanx_win_list(int32_t folder, uint64_t volume, uint32_t how, uint8_t *out, size_t cap) {
     InitOnceExecuteOnce(&found_once, find_calls, NULL, NULL);
-    uint8_t *batch = malloc(BATCH);
+    uint8_t *batch = malloc(CX_BATCH);
     if (!batch) return -ENOMEM;
     HANDLE h = cx_handle(folder);
     int64_t n = 0;
     bool is_first = how & CX_FROM_START;
     while (n == 0) {
-        if (!GetFileInformationByHandleEx(h, is_first ? FileIdBothDirectoryRestartInfo : FileIdBothDirectoryInfo, batch, BATCH)) {
+        if (!GetFileInformationByHandleEx(h, is_first ? FileIdBothDirectoryRestartInfo : FileIdBothDirectoryInfo, batch, CX_BATCH)) {
             DWORD error = GetLastError();
             if (error != ERROR_NO_MORE_FILES && !(is_first && error == ERROR_FILE_NOT_FOUND)) n = -cx_errno(error);
             break;
@@ -559,12 +551,12 @@ int64_t cleanx_win_mounts(uint8_t *out, size_t cap) {
     WCHAR volume[64];
     HANDLE search = FindFirstVolumeW(volume, 64);
     if (search == INVALID_HANDLE_VALUE) return -cx_errno(GetLastError());
-    WCHAR *names = malloc(WIDE_CAP * sizeof(WCHAR));
+    WCHAR *names = malloc(CX_WIDE_CAP * sizeof(WCHAR));
     size_t used = 0;
     int64_t error = names ? 0 : -ENOMEM;
     while (!error) {
         DWORD got = 0;
-        if (GetVolumePathNamesForVolumeNameW(volume, names, WIDE_CAP, &got)) {
+        if (GetVolumePathNamesForVolumeNameW(volume, names, CX_WIDE_CAP, &got)) {
             for (const WCHAR *name = names; *name && !error; name += wcslen(name) + 1) {
                 int64_t n = cx_shown_path(name, out + used, cap - used);
                 if (n < 0 || used + (size_t)n >= cap) { error = -ENAMETOOLONG; break; }

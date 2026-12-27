@@ -83,3 +83,47 @@ test "an entry on a network disk is refused by the Recycle Bin and stays in plac
         }
     }
 }
+
+priv const CLOUD: str = """
+    using System; using System.Runtime.InteropServices;
+    public static class Cloud {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct Provider { public uint Size; public string Name, Version; public IntPtr Root; public uint RootSize; public IntPtr File; public uint FileSize; public Guid Id; }
+        [StructLayout(LayoutKind.Sequential)] public struct Policies { public uint Size; public ushort Hydration, HydrationMore, Population, PopulationMore; public uint InSync, HardLink, Management; }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct Entry { public string Name; public long Created, Accessed, Written, Changed; public uint Attributes; public long Size; public IntPtr File; public uint FileSize, Flags; public int Result; public long Usn; }
+        [DllImport("cldapi.dll", CharSet = CharSet.Unicode, PreserveSig = false)] static extern void CfRegisterSyncRoot(string path, ref Provider provider, ref Policies policies, uint flags);
+        [DllImport("cldapi.dll", CharSet = CharSet.Unicode, PreserveSig = false)] static extern void CfCreatePlaceholders(string path, [In, Out] Entry[] entries, uint count, uint flags, out uint done);
+        [DllImport("cldapi.dll", CharSet = CharSet.Unicode, PreserveSig = false)] public static extern void CfUnregisterSyncRoot(string path);
+        public static void Fill(string root, string folder, string name) {
+            var provider = new Provider { Name = "CleanX tests", Version = "1", Id = Guid.NewGuid() }; provider.Size = (uint)Marshal.SizeOf(provider);
+            var policies = new Policies { Hydration = 2, Population = 3 }; policies.Size = (uint)Marshal.SizeOf(policies);
+            CfRegisterSyncRoot(root, ref provider, ref policies, 0);
+            var entries = new[] { new Entry { Name = name, Attributes = 128, Size = 5000, File = Marshal.StringToHGlobalUni(name), FileSize = 2, Flags = 2 } };
+            uint done; CfCreatePlaceholders(folder, entries, 1, 0, out done);
+        }
+    }
+    """
+
+@target(os: "windows")
+test "what is only online is refused by the Recycle Bin, and what is on the disk is not" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk, Trash.Live(.Usual { home: .None }) } {
+            let tmp = std.r#test.TempDir.with_prefix("cloud")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            for folder in ["drive/album/inner", "drive/papers", "tape"] { std.sys.Fs.make_dir_all(tmp.join(folder)?)? }
+            for file in ["drive/album/here", "drive/papers/here", "tape/far"] { std.sys.write_text(tmp.join(file)?, "text")? }
+            std.sys.write_text(tmp.join("cloud.cs")?, CLOUD)?
+            let cloud = "Add-Type -Path '${tmp.join("cloud.cs")?}'"
+            let root = std.text.replace(tmp.join("drive")?, "/", "\\")
+            let _ = shell("$cloud; [Cloud]::Fill('$root', '$root\\album\\inner', 'far'); attrib +O '${tmp.join("tape/far")?}'")?
+            defer { let _: Option<str> = try shell("$cloud; [Cloud]::CfUnregisterSyncRoot('$root')") }
+            for name in ["drive/album/inner/far", "drive/album", "tape/far", "tape"] {
+                assert recycled(tmp.join(name)?)? is .Err(.Unsupported)
+                assert std.sys.Fs.exists(tmp.join(name)?)?
+            }
+            for name in ["drive/album/here", "drive/papers"] {
+                assert recycled(tmp.join(name)?)?.is_ok()
+                assert !std.sys.Fs.exists(tmp.join(name)?)?
+            }
+        }
+    }
+}
