@@ -35,6 +35,23 @@ test "every Windows disk is a mount point, and a place is located by its real na
 }
 
 @target(os: "windows")
+test "a Windows place reached through a junction gives its real path, and a circle of junctions is an error" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let tmp = std.r#test.TempDir.with_prefix("places")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            std.sys.Fs.make_dir_all(tmp.join("real/inside")?)?
+            let _ = shell("""
+                Set-Location -LiteralPath '${tmp.path()}'
+                cmd /c 'mklink /J link real & mklink /J one two & mklink /J two one' | Out-Null
+                """)?
+            assert chosen(tmp.join("link/inside")?)? == chosen(tmp.join("real/inside")?)?
+            assert (try Places.locate(std.bytes.of_str(tmp.join("one")?))).err() == .Some(.Os(std.os.ELOOP))
+        }
+    }
+}
+
+@target(os: "windows")
 test "an entry whose removal is denied may not leave its Windows folder" {
     provide { std.Unsafe } {
         provide { WindowsDisk } {

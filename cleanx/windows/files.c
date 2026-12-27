@@ -90,6 +90,7 @@ int32_t cx_errno(DWORD error) {
         case ERROR_FILENAME_EXCED_RANGE: case ERROR_BUFFER_OVERFLOW: return ENAMETOOLONG;
         case ERROR_INVALID_PARAMETER: return EINVAL;
         case ERROR_NOT_READY: return ENODEV;
+        case ERROR_CANT_RESOLVE_FILENAME: return ELOOP;
         default: return EIO;
     }
 }
