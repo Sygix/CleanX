@@ -119,12 +119,16 @@ priv fn is_separate(sketches: [Sketch], at: u64) -> bool {
     sketches[at].dir && sketches[at].dev != sketches[sketches[at].parent].dev
 }
 
+priv fn is_home_kept(path: [u8], home: [u8]) -> bool {
+    related(.Same, path, home) || related(.Holds, path, home) || (is_shut(home) && related(.Inside, path, home))
+}
+
 priv fn must_refuse(scene: Scene, at: u64) -> bool {
     if at == 0 { return true }
     let path = sketch_path(scene.root, scene.sketches, at)
     let safe = scene.safe
     if is_system(split(path)) || in_mount_trash(split(path), safe.mounts) { return true }
-    if related(.Same, path, safe.home) || related(.Holds, path, safe.home) { return true }
+    if is_home_kept(path, safe.home) { return true }
     if overlaps(path, safe.data) || safe.trash.any({ folder => overlaps(path, folder) }) { return true }
     if safe.mounts.any({ m => related(.Same, path, m) || related(.Holds, path, m) }) { return true }
     for i in 0..scene.sketches.len() {
@@ -136,7 +140,7 @@ priv fn must_refuse(scene: Scene, at: u64) -> bool {
     }
     if is_below_mark(scene, at) { return true }
     for place in safe.seen {
-        if place.what is .Home && (related(.Same, path, place.path) || related(.Holds, path, place.path)) { return true }
+        if place.what is .Home && is_home_kept(path, place.path) { return true }
         if place.what is .TrashFolder && overlaps(path, place.path) { return true }
     }
     false

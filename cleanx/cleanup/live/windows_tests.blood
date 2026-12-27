@@ -51,156 +51,168 @@ priv fn cleaned(tree: cleanx.core.Tree, names: [str], mode: cleanx.cleanup.Mode)
 
 test "a Windows scan measures files, counts a shared one once and stops at a junction" {
     if !is_windows() { return }
-    provide { WindowsDisk } {
-        let tmp = std.r#test.TempDir.with_prefix("scan")?
-        defer std.r#test.TempDir.close_quiet(move tmp)
-        for folder in ["outside", "root/a", "root/b", "root/été 🎵"] { std.sys.Fs.make_dir_all(tmp.join(folder)?)? }
-        std.sys.Fs.write(tmp.join("outside/big")?, Vec.zeroed_u8(900_000))?
-        std.sys.Fs.write(tmp.join("root/b/shared")?, Vec.zeroed_u8(40_000))?
-        std.sys.Fs.write(tmp.join("root/été 🎵/song.txt")?, Vec.zeroed_u8(5000))?
-        let _ = shell("""
-            $$ErrorActionPreference = 'Stop'; Set-Location -LiteralPath '${tmp.join("root")?}'
-            New-Item -ItemType HardLink -Path a\\shared -Target b\\shared | Out-Null
-            New-Item -ItemType Junction -Path jump -Target '${tmp.join("outside")?}' | Out-Null
-            """)?
-        let tree = scanned(tmp.join("root")?)?
-        let root = tree.path(cleanx.core.ROOT)
-        assert root.len() > 3 && root[1] == ':' && root[2] == '/' && root.view_of().ends_with(b"/root")
-        assert !root.contains('\\') && !root.contains('~')
-        assert tree.kind(node(tree, "jump")?) == .Symlink && tree.file_count(node(tree, "jump")?) <= 1
-        assert tree.size(node(tree, "été 🎵/song.txt")?, .Apparent) == 5000
-        assert tree.size(node(tree, "été 🎵/song.txt")?, .Disk) >= 5000
-        assert tree.size(cleanx.core.ROOT, .Apparent) >= 45_000 && tree.size(cleanx.core.ROOT, .Apparent) < 100_000
-        assert tree.reclaimable([node(tree, "b/shared")?]) == 0
-        assert tree.reclaimable([node(tree, "a/shared")?, node(tree, "b/shared")?]) >= 40_000
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let tmp = std.r#test.TempDir.with_prefix("scan")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            for folder in ["outside", "root/a", "root/b", "root/été 🎵"] { std.sys.Fs.make_dir_all(tmp.join(folder)?)? }
+            std.sys.Fs.write(tmp.join("outside/big")?, Vec.zeroed_u8(900_000))?
+            std.sys.Fs.write(tmp.join("root/b/shared")?, Vec.zeroed_u8(40_000))?
+            std.sys.Fs.write(tmp.join("root/été 🎵/song.txt")?, Vec.zeroed_u8(5000))?
+            let _ = shell("""
+                $$ErrorActionPreference = 'Stop'; Set-Location -LiteralPath '${tmp.join("root")?}'
+                New-Item -ItemType HardLink -Path a\\shared -Target b\\shared | Out-Null
+                New-Item -ItemType Junction -Path jump -Target '${tmp.join("outside")?}' | Out-Null
+                """)?
+            let tree = scanned(tmp.join("root")?)?
+            let root = tree.path(cleanx.core.ROOT)
+            assert root.len() > 3 && root[1] == ':' && root[2] == '/' && root.view_of().ends_with(b"/root")
+            assert !root.contains('\\') && !root.contains('~')
+            assert tree.kind(node(tree, "jump")?) == .Symlink && tree.file_count(node(tree, "jump")?) <= 1
+            assert tree.size(node(tree, "été 🎵/song.txt")?, .Apparent) == 5000
+            assert tree.size(node(tree, "été 🎵/song.txt")?, .Disk) >= 5000
+            assert tree.size(cleanx.core.ROOT, .Apparent) >= 45_000 && tree.size(cleanx.core.ROOT, .Apparent) < 100_000
+            assert tree.reclaimable([node(tree, "b/shared")?]) == 0
+            assert tree.reclaimable([node(tree, "a/shared")?, node(tree, "b/shared")?]) >= 40_000
+        }
     }
 }
 
 test "a Windows folder that refuses to be read or emptied is noticed" {
     if !is_windows() { return }
-    provide { WindowsDisk } {
-        let tmp = std.r#test.TempDir.with_prefix("denied")?
-        defer std.r#test.TempDir.close_quiet(move tmp)
-        for folder in ["closed", "kept/inner", "free"] { std.sys.Fs.make_dir_all(tmp.join(folder)?)? }
-        for file in ["closed/f", "kept/inner/f", "free/f"] { std.sys.write_text(tmp.join(file)?, "text")? }
-        let _ = shell("""
-            Set-Location -LiteralPath '${tmp.path()}'
-            icacls closed /deny '*S-1-1-0:(RD)' | Out-Null; icacls kept\\inner /deny '*S-1-1-0:(DC)' | Out-Null; icacls kept\\inner\\f /deny '*S-1-1-0:(DE)' | Out-Null
-            """)?
-        let tree = scanned(tmp.path())?
-        let progress = cleanx.scan.Progress.new()
-        defer progress.close()
-        let kept = cleanx.scan.look_again(tree.path(node(tree, "kept")?), cleanx.scan.ScanOptions {}, progress)
-        let free_progress = cleanx.scan.Progress.new()
-        defer free_progress.close()
-        let free = cleanx.scan.look_again(tree.path(node(tree, "free")?), cleanx.scan.ScanOptions {}, free_progress)
-        let file = node(tree, "kept/inner/f")?
-        let held = tree.identity(file)
-        let may_leave = cleanx.platform.Rights.may_part(tree.path(file), cleanx.platform.Expected { dev: held.dev, ino: held.ino, dir: false }, .Moved)?
-        let loose = node(tree, "free/f")?
-        let known = tree.identity(loose)
-        let is_free = cleanx.platform.Rights.may_part(tree.path(loose), cleanx.platform.Expected { dev: known.dev, ino: known.ino, dir: false }, .Moved)?
-        let _ = shell("Set-Location -LiteralPath '${tmp.path()}'; icacls closed /remove:d '*S-1-1-0' | Out-Null; icacls kept\\inner /remove:d '*S-1-1-0' | Out-Null; icacls kept\\inner\\f /remove:d '*S-1-1-0' | Out-Null")?
-        assert tree.gap(node(tree, "closed")?) == (.Unreadable { errno: std.os.EACCES })
-        assert kept.kept == 1 && kept.example == .Some(tree.path(file))
-        assert free.kept == 0
-        assert !may_leave && is_free
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let tmp = std.r#test.TempDir.with_prefix("denied")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            for folder in ["closed", "kept/inner", "free"] { std.sys.Fs.make_dir_all(tmp.join(folder)?)? }
+            for file in ["closed/f", "kept/inner/f", "free/f"] { std.sys.write_text(tmp.join(file)?, "text")? }
+            let _ = shell("""
+                Set-Location -LiteralPath '${tmp.path()}'
+                icacls closed /deny '*S-1-1-0:(RD)' | Out-Null; icacls kept\\inner /deny '*S-1-1-0:(DC)' | Out-Null; icacls kept\\inner\\f /deny '*S-1-1-0:(DE)' | Out-Null
+                """)?
+            let tree = scanned(tmp.path())?
+            let progress = cleanx.scan.Progress.new()
+            defer progress.close()
+            let kept = cleanx.scan.look_again(tree.path(node(tree, "kept")?), cleanx.scan.ScanOptions {}, progress)
+            let free_progress = cleanx.scan.Progress.new()
+            defer free_progress.close()
+            let free = cleanx.scan.look_again(tree.path(node(tree, "free")?), cleanx.scan.ScanOptions {}, free_progress)
+            let file = node(tree, "kept/inner/f")?
+            let held = tree.identity(file)
+            let may_leave = cleanx.platform.Rights.may_part(tree.path(file), cleanx.platform.Expected { dev: held.dev, ino: held.ino, dir: false }, .Moved)?
+            let loose = node(tree, "free/f")?
+            let known = tree.identity(loose)
+            let is_free = cleanx.platform.Rights.may_part(tree.path(loose), cleanx.platform.Expected { dev: known.dev, ino: known.ino, dir: false }, .Moved)?
+            let _ = shell("Set-Location -LiteralPath '${tmp.path()}'; icacls closed /remove:d '*S-1-1-0' | Out-Null; icacls kept\\inner /remove:d '*S-1-1-0' | Out-Null; icacls kept\\inner\\f /remove:d '*S-1-1-0' | Out-Null")?
+            assert tree.gap(node(tree, "closed")?) == (.Unreadable { errno: std.os.EACCES })
+            assert kept.kept == 1 && kept.example == .Some(tree.path(file))
+            assert free.kept == 0
+            assert !may_leave && is_free
+        }
     }
 }
 
 test "Windows finds in its own bin what CleanX put there, and can restore it" {
     if !is_windows() { return }
-    provide { WindowsDisk } {
-        let tmp = std.r#test.TempDir.with_prefix("recycled")?
-        defer std.r#test.TempDir.close_quiet(move tmp)
-        std.sys.Fs.make_dir_all(tmp.join("old folder/inner")?)?
-        std.sys.write_text(tmp.join("old folder/inner/f")?, "cached")?
-        std.sys.write_text(tmp.join("note.txt")?, "text")?
-        let tree = scanned(tmp.path())?
-        provide { cleanx.platform.Trash.Live(.Usual { home: .None }) } {
-            let report = cleaned(tree, ["old folder", "note.txt"], .Trash)?
-            assert report.gone().len() == 2
-        }
-        assert !std.sys.Fs.exists(tmp.join("old folder")?)? && !std.sys.Fs.exists(tmp.join("note.txt")?)?
-        let from = std.text.from_utf8_lossy(tree.path(cleanx.core.ROOT))
-        let restored = shell("""
-            $$from = '$from'.Replace('/', '\\'); $$bin = (New-Object -ComObject Shell.Application).Namespace(10)
-            foreach ($$item in @($$bin.Items() | Where-Object { $$_.ExtendedProperty('System.Recycle.DeletedFrom') -eq $$from })) {
-                $$item.Name; $$item.InvokeVerb('undelete')
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let tmp = std.r#test.TempDir.with_prefix("recycled")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            std.sys.Fs.make_dir_all(tmp.join("old folder/inner")?)?
+            std.sys.write_text(tmp.join("old folder/inner/f")?, "cached")?
+            std.sys.write_text(tmp.join("note.txt")?, "text")?
+            let tree = scanned(tmp.path())?
+            provide { cleanx.platform.Trash.Live(.Usual { home: .None }) } {
+                let report = cleaned(tree, ["old folder", "note.txt"], .Trash)?
+                assert report.gone().len() == 2
             }
-            """)?
-        assert restored.contains("old folder") && restored.contains("note")
-        assert std.sys.Fs.read_text(tmp.join("old folder/inner/f")?)? == "cached"
-        assert std.sys.Fs.read_text(tmp.join("note.txt")?)? == "text"
+            assert !std.sys.Fs.exists(tmp.join("old folder")?)? && !std.sys.Fs.exists(tmp.join("note.txt")?)?
+            let from = std.text.from_utf8_lossy(tree.path(cleanx.core.ROOT))
+            let restored = shell("""
+                $$from = '$from'.Replace('/', '\\'); $$bin = (New-Object -ComObject Shell.Application).Namespace(10)
+                foreach ($$item in @($$bin.Items() | Where-Object { $$_.ExtendedProperty('System.Recycle.DeletedFrom') -eq $$from })) {
+                    $$item.Name; $$item.InvokeVerb('undelete')
+                }
+                """)?
+            assert restored.contains("old folder") && restored.contains("note")
+            assert std.sys.Fs.read_text(tmp.join("old folder/inner/f")?)? == "cached"
+            assert std.sys.Fs.read_text(tmp.join("note.txt")?)? == "text"
+        }
     }
 }
 
 test "a bin kept apart on Windows receives the entry and its former place" {
     if !is_windows() { return }
-    provide { WindowsDisk } {
-        let tmp = std.r#test.TempDir.with_prefix("apart")?
-        defer std.r#test.TempDir.close_quiet(move tmp)
-        std.sys.write_text(tmp.join("note.txt")?, "text")?
-        let tree = scanned(tmp.path())?
-        let bin = cleanx.platform.with_slashes(std.bytes.of_str(tmp.join("own/Trash")?))
-        provide { cleanx.platform.Trash.Live(.Only { folder: bin }) } {
-            let report = cleaned(tree, ["note.txt"], .Trash)?
-            let .Trashed { at } = report.entries[0].outcome else { fail NotFound {} }
-            let kept = std.text.from_utf8_lossy(at)
-            assert std.sys.Fs.read_text(kept)? == "text"
-            let notice = std.sys.Fs.read(std.text.replace(kept, "$$R", "$$I"))?
-            assert notice.len() == 28 + 2 * (tree.path(cleanx.core.ROOT).len() + 10) && notice[0] == 2 && notice[8] == 4
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let tmp = std.r#test.TempDir.with_prefix("apart")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            std.sys.write_text(tmp.join("note.txt")?, "text")?
+            let tree = scanned(tmp.path())?
+            let bin = cleanx.platform.with_slashes(std.bytes.of_str(tmp.join("own/Trash")?))
+            provide { cleanx.platform.Trash.Live(.Only { folder: bin }) } {
+                let report = cleaned(tree, ["note.txt"], .Trash)?
+                let .Trashed { at } = report.entries[0].outcome else { fail NotFound {} }
+                let kept = std.text.from_utf8_lossy(at)
+                assert std.sys.Fs.read_text(kept)? == "text"
+                let notice = std.sys.Fs.read(std.text.replace(kept, "$$R", "$$I"))?
+                assert notice.len() == 28 + 2 * (tree.path(cleanx.core.ROOT).len() + 10) && notice[0] == 2 && notice[8] == 4
+            }
         }
     }
 }
 
 test "a Windows deletion empties deep and read-only folders without crossing a junction" {
     if !is_windows() { return }
-    provide { WindowsDisk } {
-        let tmp = std.r#test.TempDir.with_prefix("erase")?
-        defer std.r#test.TempDir.close_quiet(move tmp)
-        let deep = "old/${"a rather long folder name/".repeat(20)}end"
-        for folder in ["outside", "old/plain", deep.clone()] { std.sys.Fs.make_dir_all(tmp.join(folder)?)? }
-        std.sys.write_text(tmp.join("outside/safe")?, "safe")?
-        std.sys.write_text(tmp.join("$deep/f")?, "deep")?
-        std.sys.write_text(tmp.join("old/plain/locked")?, "read only")?
-        std.sys.write_text(tmp.join("replaced")?, "chosen")?
-        let _ = shell("Set-Location -LiteralPath '${tmp.path()}'; New-Item -ItemType Junction -Path old\\jump -Target '${tmp.join("outside")?}' | Out-Null; attrib +R old\\plain\\locked; attrib +R old\\plain /D")?
-        let tree = scanned(tmp.path())?
-        std.sys.Fs.remove(tmp.join("replaced")?)?
-        std.sys.write_text(tmp.join("newcomer")?, "x")?
-        std.sys.write_text(tmp.join("replaced")?, "another")?
-        provide { cleanx.platform.Trash.Live(.Usual { home: .None }) } {
-            let report = cleaned(tree, ["old", "replaced"], .Permanent)?
-            for entry in report.entries {
-                let is_folder = entry.item.expect.dir
-                assert entry.outcome == (if is_folder { cleanx.cleanup.Outcome.Deleted } else { .Changed })
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let tmp = std.r#test.TempDir.with_prefix("erase")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            let deep = "old/${"a rather long folder name/".repeat(20)}end"
+            for folder in ["outside", "old/plain", deep.clone()] { std.sys.Fs.make_dir_all(tmp.join(folder)?)? }
+            std.sys.write_text(tmp.join("outside/safe")?, "safe")?
+            std.sys.write_text(tmp.join("$deep/f")?, "deep")?
+            std.sys.write_text(tmp.join("old/plain/locked")?, "read only")?
+            std.sys.write_text(tmp.join("replaced")?, "chosen")?
+            let _ = shell("Set-Location -LiteralPath '${tmp.path()}'; New-Item -ItemType Junction -Path old\\jump -Target '${tmp.join("outside")?}' | Out-Null; attrib +R old\\plain\\locked; attrib +R old\\plain /D")?
+            let tree = scanned(tmp.path())?
+            std.sys.Fs.remove(tmp.join("replaced")?)?
+            std.sys.write_text(tmp.join("newcomer")?, "x")?
+            std.sys.write_text(tmp.join("replaced")?, "another")?
+            provide { cleanx.platform.Trash.Live(.Usual { home: .None }) } {
+                let report = cleaned(tree, ["old", "replaced"], .Permanent)?
+                for entry in report.entries {
+                    let is_folder = entry.item.expect.dir
+                    assert entry.outcome == (if is_folder { cleanx.cleanup.Outcome.Deleted } else { .Changed })
+                }
             }
+            assert !std.sys.Fs.exists(tmp.join("old")?)?
+            assert std.sys.Fs.read_text(tmp.join("outside/safe")?)? == "safe"
+            assert std.sys.Fs.read_text(tmp.join("replaced")?)? == "another"
         }
-        assert !std.sys.Fs.exists(tmp.join("old")?)?
-        assert std.sys.Fs.read_text(tmp.join("outside/safe")?)? == "safe"
-        assert std.sys.Fs.read_text(tmp.join("replaced")?)? == "another"
     }
 }
 
 test "the folders of Windows, the personal folder and the disks cannot be cleaned" {
     if !is_windows() { return }
-    provide { WindowsDisk } {
-        let known: Vec<cleanx.core.Entry> = []
-        for name in ["Windows", "Users", "Program Files", "ProgramData", "$$Recycle.Bin", "Scratch"] {
-            known.push(cleanx.core.Entry { name: std.bytes.of_str(name), kind: .Dir, disk: 0, apparent: 0, id: cleanx.core.Identity { dev: 1, ino: 10 + known.len() } })
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let known: Vec<cleanx.core.Entry> = []
+            for name in ["Windows", "Users", "Program Files", "ProgramData", "$$Recycle.Bin", "Scratch"] {
+                known.push(cleanx.core.Entry { name: std.bytes.of_str(name), kind: .Dir, disk: 0, apparent: 0, id: cleanx.core.Identity { dev: 1, ino: 10 + known.len() } })
+            }
+            let top = cleanx.core.Entry { name: b"C:/".to_vec(), kind: .Dir, disk: 0, apparent: 0, id: cleanx.core.Identity { dev: 1, ino: 1 } }
+            let b = cleanx.core.Builder.new(b"C:/", top)
+            b.add_dir(cleanx.core.ROOT, known)
+            let tree = b.finish()
+            let guard = guard_of(tree)?
+            for id in tree.children(cleanx.core.ROOT) {
+                assert (cleanx.cleanup.obstacle(tree, id, guard) is .None) == tree.name(id).eq(b"Scratch")
+            }
+            assert cleanx.platform.Mounts.all()?.contains(b"C:/".to_vec())
+            let here = cleanx.platform.Places.locate(b"c:/windows/system32")?
+            assert here.id is .Some(_) && here.path.view_of().starts_with(b"C:/Windows/")
+            assert cleanx.platform.Places.locate(b"C:/Windows/nothing here/at all")?.id is .None
         }
-        let top = cleanx.core.Entry { name: b"C:/".to_vec(), kind: .Dir, disk: 0, apparent: 0, id: cleanx.core.Identity { dev: 1, ino: 1 } }
-        let b = cleanx.core.Builder.new(b"C:/", top)
-        b.add_dir(cleanx.core.ROOT, known)
-        let tree = b.finish()
-        let guard = guard_of(tree)?
-        for id in tree.children(cleanx.core.ROOT) {
-            assert (cleanx.cleanup.obstacle(tree, id, guard) is .None) == tree.name(id).eq(b"Scratch")
-        }
-        assert cleanx.platform.Mounts.all()?.contains(b"C:/".to_vec())
-        let here = cleanx.platform.Places.locate(b"c:/windows/system32")?
-        assert here.id is .Some(_) && here.path.view_of().starts_with(b"C:/Windows/")
-        assert cleanx.platform.Places.locate(b"C:/Windows/nothing here/at all")?.id is .None
     }
 }

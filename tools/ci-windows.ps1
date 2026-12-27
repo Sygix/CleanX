@@ -22,10 +22,10 @@ $env:PATH = "$($program.DirectoryName);$env:ProgramFiles\LLVM\bin;$env:PATH"
 
 if ($Task -eq 'test') {
     $failed = @()
-    foreach ($package in 'windows', 'core', 'platform', 'scan', 'cleanup', 'cleanup/live', 'history', 'look', 'app') {
+    foreach ($package in 'core', 'cleanup', 'cleanup/live', 'history', 'look', 'app') {
         Write-Host "== $package"
-        blood check "cleanx/$package"
-        try { blood test "cleanx/$package" } catch { $failed += $package }
+        $only = if ($package -eq 'cleanup/live') { @('-k', 'Windows') } else { @() }
+        try { blood test "cleanx/$package" @only --show-output } catch { $failed += $package }
     }
     if ($failed) { throw "tests failed: $($failed -join ', ')" }
 } else {

@@ -16,7 +16,6 @@
 #define BATCH     32768u
 
 #define NT_OPEN                0x00000001u
-#define NT_DIRECTORY_FILE      0x00000001u
 #define NT_SYNCHRONOUS         0x00000020u
 #define NT_BACKUP_INTENT       0x00004000u
 #define NT_OPEN_REPARSE_POINT  0x00200000u
@@ -247,12 +246,12 @@ static bool is_same_path(const WCHAR *a, const WCHAR *b) {
     return n == bare_len(b) && CompareStringOrdinal(a, (int)n, b, (int)n, TRUE) == CSTR_EQUAL;
 }
 
-static NTSTATUS open_below(HANDLE parent, PCWSTR name, USHORT bytes, ACCESS_MASK access, ULONG options, HANDLE *out) {
+static NTSTATUS open_below(HANDLE parent, PCWSTR name, USHORT bytes, ACCESS_MASK access, HANDLE *out) {
     UNICODE_STRING text = { bytes, bytes, (PWSTR)name };
     OBJECT_ATTRIBUTES object;
     InitializeObjectAttributes(&object, &text, OBJ_CASE_INSENSITIVE, parent, NULL);
     IO_STATUS_BLOCK io;
-    ULONG how = NT_SYNCHRONOUS | NT_BACKUP_INTENT | NT_OPEN_REPARSE_POINT | NT_OPEN_NO_RECALL | options;
+    ULONG how = NT_SYNCHRONOUS | NT_BACKUP_INTENT | NT_OPEN_REPARSE_POINT | NT_OPEN_NO_RECALL;
     return NtCreateFile(out, access | SYNCHRONIZE, &object, &io, NULL, 0, SHARE_ALL, NT_OPEN, how, NULL, 0);
 }
 
@@ -397,7 +396,7 @@ int32_t cleanx_win_open(int32_t parent, const uint8_t *name, size_t len, uint32_
     HANDLE h = NULL;
     int32_t error = 0;
     for (DWORD wait = 1; wait <= 8; wait *= 2) {
-        error = errno_of(open_below(cx_handle(parent), text, (USHORT)(n * sizeof(WCHAR)), access, how & CX_TO_LIST ? NT_DIRECTORY_FILE : 0, &h));
+        error = errno_of(open_below(cx_handle(parent), text, (USHORT)(n * sizeof(WCHAR)), access, &h));
         if (error != EBUSY || !(how & CX_TO_REMOVE)) break;
         Sleep(wait);
     }
@@ -408,14 +407,14 @@ void cleanx_win_close(int32_t entry) { CloseHandle(cx_handle(entry)); }
 
 static bool may_remove_children(HANDLE folder) {
     HANDLE h = NULL;
-    if (!NT_SUCCESS(open_below(folder, L"", 0, FILE_DELETE_CHILD, 0, &h))) return false;
+    if (!NT_SUCCESS(open_below(folder, L"", 0, FILE_DELETE_CHILD, &h))) return false;
     CloseHandle(h);
     return true;
 }
 
 static bool may_remove(HANDLE folder, const FILE_ID_BOTH_DIR_INFO *found) {
     HANDLE h = NULL;
-    NTSTATUS status = open_below(folder, found->FileName, (USHORT)found->FileNameLength, DELETE, 0, &h);
+    NTSTATUS status = open_below(folder, found->FileName, (USHORT)found->FileNameLength, DELETE, &h);
     if (NT_SUCCESS(status)) CloseHandle(h);
     return errno_of(status) != EACCES;
 }
@@ -432,7 +431,7 @@ static int32_t stat_by_name(HANDLE folder, const FILE_ID_BOTH_DIR_INFO *found, S
 
 static int32_t stat_by_handle(HANDLE folder, const FILE_ID_BOTH_DIR_INFO *found, CxStat *out) {
     HANDLE h = NULL;
-    int32_t error = errno_of(open_below(folder, found->FileName, (USHORT)found->FileNameLength, FILE_READ_ATTRIBUTES, 0, &h));
+    int32_t error = errno_of(open_below(folder, found->FileName, (USHORT)found->FileNameLength, FILE_READ_ATTRIBUTES, &h));
     if (error) return error;
     error = read_stat(h, out);
     CloseHandle(h);
