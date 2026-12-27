@@ -31,9 +31,9 @@ that the native packages give it.
 
 `.github/workflows/test.yml` runs on each push to `main` and each pull request to `main`. Its jobs run side by side to answer in two to three minutes:
 
-- `linux-test` checks and lints every package, and tests them in three groups.
+- `linux-test` checks and lints every package, and tests them in the groups `app`, `look` and `rest`.
 - `linux-build` makes `dist/`. From it, `linux-package` makes the `.rpm`, the `.deb` and the AppImage with `tools/ci-package.sh`, which installs or extracts each one on a clean Fedora 45 or Ubuntu 24.04, checks its files and libraries, and draws the window with the software Vulkan driver.
-- `windows-test` runs the tests that apply to Windows, in three groups.
+- `windows-test` runs the tests that apply to Windows, in the same groups.
 - `windows-build` makes the `.zip` and opens the window from it. Its captures are the artifact `windows-captures`.
 
 The four files are artifacts of the run, ready to download and try. A new package is tested in the group `rest` unless `tools/ci.sh` or `tools/ci-windows.ps1` names it in another.

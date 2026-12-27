@@ -1,7 +1,7 @@
 #Requires -Version 7.4
 param(
     [Parameter(Mandatory)][ValidateSet('test', 'build')][string]$Task,
-    [ValidateSet('app', 'history', 'rest')][string]$Part,
+    [ValidateSet('app', 'look', 'rest')][string]$Part,
     [string]$Output = 'dist'
 )
 
@@ -10,8 +10,8 @@ $PSNativeCommandUseErrorActionPreference = $true
 Set-Location (Join-Path $PSScriptRoot '..')
 
 function Get-Part([string]$Package) {
-    if ($Package -in 'app', 'look') { return 'app' }
-    if ($Package -in 'history', 'scan') { return 'history' }
+    if ($Package -in 'app', 'app/tour') { return 'app' }
+    if ($Package -in 'look', 'look/gallery', 'history') { return 'look' }
     'rest'
 }
 
