@@ -10,6 +10,7 @@
 #define CX_FILE  2u
 #define CX_LINK  3u
 #define CX_MOUNT 4u
+#define CX_FORMER_PLACE 5u
 
 #define CX_TO_LIST   1u
 #define CX_TO_REMOVE 2u

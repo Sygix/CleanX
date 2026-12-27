@@ -2,9 +2,9 @@ namespace cleanx.platform
 
 priv fn windows_may_part(path: [u8], expect: Expected) -> bool needs { cleanx.windows.Calls } fails { EntryError } {
     try {
-        let (entry, _) = windows_open(windows_place(path)?, expect, .Remove)?
+        let (entry, stat) = windows_open(windows_place(path)?, expect, .Remove)?
         cleanx.windows.Handle.close(move entry)
-        true
+        !stat.is_former_place()
     } catch {
         EntryError.Os { errno } => errno != std.os.EACCES
         other => fail other

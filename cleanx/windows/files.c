@@ -20,6 +20,7 @@
 #define NT_FILE_RENAME         10
 #define NT_VOLUME_DEVICE       4
 #define NT_REMOTE_DEVICE       0x00000010u
+#define MARKS_OF_FORMER_PLACE  (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)
 #define MOST_LISTINGS          4
 
 typedef struct {
@@ -304,10 +305,9 @@ bool cx_is_link(DWORD attributes, DWORD tag) { return attributes & FILE_ATTRIBUT
 
 static uint32_t kind_of(HANDLE h, uint32_t attributes, uint32_t tag) {
     bool is_dir = attributes & FILE_ATTRIBUTE_DIRECTORY;
-    if (cx_is_link(attributes, tag)) {
-        return is_dir && tag == IO_REPARSE_TAG_MOUNT_POINT && leads_to_volume(h) ? CX_MOUNT : CX_LINK;
-    }
-    return is_dir ? CX_DIR : CX_FILE;
+    if (!cx_is_link(attributes, tag)) return is_dir ? CX_DIR : CX_FILE;
+    if (is_dir && tag == IO_REPARSE_TAG_MOUNT_POINT && leads_to_volume(h)) return CX_MOUNT;
+    return (attributes & MARKS_OF_FORMER_PLACE) == MARKS_OF_FORMER_PLACE ? CX_FORMER_PLACE : CX_LINK;
 }
 
 static void take_stat(CxStat *out, HANDLE h, const StatInfo *in) {

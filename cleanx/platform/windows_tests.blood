@@ -79,6 +79,28 @@ test "an entry whose removal is denied may not leave its Windows folder" {
     }
 }
 
+@target(os: "windows")
+test "a link Windows keeps where a folder used to be stays, and another link does not have to" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let tmp = std.r#test.TempDir.with_prefix("former")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            std.sys.Fs.make_dir_all(tmp.join("now")?)?
+            let _ = shell("""
+                Set-Location -LiteralPath '${tmp.path()}'
+                cmd /c 'mklink /J former now & mklink /J other now & attrib +h +s former /l' | Out-Null
+                """)?
+            let (folder, _, top) = cleanx.windows.Opened.into_parts(move cleanx.windows.open_root(std.bytes.of_str(tmp.path()))?)
+            defer cleanx.windows.Handle.close(move folder)
+            for (name, may_go) in [("former", false), ("other", true)] {
+                let (link, stat) = folder.open(std.bytes.of_str(name), .Look)?
+                cleanx.windows.Handle.close(move link)
+                assert Rights.may_part(join_bytes(top, name), windows_id(stat), .Moved)? == may_go
+            }
+        }
+    }
+}
+
 priv const CLOUD: str = """
     using System; using System.Runtime.InteropServices;
     public static class Cloud {

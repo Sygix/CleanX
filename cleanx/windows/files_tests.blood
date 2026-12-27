@@ -26,3 +26,11 @@ test "a block of entries is read to its end and not further" {
     assert second.name == b"D".to_vec() && !second.is_kept && second.stat.kind() == .Mount
     assert batch.next() is .None
 }
+
+test "a link Windows keeps at a former place is a link like the others, and is told apart" {
+    for (raw_kind, is_former) in [(3u32, false), (5, true)] {
+        let stat = Stat { raw_kind, ..no_stat() }
+        assert stat.kind() == .Link && stat.is_former_place() == is_former
+    }
+    assert !Stat { raw_kind: 1, ..no_stat() }.is_former_place()
+}

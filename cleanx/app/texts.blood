@@ -138,7 +138,11 @@ pub fn refusal_text(os: std.os.Os, why: cleanx.cleanup.Refusal) -> str {
                 .Inside => "se trouve dans ${protected_text(what)} (${shown(last_name(at))})"
             }
         }
-        .Locked => "vous n’avez pas le droit de le retirer de son dossier"
+        .Locked => if os is .Windows {
+            "Windows le garde pour d’anciens programmes, ou vous n’avez pas le droit de le retirer de son dossier"
+        } else {
+            "vous n’avez pas le droit de le retirer de son dossier"
+        }
         .HoldsLocked { count, example } =>
             "il contient ${amount(count, "élément que vous n’avez pas le droit de supprimer", "éléments que vous n’avez pas le droit de supprimer")}, par exemple ${shown_path(os, example)}"
         .MountsUnreadable { error } => "la liste des disques est indisponible : ${platform_error_text(error)}"
