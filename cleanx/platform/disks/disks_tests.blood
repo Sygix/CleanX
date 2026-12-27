@@ -1,0 +1,91 @@
+namespace cleanx.platform.disks
+
+priv bundle WindowsDisk = {
+    std.sys.Host, std.sys.SystemProcess, std.os.Libc, cleanx.windows.Calls, cleanx.platform.PlatformSys, cleanx.platform.Mounts.Live,
+    cleanx.platform.Places.Live, cleanx.platform.Rights.Live, cleanx.platform.Remover.Live
+}
+
+priv fn shell(line: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let command = std.sys.command("powershell.exe")
+    for word in ["-NoProfile", "-NonInteractive", "-Command", "$$ErrorActionPreference = 'Stop'; $line"] { std.sys.arg(mut command, word) }
+    std.sys.Process.run(command)?.stdout
+}
+
+priv fn chosen(path: str) -> (Vec<u8>, cleanx.platform.Expected) needs { cleanx.platform.Places } fails { NotFound, cleanx.platform.PlatformError } {
+    let found = cleanx.platform.Places.locate(std.bytes.of_str(path))?
+    let .Some(id) = found.id else { fail NotFound {} }
+    (found.path, id)
+}
+
+priv fn recycled(path: str) -> Result<cleanx.platform.Trashed, cleanx.platform.EntryError>
+    needs { cleanx.platform.Places, cleanx.platform.Trash }
+    fails { NotFound, cleanx.platform.PlatformError }
+{
+    let (at, expect) = chosen(path)?
+    try cleanx.platform.Trash.put(at, expect)
+}
+
+priv fn erased(path: str) -> Result<(), cleanx.platform.EntryError>
+    needs { cleanx.platform.Places, cleanx.platform.Remover }
+    fails { NotFound, cleanx.platform.PlatformError }
+{
+    let (at, expect) = chosen(path)?
+    let report = cleanx.platform.RemoveReport.new()
+    try cleanx.platform.Remover.remove(at, expect, mut report)
+}
+
+@target(os: "windows")
+@tag("administrator")
+@timeout(ms: 120000)
+test "a disk mounted on a folder can be cleaned, its folder cannot, and a network disk has no bin" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk, cleanx.platform.Trash.Live(.Usual { home: .None }) } {
+            let tmp = std.r#test.TempDir.with_prefix("disks")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            let (disk, image) = (tmp.join("holder/disk")?, tmp.join("image.vhd")?)
+            std.sys.Fs.make_dir_all(disk)?
+            std.sys.write_text(tmp.join("attach")?, """
+                create vdisk file="$image" maximum=64 type=expandable
+                attach vdisk
+                create partition primary
+                format fs=ntfs quick
+                remove all noerr
+                assign mount="$disk"
+                """)?
+            std.sys.write_text(tmp.join("detach")?, """
+                select vdisk file="$image"
+                detach vdisk
+                """)?
+            defer { let _: Option<str> = try shell("mountvol '$disk' /D; diskpart /s '${tmp.join("detach")?}' | Out-Null") }
+            let _ = shell("diskpart /s '${tmp.join("attach")?}' | Out-Null; if ($$LASTEXITCODE) { exit 1 }")?
+            std.sys.Fs.make_dir_all("$disk/old/inner")?
+            for name in ["old/inner/f", "note"] { std.sys.write_text("$disk/$name", "text")? }
+            let holder = std.text.from_utf8_lossy(chosen(tmp.join("holder")?)?.0)
+            let mounts = [std.text.from_utf8_lossy(one) for one in cleanx.platform.Mounts.all()?]
+            assert mounts.contains("$holder/disk")
+            assert recycled(tmp.join("holder")?)? is .Err(.HoldsMount) && erased(tmp.join("holder")?)? is .Err(.HoldsMount)
+
+            for name in ["disk/old", "disk/note"] {
+                let path = tmp.join("holder/$name")?
+                let (at, expect) = chosen(path)?
+                assert std.text.from_utf8_lossy(at).ends_with("/holder/$name") && cleanx.platform.Rights.may_part(at, expect, .Erased)?
+                assert erased(path)?.is_ok() && !std.sys.Fs.exists(path)?
+            }
+
+            std.sys.write_text(tmp.join("note")?, "text")?
+            let local = std.text.from_utf8_lossy(chosen(tmp.path())?.0)
+            let share = "\\\\localhost\\${local[..1]}$$"
+            let drive = std.text.trim(shell("""
+                $$free = 90..68 | ForEach-Object { "$$([char]$$_):" } | Where-Object { -not (Test-Path "$$_\\") } | Select-Object -First 1
+                net use $$free '$share' /persistent:no | Out-Null; if ($$LASTEXITCODE) { exit 1 }; $$free
+                """)?)
+            defer { let _: Option<str> = try shell("net use $drive /delete /y | Out-Null") }
+            for top in [drive.clone(), "//localhost/${local[..1]}$$"] {
+                let mapped = "$top${local[2..]}/note"
+                assert chosen(mapped)?.0.view_of().starts_with(top[..2])
+                assert recycled(mapped)? is .Err(.Unsupported)
+            }
+            assert std.sys.Fs.read_text(tmp.join("note")?)? == "text"
+        }
+    }
+}

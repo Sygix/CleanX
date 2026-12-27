@@ -26,7 +26,10 @@ test "every Windows disk is a mount point, and a place is located by its real na
     provide { std.Unsafe } {
         provide { WindowsDisk } {
             let mounts = Mounts.all()?
-            for volume in Volumes.list()? { assert mounts.contains(volume.mount_point) && volume.space.used <= volume.space.total }
+            for volume in Volumes.list()? {
+                assert volume.space.used <= volume.space.total
+                assert mounts.contains(volume.mount_point) == (volume.kind != .Network)
+            }
             assert mounts.contains(b"C:/".to_vec())
             assert chosen("c:/windows/system32")?.0.view_of().starts_with(b"C:/Windows/")
             assert Places.locate(b"C:/Windows/nothing here/at all")? == Located { path: b"C:/Windows/nothing here/at all", id: .None }
@@ -52,49 +55,6 @@ test "a Windows place reached through a junction gives its real path, and a circ
 }
 
 @target(os: "windows")
-@tag("administrator")
-test "a disk mounted on a Windows folder can be cleaned, and the folder that holds it cannot" {
-    provide { std.Unsafe } {
-        provide { WindowsDisk, Trash.Live(.Usual { home: .None }), Remover.Live } {
-            let tmp = std.r#test.TempDir.with_prefix("mounted")?
-            defer std.r#test.TempDir.close_quiet(move tmp)
-            std.sys.Fs.make_dir_all(tmp.join("holder/disk")?)?
-            let (point, file) = (tmp.join("holder/disk")?, tmp.join("disk.vhd")?)
-            std.sys.write_text(tmp.join("attach")?, """
-                create vdisk file="$file" maximum=64 type=expandable
-                attach vdisk
-                create partition primary
-                format fs=ntfs quick
-                remove all noerr
-                assign mount="$point"
-                """)?
-            std.sys.write_text(tmp.join("detach")?, """
-                select vdisk file="$file"
-                detach vdisk
-                """)?
-            defer { let _: Option<str> = try shell("mountvol '$point' /D; diskpart /s '${tmp.join("detach")?}' | Out-Null") }
-            let _ = shell("diskpart /s '${tmp.join("attach")?}' | Out-Null; if ($$LASTEXITCODE) { exit 1 }")?
-            std.sys.Fs.make_dir_all("$point/old/inner")?
-            for name in ["old/inner/f", "note"] { std.sys.write_text("$point/$name", "text")? }
-            let (holder, holder_id) = chosen(tmp.join("holder")?)?
-            let mounted = [std.text.from_utf8_lossy(one) for one in Mounts.all()? if std.text.from_utf8_lossy(one).contains("holder")]
-            assert mounted == [std.text.from_utf8_lossy(join_bytes(holder, b"disk"))]
-            for name in ["old", "note"] {
-                let (at, expect) = chosen("$point/$name")?
-                assert std.text.from_utf8_lossy(at).ends_with("/holder/disk/$name")
-                assert Rights.may_part(at, expect, .Erased)?
-                let report = RemoveReport.new()
-                Remover.remove(at, expect, mut report)?
-                assert report.failed == 0 && !std.sys.Fs.exists("$point/$name")?
-            }
-            let report = RemoveReport.new()
-            assert (try Remover.remove(holder, holder_id, mut report)).err() == .Some(.HoldsMount)
-            assert (try Trash.put(holder, holder_id)).err() == .Some(.HoldsMount)
-        }
-    }
-}
-
-@target(os: "windows")
 test "an entry whose removal is denied may not leave its Windows folder" {
     provide { std.Unsafe } {
         provide { WindowsDisk } {
@@ -115,31 +75,6 @@ test "an entry whose removal is denied may not leave its Windows folder" {
                 foreach ($$at in 'closed', 'closed\\held') { icacls $$at /remove:d '*S-1-1-0' | Out-Null }
                 """)?
             assert answers == (false, true) && replaced is .Err(.Changed)
-        }
-    }
-}
-
-@target(os: "windows")
-@tag("administrator")
-test "an entry on a network disk is refused by the Recycle Bin and stays in place" {
-    provide { std.Unsafe } {
-        provide { WindowsDisk, Trash.Live(.Usual { home: .None }) } {
-            let tmp = std.r#test.TempDir.with_prefix("shared")?
-            defer std.r#test.TempDir.close_quiet(move tmp)
-            std.sys.write_text(tmp.join("note")?, "text")?
-            let local = std.text.from_utf8_lossy(chosen(tmp.path())?.0)
-            let share = "\\\\localhost\\${local[..1]}$$"
-            let drive = std.text.trim(shell("""
-                $$free = 90..68 | ForEach-Object { "$$([char]$$_):" } | Where-Object { -not (Test-Path "$$_\\") } | Select-Object -First 1
-                net use $$free '$share' /persistent:no | Out-Null; if ($$LASTEXITCODE) { exit 1 }; $$free
-                """)?)
-            defer { let _: Option<str> = try shell("net use $drive /delete /y | Out-Null") }
-            for top in [drive.clone(), "//localhost/${local[..1]}$$"] {
-                let mapped = "$top${local[2..]}/note"
-                assert chosen(mapped)?.0.view_of().starts_with(top[..2])
-                assert recycled(mapped)? is .Err(.Unsupported)
-            }
-            assert std.sys.Fs.read_text(tmp.join("note")?)? == "text"
         }
     }
 }

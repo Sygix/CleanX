@@ -1,0 +1,10 @@
+Package {
+    name: "cleanx.platform.disks"
+    caps: []
+    test_deps: [
+        Dep { name: "cleanx.platform", caps: [.Clock, .Env], allow_ffi: true }
+        Dep { name: "cleanx.windows", allow_ffi: true }
+    ]
+    test_caps: [.Clock, .Env, .Fs, .Process]
+    ffi: Ffi { symbols: [] }
+}
