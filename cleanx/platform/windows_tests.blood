@@ -1,0 +1,55 @@
+namespace cleanx.platform
+
+priv bundle WindowsDisk = {
+    std.sys.Host, std.sys.SystemProcess, std.os.Libc, PlatformSys, cleanx.windows.Calls, Volumes.Live, Mounts.Live, Places.Live, Rights.Live
+}
+
+priv fn shell(line: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let command = std.sys.command("powershell.exe")
+    for word in ["-NoProfile", "-NonInteractive", "-Command", "$$ErrorActionPreference = 'Stop'; $line"] { std.sys.arg(mut command, word) }
+    std.sys.Process.run(command)?.stdout
+}
+
+priv fn chosen(path: str) -> (Vec<u8>, Expected) needs { Places } fails { NotFound, PlatformError } {
+    let found = Places.locate(std.bytes.of_str(path))?
+    let .Some(id) = found.id else { fail NotFound {} }
+    (found.path, id)
+}
+
+@target(os: "windows")
+test "every Windows disk is a mount point, and a place is located by its real name" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let mounts = Mounts.all()?
+            for volume in Volumes.list()? { assert mounts.contains(volume.mount_point) && volume.space.used <= volume.space.total }
+            assert mounts.contains(b"C:/".to_vec())
+            assert chosen("c:/windows/system32")?.0.view_of().starts_with(b"C:/Windows/")
+            assert Places.locate(b"C:/Windows/nothing here/at all")? == Located { path: b"C:/Windows/nothing here/at all", id: .None }
+        }
+    }
+}
+
+@target(os: "windows")
+test "an entry whose removal is denied may not leave its Windows folder" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk } {
+            let tmp = std.r#test.TempDir.with_prefix("rights")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            std.sys.Fs.make_dir_all(tmp.join("closed")?)?
+            for file in ["closed/held", "free"] { std.sys.write_text(tmp.join(file)?, "text")? }
+            let _ = shell("""
+                Set-Location -LiteralPath '${tmp.path()}'
+                icacls closed /deny '*S-1-1-0:(DC)' | Out-Null; icacls closed\\held /deny '*S-1-1-0:(DE)' | Out-Null
+                """)?
+            let (held, held_id) = chosen(tmp.join("closed/held")?)?
+            let (free, free_id) = chosen(tmp.join("free")?)?
+            let answers = (Rights.may_part(held, held_id, .Moved)?, Rights.may_part(free, free_id, .Moved)?)
+            let replaced = try Rights.may_part(free, held_id, .Moved)
+            let _ = shell("""
+                Set-Location -LiteralPath '${tmp.path()}'
+                foreach ($$at in 'closed', 'closed\\held') { icacls $$at /remove:d '*S-1-1-0' | Out-Null }
+                """)?
+            assert answers == (false, true) && replaced is .Err(.Changed)
+        }
+    }
+}

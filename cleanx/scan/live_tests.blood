@@ -26,6 +26,7 @@ priv fn child(t: cleanx.core.Tree, parent: cleanx.core.NodeId, name: [u8]) -> cl
     fail NotFound {}
 }
 
+@target(os: "linux")
 test "links are counted but never followed and shared files count once" {
     provide { LiveDisk } {
         let tmp = std.r#test.TempDir.with_prefix("links")?
@@ -50,6 +51,7 @@ test "links are counted but never followed and shared files count once" {
     }
 }
 
+@target(os: "linux")
 test "a sparse file keeps its apparent size and the space it really uses" {
     provide { LiveDisk } {
         let tmp = std.r#test.TempDir.with_prefix("sparse")?
@@ -64,6 +66,7 @@ test "a sparse file keeps its apparent size and the space it really uses" {
     }
 }
 
+@target(os: "linux")
 test "names that are not text keep their bytes" {
     provide { LiveDisk } {
         let tmp = std.r#test.TempDir.with_prefix("bytes")?
@@ -78,6 +81,7 @@ test "names that are not text keep their bytes" {
     }
 }
 
+@target(os: "linux")
 test "a folder that cannot be read is marked and the rest is still counted" {
     provide { LiveDisk } {
         if std.os.current_euid() == .Some(0) { return }
@@ -108,6 +112,7 @@ test "a folder that cannot be read is marked and the rest is still counted" {
     }
 }
 
+@target(os: "linux")
 test "a path longer than the system limit is read to its end" {
     provide { LiveDisk } {
         let tmp = std.r#test.TempDir.with_prefix("deep")?
@@ -126,6 +131,7 @@ test "a path longer than the system limit is read to its end" {
     }
 }
 
+@target(os: "linux")
 test "a folder replaced by a link after it was listed is not followed" {
     provide { LiveDisk } {
         let tmp = std.r#test.TempDir.with_prefix("swap")?
@@ -139,6 +145,7 @@ test "a folder replaced by a link after it was listed is not followed" {
     }
 }
 
+@target(os: "linux")
 test "a file that disappears after it was listed is left out" {
     provide { LiveDisk } {
         let tmp = std.r#test.TempDir.with_prefix("gone")?
@@ -156,6 +163,7 @@ test "a file that disappears after it was listed is left out" {
     }
 }
 
+@target(os: "linux")
 test "a root reached through links gives its real path" {
     provide { LiveDisk } {
         let tmp = std.r#test.TempDir.with_prefix("resolve")?
@@ -172,6 +180,7 @@ test "a root reached through links gives its real path" {
     }
 }
 
+@target(os: "linux")
 test "a mounted file system below the root is marked and not entered" {
     provide { LiveDisk } {
         let Root { folder: root, .. } = Source.root(b"/")?
@@ -186,6 +195,7 @@ test "a mounted file system below the root is marked and not entered" {
     }
 }
 
+@target(os: "linux")
 test "a root that is no real folder fails with its reason" {
     provide { LiveDisk } {
         let tmp = std.r#test.TempDir.with_prefix("roots")?

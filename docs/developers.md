@@ -72,7 +72,7 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - `Batch.fill` and `Batch.next` read a folder block by block, with sizes, identities and link counts, and tell which entries the user may not take out of it.
 - `Handle.remove` erases the opened entry, whatever its name has become. `Handle.recycle(path, only)` moves the opened entry into the Recycle Bin of its disk and writes the notice Explorer needs to restore it, or does the same in the folder `only`. A disk without a Recycle Bin is `ENOTSUP`: nothing is erased instead.
 - Providing a layer that uses these calls also needs `std.Unsafe` on Windows: put `provide { std.Unsafe } { ... }` around the others.
-- Its tests are in `cleanup/live/windows_tests.blood`. They return at once on other systems.
+- The tests that need a real Windows disk are in the `windows_tests.blood` of `platform`, `scan` and `cleanup/live`.
 
 ## `cleanx.platform`
 
@@ -159,7 +159,7 @@ Never start `Administrator.Live` in a test: it opens a password dialog.
 - `Report.freed()` counts the bytes the remover really freed, even for an item that failed halfway. `Report.trashed()` adds the sizes the scan showed for trashed items: they still use the disk.
 - `Report.gone() -> Vec<Gone { id, how }>` lists what to pass to `Tree.remove`. `Report.to_rescan() -> Vec<NodeId>` lists the folders whose contents no longer match the tree: a partly deleted folder, and the parent of a changed or displaced entry. None is inside another.
 - The identity of an item is its own, not that of its contents: `Remover` also erases what was added to a folder after the scan, and the trash takes it along. Before the user confirms a permanent deletion, the app must scan the selected folders again and show the new result.
-- Tests on the real disk are in `cleanup/live`, a separate package because the live layers need `ffi`, which `cleanup` must not have.
+- Tests of a cleanup on the real disk are in `cleanup/live`, a separate package because the live layers need `ffi`, which `cleanup` must not have.
 
 ## `cleanx.history`
 

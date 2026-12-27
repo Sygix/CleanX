@@ -29,6 +29,7 @@ priv fn plan_all(base: str, tree: cleanx.core.Tree) -> cleanx.cleanup.Plan
     cleanx.cleanup.plan(tree, ids, cleanx.cleanup.Guard.read(tree.path(cleanx.core.ROOT), home, [trash], data)?)
 }
 
+@target(os: "linux")
 test "real entries move to the trash with their content and the rest stays" {
     provide { RealDisk } {
         let tmp = std.r#test.TempDir.with_prefix("cleanup")?
@@ -56,6 +57,7 @@ test "real entries move to the trash with their content and the rest stays" {
     }
 }
 
+@target(os: "linux")
 test "a real deletion frees only what no other link keeps and leaves a replaced entry alone" {
     provide { RealDisk } {
         let tmp = std.r#test.TempDir.with_prefix("cleanup")?
@@ -85,6 +87,7 @@ test "a real deletion frees only what no other link keeps and leaves a replaced 
     }
 }
 
+@target(os: "linux")
 test "a folder that keeps a locked part is partly deleted and must be scanned again" {
     provide { RealDisk } {
         if std.os.current_euid() == .Some(0) { return }
@@ -110,6 +113,7 @@ test "a folder that keeps a locked part is partly deleted and must be scanned ag
     }
 }
 
+@target(os: "linux")
 test "a real home given through a link is protected and its contents are not" {
     provide { RealDisk } {
         let tmp = std.r#test.TempDir.with_prefix("cleanup")?
@@ -133,6 +137,7 @@ test "a real home given through a link is protected and its contents are not" {
     }
 }
 
+@target(os: "linux")
 test "a home replaced after the plan stops the cleanup" {
     provide { RealDisk } {
         let tmp = std.r#test.TempDir.with_prefix("cleanup")?

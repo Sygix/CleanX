@@ -13,6 +13,7 @@ priv fn identity_at(path: str) -> cleanx.core.Identity needs { std.sys.Fs } fail
     cleanx.core.Identity { dev: st.dev, ino: st.inode }
 }
 
+@target(os: "linux")
 test "a folder is reached by its real path and only when it is the expected one" {
     provide { LiveDisk } {
         let tmp = std.r#test.TempDir.with_prefix("reach")?

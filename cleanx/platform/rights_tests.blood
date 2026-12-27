@@ -9,6 +9,7 @@ priv fn may(path: str, how: Parting) -> bool needs { Rights, std.sys.Fs } fails 
     Rights.may_part(std.bytes.of_str(path), seen(path)?, how)?
 }
 
+@target(os: "linux")
 test "an entry may leave only a folder the user can change, and a folder must itself be writable to move" {
     provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc, cleanx.windows.Calls, Rights.Live } {
         if std.os.current_euid() == .Some(0) { return }
