@@ -5,7 +5,7 @@ folder=$(cd "${1:?usage: TAG=vVERSION tools/publish.sh FOLDER}" && pwd)
 cd "$(dirname "$0")/.."
 version=$(tools/version.sh)
 if [ "${TAG:?}" != "v$version" ]; then
-    echo "the tag is $TAG and cleanx/app/package.blood says $version" >&2
+    echo "the tag is $TAG, but the version in cleanx/app/package.blood needs v$version" >&2
     exit 1
 fi
 if gh release view "$TAG" >/dev/null 2>&1; then
