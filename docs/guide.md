@@ -36,7 +36,7 @@ A file with several names (hard links) is counted once.
 
 Tick files or folders, then press **Vérifier et nettoyer**. **Nettoyage** lists what will go, with the total. Untick what you want to keep. A lock marks what will stay in place, and the line says why.
 
-**Mettre à la corbeille** moves the items to your desktop's trash, or to the Recycle Bin on Windows, where you can restore them. An item with files that are only in OneDrive, or on a network disk, stays in place. The space is freed only when you empty the trash; **Ouvrir la corbeille** opens it afterwards.
+**Mettre à la corbeille** moves the items to your desktop's trash, or to the Recycle Bin on Windows, where you can restore them. The Recycle Bin takes only what is on a fixed NTFS disk: an item on a USB stick, on a FAT or exFAT disk or on a network disk stays in place, and so does an item with files that are only in OneDrive. The space is freed only when you empty the trash; **Ouvrir la corbeille** opens it afterwards.
 
 **Supprimer définitivement…** erases for good. CleanX first reads the selected folders again, tells you if something changed since the scan, and asks you to tick a box. When you confirm, it reads them once more: if something changed meanwhile, nothing is erased and it asks again with the new figures. A folder that holds something you may not erase stays whole; you can still move it to the trash, on Windows only if you may read all of it.
 

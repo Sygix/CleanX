@@ -58,8 +58,14 @@ static int32_t make_own_bin(const WCHAR *bin, const WCHAR *sid) {
     return 0;
 }
 
+static bool has_bins_by_user(const WCHAR *disk) {
+    DWORD traits;
+    return GetDriveTypeW(disk) == DRIVE_FIXED && GetVolumeInformationW(disk, NULL, 0, NULL, NULL, &traits, NULL, 0) && traits & FILE_PERSISTENT_ACLS;
+}
+
 static int32_t usual_bin(const WCHAR *item, WCHAR *bin, DWORD cap) {
     if (!GetVolumePathNameW(item, bin, cap - 256)) return cx_errno(GetLastError());
+    if (!has_bins_by_user(bin)) return ENOTSUP;
     wcscat_s(bin, cap, L"$Recycle.Bin");
     if (!is_there(bin)) return ENOTSUP;
     WCHAR *sid = own_sid();

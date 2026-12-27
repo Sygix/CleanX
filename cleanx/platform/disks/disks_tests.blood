@@ -37,35 +37,46 @@ priv fn erased(path: str) -> Result<(), cleanx.platform.EntryError>
 @target(os: "windows")
 @tag("administrator")
 @timeout(ms: 120000)
-test "a disk mounted on a folder can be cleaned, its folder cannot, and a network disk has no bin" {
+test "a disk mounted on a folder can be cleaned, its folder cannot, and only an NTFS disk of this machine has a bin" {
     provide { std.Unsafe } {
         provide { WindowsDisk, cleanx.platform.Trash.Live(.Usual { home: .None }) } {
             let tmp = std.r#test.TempDir.with_prefix("disks")?
             defer std.r#test.TempDir.close_quiet(move tmp)
-            let (disk, image) = (tmp.join("holder/disk")?, tmp.join("image.vhd")?)
-            std.sys.Fs.make_dir_all(disk)?
+            let (disk, card, image) = (tmp.join("holder/disk")?, tmp.join("holder/card")?, tmp.join("image.vhd")?)
+            for folder in [disk.clone(), card.clone()] { std.sys.Fs.make_dir_all(folder)? }
             std.sys.write_text(tmp.join("attach")?, """
-                create vdisk file="$image" maximum=64 type=expandable
+                create vdisk file="$image" maximum=128 type=expandable
                 attach vdisk
-                create partition primary
+                create partition primary size=64
                 format fs=ntfs quick
                 remove all noerr
                 assign mount="$disk"
+                create partition primary
+                format fs=exfat quick
+                remove all noerr
+                assign mount="$card"
                 """)?
             std.sys.write_text(tmp.join("detach")?, """
                 select vdisk file="$image"
                 detach vdisk
                 """)?
-            defer { let _: Option<str> = try shell("mountvol '$disk' /D; diskpart /s '${tmp.join("detach")?}' | Out-Null") }
+            defer { let _: Option<str> = try shell("mountvol '$disk' /D; mountvol '$card' /D; diskpart /s '${tmp.join("detach")?}' | Out-Null") }
             let _ = shell("diskpart /s '${tmp.join("attach")?}' | Out-Null; if ($$LASTEXITCODE) { exit 1 }")?
-            std.sys.Fs.make_dir_all("$disk/old/inner")?
-            for name in ["old/inner/f", "note"] { std.sys.write_text("$disk/$name", "text")? }
+            for top in [disk.clone(), card.clone()] {
+                for folder in ["$$RECYCLE.BIN", "old/inner"] { std.sys.Fs.make_dir_all("$top/$folder")? }
+                for name in ["old/inner/f", "note", "kept"] { std.sys.write_text("$top/$name", "text")? }
+            }
             let holder = std.text.from_utf8_lossy(chosen(tmp.join("holder")?)?.0)
             let mounts = [std.text.from_utf8_lossy(one) for one in cleanx.platform.Mounts.all()?]
-            assert mounts.contains("$holder/disk")
+            for place in ["disk", "card"] { assert mounts.contains("$holder/$place") }
             assert recycled(tmp.join("holder")?)? is .Err(.HoldsMount) && erased(tmp.join("holder")?)? is .Err(.HoldsMount)
 
-            for name in ["disk/old", "disk/note"] {
+            let .Ok(kept) = recycled("$disk/kept")? else { fail NotFound {} }
+            let kept_at = std.text.from_utf8_lossy(kept.path)
+            assert kept_at.contains("/holder/disk/$$Recycle.Bin/S-1-") && std.sys.Fs.read_text(kept_at)? == "text"
+            assert recycled("$card/kept")? is .Err(.Unsupported) && recycled("$card/old")? is .Err(.Unsupported)
+            assert !std.sys.Fs.exists("$disk/kept")? && std.sys.Fs.read_text("$card/kept")? == "text"
+            for name in ["disk/old", "disk/note", "card/old", "card/note"] {
                 let path = tmp.join("holder/$name")?
                 let (at, expect) = chosen(path)?
                 assert std.text.from_utf8_lossy(at).ends_with("/holder/$name") && cleanx.platform.Rights.may_part(at, expect, .Erased)?
