@@ -8,7 +8,7 @@ The interface is in French; this guide gives the French labels.
 
 **Choisir un dossier…** opens a list of folders. Click a folder to go into it: its neighbours are on the left, what it contains is on the right. The shortcuts at the top lead to your personal folder, the computer and the other disks; on Windows, each disk has its letter. You can also type a path. A lock marks a folder you may not read.
 
-Each disk appears once. Small partitions that only start the system, and second views of the same disk, are not listed; the chooser reaches them through **Ordinateur**. Sizes are in Go, Mo and Ko, counted in thousands as on the box of a disk.
+Each disk appears once. Small partitions that only start the system, and second views of the same disk, are not listed; the chooser reaches them through **Ordinateur**, or on Windows when you type their path. Sizes are in Go, Mo and Ko, counted in thousands as on the box of a disk.
 
 A scan stays on the disk it started from. Other disks mounted inside the folder are skipped, so nothing is counted twice.
 

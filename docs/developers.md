@@ -35,10 +35,10 @@ that the native packages give it.
 | `cleanx.platform` | volumes, free space, trash | `windows` |
 | `cleanx.scan` | bounded parallel scan | `core`, `walk`, `windows` |
 | `cleanx.access` | reads folders that need the administrator's permission | `core`, `platform`, `scan` |
-| `cleanx.reader` | the `cleanx-reader` program, the only part that runs as root | `access`, `scan` |
+| `cleanx.reader` | the `cleanx-reader` program, the only part that runs as root | `access`, `scan`, `windows` |
 | `cleanx.cleanup` | deletion rules and execution | `core`, `platform` |
 | `cleanx.history` | saved summaries and settings | `core`, `bsqlite` |
-| `cleanx.look` | design system and visual components, no state | `core`, `ui` |
+| `cleanx.look` | design system and visual components, no state | `core`, `motion`, `ui` |
 | `cleanx.app` | the window | all of the above, `ui` |
 | `cleanx.app.tour` | every screen and state with invented data, for captures | `app` |
 
@@ -67,9 +67,10 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 ## `cleanx.windows`
 
 - Paths are written with `/` everywhere in CleanX: `C:/Users/me`, `C:/`, `//server/share`. `cleanx.app` shows them with `\`, and only this package turns them into what Windows wants, without a length limit.
-- `open_root(path)` follows links, as the user names a folder. `reach(path)` takes a real path and fails `ELOOP` when a link is on the way, or `ENOTSUP` when Windows cannot tell where the folder really is. `locate(path)` gives the real path and the identity of anything. Then `Handle.open(name, purpose)` opens one entry of an opened folder and never goes through a junction or a symbolic link: a link is opened itself.
+- `open_root(path)` follows links, as the user names a folder. `reach(path)` takes a real path and fails `ELOOP` when a link is on the way, or `ENOTSUP` when Windows cannot tell where the folder really is. Both give an `Opened`: the handle, a `Stat` and the real path. `locate(path)` gives the real path and the `Stat` of anything, as a `Found`, and keeps nothing open. Then `Handle.open(name, purpose)` opens one entry of an opened folder and never goes through a junction or a symbolic link: a link is opened itself. `Purpose` is what will be done with it: `Look` reads its `Stat`, `List` reads a folder, `Remove` erases or moves it, `Empty` reads a folder then erases it.
 - `Stat.kind()` is `Dir`, `File`, `Link` or `Mount`: a folder where a disk is mounted is a `Mount`, and any junction a `Link`, even to another disk. `reach` enters a `Mount` that ends its path, because the disk there can be scanned under that name. OneDrive files that are not on the disk are measured without being downloaded.
 - `Batch.fill` and `Batch.next` read a folder block by block, with sizes, identities and link counts, and tell which entries the user may not take out of it.
+- `mounts()` lists every folder that leads to a disk: `C:/`, and the real path of each folder where a disk is mounted, whatever the name it was mounted under.
 - `Handle.remove` erases the opened entry, whatever its name has become. `Handle.recycle(path, only)` moves the opened entry into the Recycle Bin of its disk and writes the notice Explorer needs to restore it, or does the same in the folder `only`. A disk without a Recycle Bin is `ENOTSUP`, and so is a disk of another computer, under its letter or as `//server/share`: nothing is erased instead. An entry that is, or contains, a file whose data is only online (`FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS`, `RECALL_ON_OPEN` or `OFFLINE`) is `ENOTSUP` too: the bin would receive it without its data. A folder below the entry that cannot be read is an error, because it could hide one.
 - On Windows, whoever provides a live layer of `scan`, `platform` or `history` also needs `std.Unsafe`. It is not for the calls of this package: there, `std.os.DirFd` goes through Blood's own table of open files, which Blood counts as unsafe, and it counts what both the Linux half and the Windows half of a layer may reach. Only `main` and tests can open it. Put `provide { std.Unsafe }` right around the `provide` of the live layers and nowhere wider; no function of CleanX asks for it.
 - The tests that need a real Windows disk are in the `windows_tests.blood` of `platform`, `scan` and `cleanup/live`. Those tagged `administrator` map a network disk or attach a disk: in an ordinary terminal, leave them out with `--skip-tag administrator`.
@@ -97,12 +98,12 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - `path` may be any folder, a mount point included, and may go through links. The scan follows them once: `Tree.path(ROOT)` is the real path of the folder it opened, as `Trash` and `Remover` require.
 - `Outcome` is `Complete(Tree)`, `Partial(Tree)`, `Cancelled` or `Failed(ScanFailure)`. `ScanFailure` is `NotFound`, `NotAFolder`, `Denied`, `VirtualFileSystem` (the root is in `/proc`, `/sys` or alike, where sizes mean nothing), `Changed` (only from `Source.reach`) or `Unreadable { errno }`.
 - A folder that cannot be read, or not to its end, is marked `Unreadable` and keeps what was read; it makes the scan `Partial`. That includes a folder that disappeared or became a link after it was listed. A file that disappeared is left out.
-- An entry on another mount is a `MountPoint` gap of size 0, a single file included, and does not make a scan partial. Mounts are compared by `statx` mount id; a Btrfs subvolume that is not mounted by itself is entered.
+- An entry on another mount is a `MountPoint` gap of size 0, a single file included, and does not make a scan partial. Mounts are compared by `statx` mount id; a Btrfs subvolume that is not mounted by itself is entered. On Windows they are compared by volume, and a junction is a link, never entered.
 - `Progress.new()`, `counts() -> Counts { files, folders, bytes, errors }`, `cancel()` and `is_cancelled()` work from any thread. Use a new one for each scan. `bytes` counts every hard link, so it can exceed the final size. A cancel is seen after at most one block of about 1000 entries. `peek() -> Option<Tree>` copies what the running scan has found so far, and is `None` before, after, and once cancelled. `Progress` holds a lock, so it ends with `close()`.
 - `shareable service Source` gives access to folders through handles, because a path can be longer than the system accepts: `root(path)`, `reach(path, expect)`, `open(parent, name)`, `read(folder, mut listing) -> bool` (one block at a time, `false` at the end), `close(folder)` and `handle_limit()`. `Source.Live` needs `std.os.Libc` and works on Linux 5.8 or later and, with `cleanx.windows.Calls`, on Windows 10 or 11; elsewhere `run` returns `Failed`. `Source.Memory(tree)` serves a `MemoryTree` with chosen errors.
 - `Source.reach` opens a folder by its absolute real path without following any link, and fails `ScanFailure.Changed` when `expect` is given and another folder, or none, is there. `Source.Memory` takes the root of its tree for `/`.
 - Each worker keeps the folders above its current one open, up to a fixed number, and reopens the others from the root one name at a time without following links.
-- `look_again(path, opts, progress) -> SecondLook { outcome, kept, example }` is `run` for the moment before a permanent deletion. `kept` counts what the user could not erase: a filled folder that is not writable and searchable, an entry of someone else in a sticky folder, an immutable or append-only entry, and a folder whose reading is denied. `example` is the path of one of them. It costs one more system call per filled folder: 142 ms against 136 ms for 201,000 entries in 20,000 folders (best of 50, warm).
+- `look_again(path, opts, progress) -> SecondLook { outcome, kept, example }` is `run` for the moment before a permanent deletion. `kept` counts what the user could not erase: a filled folder that is not writable and searchable, an entry of someone else in a sticky folder, an immutable or append-only entry, and a folder whose reading is denied. On Windows it counts the entries that neither their own rights nor those of their folder let the user delete. `example` is the path of one of them. It costs one more system call per filled folder: 142 ms against 136 ms for 201,000 entries in 20,000 folders (best of 50, warm).
 - `subfolders(path) -> Subfolders { path, folders }` lists the folders in one folder, for a folder chooser. `Subfolder { name, locked }` says whether this user may read it. They are sorted by name, hidden ones last. `files_in(path) -> Vec<Entry>` measures the other entries. Both fail with a `ScanFailure`.
 
 ## `cleanx.access`
@@ -163,7 +164,7 @@ Never start `Administrator.Live` in a test: it opens a password dialog.
 
 ## `cleanx.history`
 
-- `Store.open(path: str) -> Store`, `record_scan(ScanRecord)`, `record_cleanup(CleanupRecord)`, `recent(n) -> Vec<Event>` (newest first), `clear`, `settings`, `save_settings`. All need `{ std.sys.Fs, std.sys.Clock }` and fail `StoreError`. The folder holding the file must belong to CleanX alone: `open` closes it to other users (mode 0700).
+- `Store.open(path: str) -> Store`, `record_scan(ScanRecord)`, `record_cleanup(CleanupRecord)`, `recent(n) -> Vec<Event>` (newest first), `clear`, `settings`, `save_settings`. All need `{ std.sys.Fs, std.sys.Clock }` and fail `StoreError`. The folder holding the file must belong to CleanX alone: `open` closes it to other users (mode 0700). On Windows it keeps the rights of the folder above, which in `AppData\Local` are the user's alone.
 - It keeps the last 200 events and never the tree. `clear` also rewrites the file, so that erased paths do not stay in free pages.
 - `Store` holds only the path: each call opens the file, does one transaction and closes it. Nothing stays locked between calls. A call waits up to 5 seconds for another window, then fails `Locked`. A write waits for the disk (half a second was measured on a busy one), so never call the store from the window's thread.
 - The caller gives the times, read from `std.sys.Clock.wall()`.
@@ -261,7 +262,7 @@ Each job has a ticket. News with another ticket than the current job's is droppe
 
 ## Rules
 
-- A package that depends on `cleanx.platform` or `ui` declares `allow_ffi: true` for it. Without it, Blood takes the right to call C away from that package everywhere in the workspace.
+- A package that depends on `cleanx.platform`, `cleanx.windows` or `ui` declares `allow_ffi: true` for it. Without it, Blood takes the right to call C away from that package everywhere in the workspace.
 - Before pushing, run `tools/check.sh` without arguments: a new dependent can break a package that did not change.
 - No comments in the code: names and types carry the meaning.
 - States that cannot exist must not compile: prefer an enum to flags.
