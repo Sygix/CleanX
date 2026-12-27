@@ -299,21 +299,20 @@ static bool leads_to_volume(HANDLE link) {
     return leads;
 }
 
-static void take_stat(CxStat *out, const StatInfo *in) {
+static uint32_t kind_of(HANDLE h, uint32_t attributes, uint32_t tag) {
+    bool is_dir = attributes & FILE_ATTRIBUTE_DIRECTORY;
+    if (attributes & FILE_ATTRIBUTE_REPARSE_POINT && IsReparseTagNameSurrogate(tag)) {
+        return is_dir && tag == IO_REPARSE_TAG_MOUNT_POINT && leads_to_volume(h) ? CX_MOUNT : CX_LINK;
+    }
+    return is_dir ? CX_DIR : CX_FILE;
+}
+
+static void take_stat(CxStat *out, HANDLE h, const StatInfo *in) {
     out->disk = (uint64_t)in->allocated.QuadPart;
     out->apparent = (uint64_t)in->size.QuadPart;
     out->ino = (uint64_t)in->id.QuadPart;
     out->links = in->links;
-    out->attributes = in->attributes;
-    out->tag = in->attributes & FILE_ATTRIBUTE_REPARSE_POINT ? in->tag : 0;
-}
-
-static uint32_t kind_of(HANDLE h, uint32_t attributes, uint32_t tag) {
-    bool is_dir = attributes & FILE_ATTRIBUTE_DIRECTORY;
-    if (IsReparseTagNameSurrogate(tag)) {
-        return is_dir && tag == IO_REPARSE_TAG_MOUNT_POINT && leads_to_volume(h) ? CX_MOUNT : CX_LINK;
-    }
-    return is_dir ? CX_DIR : CX_FILE;
+    out->kind = kind_of(h, in->attributes, in->tag);
 }
 
 static int32_t read_stat(HANDLE h, CxStat *out) {
@@ -321,7 +320,7 @@ static int32_t read_stat(HANDLE h, CxStat *out) {
     IO_STATUS_BLOCK io;
     memset(out, 0, sizeof *out);
     if (NT_SUCCESS(NtQueryInformationFile(h, &io, &info, sizeof info, NT_FILE_STAT))) {
-        take_stat(out, &info);
+        take_stat(out, h, &info);
     } else {
         BY_HANDLE_FILE_INFORMATION known;
         FILE_STANDARD_INFO size;
@@ -333,15 +332,13 @@ static int32_t read_stat(HANDLE h, CxStat *out) {
         out->apparent = (uint64_t)size.EndOfFile.QuadPart;
         out->ino = (uint64_t)known.nFileIndexHigh << 32 | known.nFileIndexLow;
         out->links = known.nNumberOfLinks;
-        out->attributes = known.dwFileAttributes;
-        out->tag = known.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT ? mark.ReparseTag : 0;
+        out->kind = kind_of(h, known.dwFileAttributes, mark.ReparseTag);
     }
     if (!volume_of(h, &out->dev)) return EIO;
     if (!is_usable_id(out->ino)) {
         uint64_t volume;
         if (!long_identity(h, &volume, &out->ino)) return ENOTSUP;
     }
-    out->kind = kind_of(h, out->attributes, out->tag);
     return 0;
 }
 
@@ -389,12 +386,8 @@ static int64_t open_path(const uint8_t *path, size_t len, DWORD access, bool is_
     return n;
 }
 
-int64_t cleanx_win_open_root(const uint8_t *path, size_t len, int32_t *folder, CxStat *stat, uint8_t *real, size_t cap) {
-    return open_path(path, len, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, false, folder, stat, real, cap);
-}
-
-int64_t cleanx_win_reach(const uint8_t *path, size_t len, int32_t *folder, CxStat *stat, uint8_t *real, size_t cap) {
-    return open_path(path, len, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, true, folder, stat, real, cap);
+int64_t cleanx_win_open_folder(const uint8_t *path, size_t len, uint32_t follows, int32_t *folder, CxStat *stat, uint8_t *real, size_t cap) {
+    return open_path(path, len, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, !follows, folder, stat, real, cap);
 }
 
 int64_t cleanx_win_locate(const uint8_t *path, size_t len, CxStat *stat, uint8_t *real, size_t cap) {
@@ -467,15 +460,14 @@ static int32_t stat_by_handle(HANDLE folder, const FILE_ID_BOTH_DIR_INFO *found,
     return error;
 }
 
-static int32_t describe(HANDLE folder, uint64_t volume, const FILE_ID_BOTH_DIR_INFO *found, CxStat *out) {
+static int32_t describe(HANDLE folder, uint64_t volume, const FILE_ID_BOTH_DIR_INFO *found, CxStat *out, int *lets_go) {
     memset(out, 0, sizeof *out);
     out->dev = volume;
     bool is_special = found->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT;
     StatInfo info;
     if (!is_special && stat_by_name(folder, found, &info) == 0 && is_usable_id((uint64_t)info.id.QuadPart)) {
-        take_stat(out, &info);
-        out->kind = kind_of(NULL, out->attributes, out->tag);
-        out->attributes |= CX_RIGHTS_KNOWN | (info.access & DELETE ? CX_REMOVABLE : 0);
+        take_stat(out, NULL, &info);
+        *lets_go = info.access & DELETE ? 1 : 0;
         return 0;
     }
     int32_t error = stat_by_handle(folder, found, out);
@@ -486,7 +478,6 @@ static int32_t describe(HANDLE folder, uint64_t volume, const FILE_ID_BOTH_DIR_I
     out->disk = (uint64_t)found->AllocationSize.QuadPart;
     out->apparent = (uint64_t)found->EndOfFile.QuadPart;
     out->links = 1;
-    out->attributes = found->FileAttributes;
     out->kind = is_special && IsReparseTagNameSurrogate(found->EaSize) ? CX_LINK : found->FileAttributes & FILE_ATTRIBUTE_DIRECTORY ? CX_DIR : CX_FILE;
     return 0;
 }
@@ -501,11 +492,12 @@ static int64_t list_batch(HANDLE folder, uint64_t volume, bool weighs_rights, co
     for (const uint8_t *at = batch;;) {
         const FILE_ID_BOTH_DIR_INFO *found = (const void *)at;
         CxRecord record = { 0 };
-        if (!cx_is_dots(found) && describe(folder, volume, found, &record.stat) == 0) {
+        int lets_go = -1;
+        if (!cx_is_dots(found) && describe(folder, volume, found, &record.stat, &lets_go) == 0) {
             if (used + sizeof record + found->FileNameLength / 2 * 3 > cap) return -ENOMEM;
-            if (weighs_rights && !(record.stat.attributes & CX_REMOVABLE)) {
+            if (weighs_rights && lets_go != 1) {
                 if (parent_lets_go < 0) parent_lets_go = may_remove_children(folder);
-                record.is_kept = !parent_lets_go && (record.stat.attributes & CX_RIGHTS_KNOWN || !may_remove(folder, found));
+                record.is_kept = !parent_lets_go && (lets_go == 0 || !may_remove(folder, found));
             }
             int64_t n = cx_narrow(found->FileName, found->FileNameLength / 2, out + used + sizeof record, cap - used - sizeof record);
             if (n < 0) return n;

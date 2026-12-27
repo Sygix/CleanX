@@ -17,12 +17,9 @@
 #define CX_FROM_START   1u
 #define CX_WEIGH_RIGHTS 2u
 
-#define CX_REMOVABLE    0x80000000u
-#define CX_RIGHTS_KNOWN 0x40000000u
-
 typedef struct {
     uint64_t disk, apparent, dev, ino;
-    uint32_t links, kind, attributes, tag;
+    uint32_t links, kind;
 } CxStat;
 
 typedef struct {
@@ -34,8 +31,8 @@ typedef struct {
 #define CX_WIDE_CAP  32768u
 #define CX_BATCH     32768u
 
-_Static_assert(sizeof(CxStat) == 48, "cleanx.windows.Stat");
-_Static_assert(sizeof(CxRecord) == 56, "cleanx.windows records");
+_Static_assert(sizeof(CxStat) == 40, "cleanx.windows.Stat");
+_Static_assert(sizeof(CxRecord) == 48, "cleanx.windows records");
 
 HANDLE  cx_handle(int32_t raw);
 int32_t cx_open_below(HANDLE parent, const WCHAR *name, USHORT bytes, ACCESS_MASK access, HANDLE *entry);
