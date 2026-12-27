@@ -22,6 +22,8 @@
 #define NT_OPEN_NO_RECALL      0x00400000u
 #define NT_FILE_STAT           68
 #define NT_FILE_RENAME         10
+#define NT_VOLUME_DEVICE       4
+#define NT_REMOTE_DEVICE       0x00000010u
 
 typedef struct {
     LARGE_INTEGER id, created, accessed, written, changed, allocated, size;
@@ -35,6 +37,10 @@ typedef struct {
     USHORT target_at, target_len, shown_at, shown_len;
     WCHAR  text[1];
 } MountPointData;
+
+typedef struct {
+    ULONG type, traits;
+} VolumeDevice;
 
 typedef struct {
     BOOLEAN replace;
@@ -51,6 +57,7 @@ typedef NTSTATUS(NTAPI *QueryByName)(POBJECT_ATTRIBUTES, PIO_STATUS_BLOCK, PVOID
 #pragma comment(linker, "/include:wcschr")
 #pragma comment(linker, "/include:wcsrchr")
 __declspec(dllimport) NTSTATUS NTAPI NtQueryInformationFile(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, int);
+__declspec(dllimport) NTSTATUS NTAPI NtQueryVolumeInformationFile(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, int);
 __declspec(dllimport) NTSTATUS NTAPI NtSetInformationFile(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, int);
 #endif
 
@@ -257,6 +264,13 @@ static NTSTATUS open_below(HANDLE parent, PCWSTR name, USHORT bytes, ACCESS_MASK
     IO_STATUS_BLOCK io;
     ULONG how = NT_SYNCHRONOUS | NT_BACKUP_INTENT | NT_OPEN_REPARSE_POINT | NT_OPEN_NO_RECALL;
     return NtCreateFile(out, access | SYNCHRONIZE, &object, &io, NULL, 0, SHARE_ALL, NT_OPEN, how, NULL, 0);
+}
+
+bool cx_is_local(HANDLE entry) {
+    VolumeDevice device;
+    IO_STATUS_BLOCK io;
+    if (!NT_SUCCESS(NtQueryVolumeInformationFile(entry, &io, &device, sizeof device, NT_VOLUME_DEVICE))) return false;
+    return device.type != FILE_DEVICE_NETWORK_FILE_SYSTEM && !(device.traits & NT_REMOTE_DEVICE);
 }
 
 static bool is_usable_id(uint64_t id) { return id != 0 && id != UINT64_MAX; }

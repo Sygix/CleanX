@@ -185,8 +185,9 @@ static int32_t stow(HANDLE item, HANDLE bin, const WCHAR *bin_path, const WCHAR 
 }
 
 int64_t cleanx_win_recycle(int32_t entry, const uint8_t *path, size_t len, const uint8_t *only, size_t only_len, uint8_t *out, size_t cap) {
-    int32_t error = 0;
     HANDLE item = cx_handle(entry), bin = NULL;
+    if (!cx_is_local(item)) return -ENOTSUP;
+    int32_t error = 0;
     WCHAR *from = cx_exact_path(path, len, &error);
     WCHAR *bin_path = error ? NULL : only_len ? cx_exact_path(only, only_len, &error) : malloc(WIDE_CAP * sizeof(WCHAR));
     WCHAR *kept = malloc(WIDE_CAP * sizeof(WCHAR));
@@ -195,10 +196,7 @@ int64_t cleanx_win_recycle(int32_t entry, const uint8_t *path, size_t len, const
     if (!error && only_len == 0) error = usual_bin(from, bin_path, WIDE_CAP);
     if (!error && only_len) make_folders(bin_path);
     if (!error) bin = open_bin(bin_path, &error);
-    if (!error) {
-        bool on_share = wcsncmp(from, L"\\\\?\\UNC\\", 8) == 0;
-        error = on_share ? ENOTSUP : stow(item, bin, bin_path, from + 4, kept, WIDE_CAP);
-    }
+    if (!error) error = stow(item, bin, bin_path, from + 4, kept, WIDE_CAP);
     if (!error) {
         n = cx_shown_path(kept, out, cap);
         if (only_len == 0) {

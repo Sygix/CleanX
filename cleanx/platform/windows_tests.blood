@@ -16,6 +16,11 @@ priv fn chosen(path: str) -> (Vec<u8>, Expected) needs { Places } fails { NotFou
     (found.path, id)
 }
 
+priv fn recycled(path: str) -> Result<Trashed, EntryError> needs { Places, Trash } fails { NotFound, PlatformError } {
+    let (at, expect) = chosen(path)?
+    try Trash.put(at, expect)
+}
+
 @target(os: "windows")
 test "every Windows disk is a mount point, and a place is located by its real name" {
     provide { std.Unsafe } {
@@ -50,6 +55,31 @@ test "an entry whose removal is denied may not leave its Windows folder" {
                 foreach ($$at in 'closed', 'closed\\held') { icacls $$at /remove:d '*S-1-1-0' | Out-Null }
                 """)?
             assert answers == (false, true) && replaced is .Err(.Changed)
+        }
+    }
+}
+
+@target(os: "windows")
+@tag("administrator")
+test "an entry on a network disk is refused by the Recycle Bin and stays in place" {
+    provide { std.Unsafe } {
+        provide { WindowsDisk, Trash.Live(.Usual { home: .None }) } {
+            let tmp = std.r#test.TempDir.with_prefix("shared")?
+            defer std.r#test.TempDir.close_quiet(move tmp)
+            std.sys.write_text(tmp.join("note")?, "text")?
+            let local = std.text.from_utf8_lossy(chosen(tmp.path())?.0)
+            let share = "\\\\localhost\\${local[..1]}$$"
+            let drive = std.text.trim(shell("""
+                $$free = 90..68 | ForEach-Object { "$$([char]$$_):" } | Where-Object { -not (Test-Path "$$_\\") } | Select-Object -First 1
+                net use $$free '$share' /persistent:no | Out-Null; if ($$LASTEXITCODE) { exit 1 }; $$free
+                """)?)
+            defer { let _: Option<str> = try shell("net use $drive /delete /y | Out-Null") }
+            for top in [drive.clone(), "//localhost/${local[..1]}$$"] {
+                let mapped = "$top${local[2..]}/note"
+                assert chosen(mapped)?.0.view_of().starts_with(top[..2])
+                assert recycled(mapped)? is .Err(.Unsupported)
+            }
+            assert std.sys.Fs.read_text(tmp.join("note")?)? == "text"
         }
     }
 }

@@ -2,6 +2,7 @@
 #define CLEANX_WINDOWS_FILES_H
 
 #include <windows.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -35,6 +36,7 @@ _Static_assert(sizeof(CxRecord) == 56, "cleanx.windows records");
 HANDLE  cx_handle(int32_t raw);
 HANDLE  cx_reopen(HANDLE entry, ACCESS_MASK access);
 int32_t cx_errno(DWORD error);
+bool    cx_is_local(HANDLE entry);
 int64_t cx_wide(const uint8_t *text, size_t len, WCHAR *out, size_t cap);
 int64_t cx_narrow(const WCHAR *text, size_t len, uint8_t *out, size_t cap);
 WCHAR  *cx_exact_path(const uint8_t *path, size_t len, int32_t *error);

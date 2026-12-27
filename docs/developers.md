@@ -70,9 +70,9 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - `open_root(path)` follows links, as the user names a folder. `reach(path)` takes a real path and fails `ELOOP` when a link is on the way. `locate(path)` gives the real path and the identity of anything. Then `Handle.open(name, purpose)` opens one entry of an opened folder and never goes through a junction or a symbolic link: a link is opened itself.
 - `Stat.kind()` is `Dir`, `File`, `Link` or `Mount`: a junction to another disk is a `Mount`, any other junction a `Link`. OneDrive files that are not on the disk are measured without being downloaded.
 - `Batch.fill` and `Batch.next` read a folder block by block, with sizes, identities and link counts, and tell which entries the user may not take out of it.
-- `Handle.remove` erases the opened entry, whatever its name has become. `Handle.recycle(path, only)` moves the opened entry into the Recycle Bin of its disk and writes the notice Explorer needs to restore it, or does the same in the folder `only`. A disk without a Recycle Bin is `ENOTSUP`: nothing is erased instead.
+- `Handle.remove` erases the opened entry, whatever its name has become. `Handle.recycle(path, only)` moves the opened entry into the Recycle Bin of its disk and writes the notice Explorer needs to restore it, or does the same in the folder `only`. A disk without a Recycle Bin is `ENOTSUP`, and so is a disk of another computer, under its letter or as `//server/share`: nothing is erased instead.
 - Providing a layer that uses these calls also needs `std.Unsafe` on Windows: put `provide { std.Unsafe } { ... }` around the others.
-- The tests that need a real Windows disk are in the `windows_tests.blood` of `platform`, `scan` and `cleanup/live`.
+- The tests that need a real Windows disk are in the `windows_tests.blood` of `platform`, `scan` and `cleanup/live`. Those tagged `administrator` map a network disk or attach a disk: in an ordinary terminal, leave them out with `--skip-tag administrator`.
 
 ## `cleanx.platform`
 
