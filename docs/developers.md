@@ -13,14 +13,15 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.25. Everyth
 
 Windows: `tools/ci-windows.ps1 -Task test` and `-Task build` do the same work on a clean GitHub Actions `windows-2025` machine, with its Visual Studio Build Tools and LLVM. `tools/build-windows.ps1 OUTPUT` builds `CleanX/CleanX.exe`: it links the C runtime of Visual Studio into the program and refuses a build that would still need its DLL. `tools/open-windows.ps1 PROGRAM OUTPUT` opens the window, scans a small folder, closes it and keeps two captures. On a machine without a graphics card Windows draws it with WARP.
 
-For the Linux installers, run `tools/package-linux.sh rpm VERSION OUTPUT_DIRECTORY`
-with `rpmbuild`, or `tools/package-linux.sh deb VERSION OUTPUT_DIRECTORY` with
-`dpkg-deb`. Both package an existing x86-64 build from `dist/`. They install the
-app and its reader together in `/usr/libexec/cleanx` as root-owned files, with a
-`cleanx` command and an application-menu entry.
+For the Linux installers, run `tools/package-linux.sh rpm OUTPUT_DIRECTORY`
+with `rpmbuild`, or `tools/package-linux.sh deb OUTPUT_DIRECTORY` with
+`dpkg-deb`. Both package an existing x86-64 build from `dist/`, under the version
+in `cleanx/app/package.blood`, and refuse one that needs more than glibc 2.38.
+They install the app and its reader together in `/usr/libexec/cleanx` as
+root-owned files, with a `cleanx` command and an application-menu entry.
 
 For the portable build, put [appimagetool](https://github.com/AppImage/appimagetool/releases)
-on `PATH` and run `tools/package-linux.sh appimage VERSION OUTPUT_DIRECTORY`.
+on `PATH` and run `tools/package-linux.sh appimage OUTPUT_DIRECTORY`.
 Set `APPIMAGE_RUNTIME` to use a local x86-64 type 2 runtime instead of letting
 appimagetool download one. The AppImage has no privileged reader: its portable
 mount or extraction directory cannot provide the root-owned installation path
