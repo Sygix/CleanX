@@ -235,7 +235,7 @@ Each job has a ticket. News with another ticket than the current job's is droppe
 
 **Folder chooser.** `Browser` holds the typed text and two `Level`s, the current folder and the one above. A typed path is read after a pause of 200 ms, and only `Typed.Settled` can be scanned from the button. Each `Level` has its own list, so a folder of any size builds only the rows in sight.
 
-**Opening the trash.** `Order.OpenTrash` runs `gio open trash:///`, always the same words, and only where the usual trash is in use: not with `--data`, not outside Linux.
+**Opening the trash.** `Order.OpenTrash` runs `gio open trash:///` on Linux and `explorer.exe shell:RecycleBinFolder` on Windows, always the same words, and only where the usual trash is in use: not with `--data`, not on macOS. Explorer ends with an error code even when it opened the folder, so on Windows only a program that does not start counts as a failure.
 
 **Rescan.** Always the whole folder. A subtree cannot be replaced exactly: a hard link is counted at the first place met, which may be outside the subtree.
 

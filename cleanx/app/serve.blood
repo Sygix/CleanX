@@ -79,19 +79,17 @@ priv fn date_of(at: std.time.Timestamp, now: std.time.Timestamp) -> str needs { 
 
 priv const OPENING_NS: u64 = 10_000_000_000
 
-priv fn trash_opener() -> std.sys.Command {
-    let is_windows = std.os.target() is .Windows
-    let open = std.sys.command(if is_windows { "explorer.exe" } else { "gio" })
-    if !is_windows { std.sys.arg(mut open, "open") }
-    std.sys.arg(mut open, if is_windows { "shell:RecycleBinFolder" } else { "trash:///" })
-    std.sys.timeout(mut open, OPENING_NS)
-    open
-}
-
 priv fn open_trash() -> bool needs { std.sys.Process } {
-    let _ = std.sys.Process.run(trash_opener()) catch {
+    let (program, words, tells_failure): (str, Vec<str>, bool) = match std.os.target() {
+        .Windows => ("explorer.exe", ["shell:RecycleBinFolder"], false)
+        .Linux | .MacOs | .Wasm => ("gio", ["open", "trash:///"], true)
+    }
+    let open = std.sys.command(program)
+    for word in words { std.sys.arg(mut open, word) }
+    std.sys.timeout(mut open, OPENING_NS)
+    let _ = std.sys.Process.run(open) catch {
         std.sys.IoError { .. } => return false
-        std.sys.Nonzero { .. } => return std.os.target() is .Windows
+        std.sys.Nonzero { .. } => return !tells_failure
     }
     true
 }
