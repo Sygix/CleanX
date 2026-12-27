@@ -20,6 +20,7 @@
 #define NT_FILE_RENAME         10
 #define NT_VOLUME_DEVICE       4
 #define NT_REMOTE_DEVICE       0x00000010u
+#define MOST_LISTINGS          4
 
 typedef struct {
     LARGE_INTEGER id, created, accessed, written, changed, allocated, size;
@@ -569,7 +570,7 @@ static int64_t real_mount(const WCHAR *name, uint8_t *out, size_t cap) {
     return n;
 }
 
-int64_t cleanx_win_mounts(uint8_t *out, size_t cap) {
+static int64_t list_mounts(uint8_t *out, size_t cap) {
     WCHAR volume[64];
     HANDLE search = FindFirstVolumeW(volume, 64);
     if (search == INVALID_HANDLE_VALUE) return -cx_errno(GetLastError());
@@ -596,4 +597,10 @@ int64_t cleanx_win_mounts(uint8_t *out, size_t cap) {
     free(names);
     FindVolumeClose(search);
     return error ? error : (int64_t)used;
+}
+
+int64_t cleanx_win_mounts(uint8_t *out, size_t cap) {
+    int64_t n = list_mounts(out, cap);
+    for (int i = 1; n < 0 && i < MOST_LISTINGS; i++) n = list_mounts(out, cap);
+    return n;
 }
