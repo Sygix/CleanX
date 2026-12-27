@@ -71,5 +71,7 @@ home=/home/tester
 runuser -u tester -- env HOME="$home" APPIMAGE_EXTRACT_AND_RUN=1 \
     VK_DRIVER_FILES="$(echo /usr/share/vulkan/icd.d/lvp_icd*.json)" \
     "$program" --data "$home/data" --headless-render "$home/window.png" --frames 30 /usr/share
-file=$home/window.png
-ls -l "$file"
+if [ "$(head -c 8 "$home/window.png" | od -An -tx1 | tr -d ' ')" != 89504e470d0a1a0a ]; then
+    echo "CleanX drew no window" >&2
+    exit 1
+fi
