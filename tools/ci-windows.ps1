@@ -26,6 +26,7 @@ $bash = "$env:ProgramFiles\Git\bin\bash.exe"
 if ($Task -eq 'test') {
     $packages = @((& $bash tools/packages.sh $Part) -split ' ' | Where-Object { $_ -notin 'cleanx/access', 'cleanx/reader' })
     if (-not $packages) { throw "no package to test on Windows in the group $Part" }
+    if ($Part -eq 'look') { $env:TEMP = $env:TMP = $env:RUNNER_TEMP }
     Write-Host "== test $packages"
     blood test $packages --show-output --slowest 5
 } else {
