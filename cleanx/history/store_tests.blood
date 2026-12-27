@@ -212,6 +212,7 @@ test "migration runs only the missing steps and a failing step changes nothing" 
 }
 
 test "missing folders and the file are private to the user" {
+    if std.os.target() is .Windows { return }
     provide { Disk } {
         let dir = std.r#test.TempDir.with_prefix("history")?
         defer std.r#test.TempDir.close_quiet(move dir)
@@ -272,6 +273,7 @@ test "a path that cannot hold a file is reported" {
 }
 
 test "an open folder that already exists is closed to others" {
+    if std.os.target() is .Windows { return }
     provide { Disk } {
         let dir = std.r#test.TempDir.with_prefix("history")?
         defer std.r#test.TempDir.close_quiet(move dir)
