@@ -81,7 +81,8 @@ test "a disk mounted on a Windows folder can be cleaned, and the folder that hol
             assert mounted == [std.text.from_utf8_lossy(join_bytes(holder, b"disk"))]
             for name in ["old", "note"] {
                 let (at, expect) = chosen("$point/$name")?
-                assert at.view_of().starts_with(holder) && Rights.may_part(at, expect, .Erased)?
+                assert std.text.from_utf8_lossy(at).ends_with("/holder/disk/$name")
+                assert Rights.may_part(at, expect, .Erased)?
                 let report = RemoveReport.new()
                 Remover.remove(at, expect, mut report)?
                 assert report.failed == 0 && !std.sys.Fs.exists("$point/$name")?
