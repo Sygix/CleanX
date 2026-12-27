@@ -1,0 +1,9 @@
+namespace cleanx.platform
+
+test "nothing sits above a drive, and a folder keeps the drive it is on" {
+    assert above(b"C:/Users/me") == .Some(b"C:/Users".to_vec())
+    assert above(b"C:/Users//me/") == .Some(b"C:/Users".to_vec())
+    assert above(b"C:/Users") == .Some(b"C:/".to_vec())
+    assert above(b"C:/") == .None && above(b"C:") == .None
+    assert root_len(b"C:/Users") == 3 && root_len(b"/home") == 1 && root_len(b"home") == 0
+}

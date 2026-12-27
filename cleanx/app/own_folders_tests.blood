@@ -11,7 +11,7 @@ priv fn upwards(from: str) -> Vec<str> {
 }
 
 test "going up from any folder ends at the top of the disk" {
-    assert upwards("/a/b//c/") == ["/a/b/", "/a", "/"]
+    assert upwards("/a/b//c/") == ["/a/b", "/a", "/"]
     assert upwards("/a") == ["/"]
     assert upwards("/").is_empty() && upwards("").is_empty() && upwards("relative").is_empty()
     assert child_path(b"/", b"a") == b"/a" && child_path(b"/a", b"b") == b"/a/b"
