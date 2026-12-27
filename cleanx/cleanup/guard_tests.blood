@@ -107,6 +107,13 @@ test "a guard is not built when a place or the mounts cannot be read" {
     }
 }
 
+test "the paths of another system give no guard" {
+    provide { cleanx.platform.Mounts.Memory([]), cleanx.platform.Places.Memory([]) } {
+        assert (try Guard.read(.Windows, b"/data", b"/home/me", [], b"/home/me/cleanx")).err() == .Some(.Unclear(b"/home/me"))
+        assert (try Guard.read(.Linux, b"C:/data", b"C:/Users/me", [], b"C:/Users/me/cleanx")).err() == .Some(.Unclear(b"C:/Users/me"))
+    }
+}
+
 test "the strictest rule wins when two protected folders are the same one" {
     let known: Vec<cleanx.platform.FakePlace> = [found(b"/home/me", b"/home/me", 5), found(b"/usr", b"/usr", 5)]
     let built = homes(b"/data")

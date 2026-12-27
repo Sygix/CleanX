@@ -39,6 +39,7 @@ priv fn windows_folders(paths: [Vec<u8>]) -> Vec<Vec<u8>> {
         folders.push(drive.clone())
         for name in WINDOWS_LANDMARKS {
             let folder = drive.clone()
+            if !drive.view_of().ends_with(b"/") { folder.push('/') }
             folder.push_bytes(name)
             folders.push(folder)
         }

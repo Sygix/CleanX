@@ -57,6 +57,15 @@ test "Windows system folders are refused on every drive and with either separato
     }
 }
 
+test "the Windows folders looked up on each disk are refused by their name too" {
+    let folders = system_folders(.Windows, b"C:/data/films", b"D:/homes/me")
+    assert folders.len() == 12
+    for folder in [b"C:/".to_vec(), b"C:/Windows".to_vec(), b"D:/".to_vec(), b"D:/Program Files (x86)".to_vec()] { assert folders.contains(folder) }
+    for folder in folders { assert refused_on(.Windows, std.text.from_utf8_lossy(folder)) }
+    assert system_folders(.Windows, b"C:/data", b"C:/Users/me").len() == 6
+    assert system_folders(.Windows, b"C:", b"//server/share/me").contains(b"//server/share/Windows".to_vec())
+}
+
 test "the closest system folder wins whatever the order of the table" {
     assert closest(b"/a/b/c", ["/a/b", "/a", "/a/bb"]) == 4
     assert closest(b"/ab", ["/a"]) == 0
