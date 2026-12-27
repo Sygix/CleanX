@@ -3,7 +3,7 @@ namespace cleanx.app
 priv fn upwards(from: str) -> Vec<str> {
     let seen: Vec<str> = []
     let at = std.bytes.of_str(from)
-    while above(at) is .Some(parent) {
+    while cleanx.platform.above(.Linux, at) is .Some(parent) {
         seen.push(shown(parent))
         at = parent
     }
@@ -17,7 +17,7 @@ test "going up from any folder ends at the top of the disk" {
     assert child_path(b"/", b"a") == b"/a" && child_path(b"/a", b"b") == b"/a/b"
 }
 
-priv fn read(words: Vec<str>) -> Options fails { OptionError } { read_options([std.bytes.of_str(word) for word in words])? }
+priv fn read(words: Vec<str>) -> Options fails { OptionError } { read_options(.Linux, [std.bytes.of_str(word) for word in words])? }
 
 test "a picture without a screen refuses to use the real data folder" {
     let refused = try read(["--headless-render", "a.png"])
@@ -30,12 +30,24 @@ test "a picture without a screen refuses to use the real data folder" {
     assert cut is .Err(.MissingValue { .. })
 }
 
+test "folders written the Windows way are understood" {
+    let options = read_options(.Windows, [b"--data", b"D:\\cleanx", b"\\\\server\\films"])?
+    assert options.data == .Some(b"D:/cleanx") && options.folder == .Some(b"//server/films")
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("USERPROFILE", "C:\\Users\\me")
+        std.sys.Env.Test.set("LOCALAPPDATA", "C:\\Users\\me\\AppData\\Local")
+        let own = usual_folders(.Windows, .None)
+        assert own.home == .Some(b"C:/Users/me") && own.data == .Some(b"C:/Users/me/AppData/Local/cleanx")
+    }
+}
+
+@target(os: "linux")
 test "a chosen data folder keeps the trash of that run inside it, and the usual trash stays protected" {
     provide { std.sys.Env.Test } {
         std.sys.Env.Test.set("HOME", "/home/me")
-        let own = usual_folders(.Some(b"/tmp/run"))
+        let own = usual_folders(.Linux, .Some(b"/tmp/run"))
         assert own.trash is .Only { folder } && folder == b"/tmp/run/Trash"
         assert own.usual_trash == .Some(b"/home/me/.local/share/Trash")
-        assert usual_folders(.None).trash is .Usual { .. }
+        assert usual_folders(.Linux, .None).trash is .Usual { .. }
     }
 }

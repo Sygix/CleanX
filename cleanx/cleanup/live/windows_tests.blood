@@ -37,7 +37,7 @@ priv fn guard_of(tree: cleanx.core.Tree) -> cleanx.cleanup.Guard
     needs { cleanx.platform.Mounts, cleanx.platform.Places }
     fails { cleanx.cleanup.GuardError }
 {
-    cleanx.cleanup.Guard.read(tree.path(cleanx.core.ROOT), b"C:/Users/nobody-here", [], b"C:/Users/nobody-here/cleanx")?
+    cleanx.cleanup.Guard.read(.Windows, tree.path(cleanx.core.ROOT), b"C:/Users/nobody-here", [], b"C:/Users/nobody-here/cleanx")?
 }
 
 priv fn cleaned(tree: cleanx.core.Tree, names: [str], mode: cleanx.cleanup.Mode) -> cleanx.cleanup.Report
@@ -90,7 +90,7 @@ test "a bin kept apart on Windows receives the entries, their size and their for
             std.sys.write_text(tmp.join("books/inner/f")?, "cached")?
             std.sys.write_text(tmp.join("note1")?, "text")?
             let tree = scanned(tmp.path())?
-            let bin = cleanx.platform.with_slashes(std.bytes.of_str(tmp.join("own/Trash")?))
+            let bin = cleanx.platform.with_slashes(.Windows, std.bytes.of_str(tmp.join("own/Trash")?))
             provide { cleanx.platform.Trash.Live(.Only { folder: bin }) } {
                 let report = cleaned(tree, ["books", "note1"], .Trash)?
                 for entry in report.entries {

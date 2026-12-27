@@ -27,7 +27,7 @@ priv fn draw_gap_list(s: State, a: Analysis, look: cleanx.look.Look, mut v: ui.V
     v.scroll("paths", ui.Box { h: .Fixed(room) }) { mut v =>
         for at in 0..listed {
             let id = a.unreadable[at]
-            let entry = cleanx.look.Entry { title: place_name(s.personal, a.tree.path(id)), detail: gap_reason(a.tree.gap(id)), sign: .Folder }
+            let entry = cleanx.look.Entry { title: place_name(s.os, s.personal, a.tree.path(id)), detail: gap_reason(a.tree.gap(id)), sign: .Folder }
             cleanx.look.entry(mut v, "gap $at", entry, cleanx.look.dialog_room(.Large) - SCROLL_ROOM, look)
         }
         draw_more(a.unreadable.len(), listed, look, mut v)

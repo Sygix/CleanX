@@ -11,7 +11,7 @@ priv fn chosen(root: [u8]) -> Vec<Surveyed>
     let progress = cleanx.scan.Progress.new()
     defer progress.close()
     let .Complete(tree) = move cleanx.scan.run(root, cleanx.scan.ScanOptions {}, progress) else { return [] }
-    let guard = cleanx.cleanup.Guard.read(root, b"/home/me", [], b"/home/me/cleanx")?
+    let guard = cleanx.cleanup.Guard.read(.Linux, root, b"/home/me", [], b"/home/me/cleanx")?
     let all = [id for id in tree.children(cleanx.core.ROOT)]
     surveyed(tree, cleanx.cleanup.plan(tree, all, guard))
 }
@@ -19,9 +19,10 @@ priv fn chosen(root: [u8]) -> Vec<Surveyed>
 priv fn look_again(items: Vec<Surveyed>) -> Survey needs { cleanx.scan.Source, cleanx.platform.Rights, std.tasks.Tasks } {
     let progress = cleanx.scan.Progress.new()
     defer progress.close()
-    survey_again(items, progress)
+    survey_again(.Linux, items, progress)
 }
 
+@target(os: "linux")
 test "the look before a permanent deletion notices added, replaced and rewritten files, and nothing else" {
     provide { RealDisk, cleanx.platform.Mounts.Memory([b"/"]), cleanx.platform.Places.Memory([]) } {
         let dir = std.r#test.TempDir.with_prefix("survey")?
@@ -44,6 +45,7 @@ test "the look before a permanent deletion notices added, replaced and rewritten
     }
 }
 
+@target(os: "linux")
 test "a file with a link counted elsewhere in the scan does not look like a change" {
     provide { RealDisk, cleanx.platform.Mounts.Memory([b"/"]), cleanx.platform.Places.Memory([]) } {
         let dir = std.r#test.TempDir.with_prefix("survey")?

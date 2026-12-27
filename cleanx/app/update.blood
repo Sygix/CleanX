@@ -49,7 +49,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
         .ScanPersonal => start_scan(mut s, s.personal.clone() ?? [], mut cmds, mut orders)
         .ScanVolume { at } => scan_volume(mut s, at, mut cmds, mut orders)
         .ScanRecent { at } => scan_recent(mut s, at, mut cmds, mut orders)
-        .Browse => visit(mut s, s.personal.clone() ?? top_folder(), mut cmds, mut orders)
+        .Browse => visit(mut s, s.personal.clone() ?? top_folder(s.os), mut cmds, mut orders)
         .BrowseTo { path } => visit(mut s, path, mut cmds, mut orders)
         .TypeFolder { text } => type_folder(mut s, text, mut cmds)
         .FolderDue { request } => check_typed(mut s, request, mut orders)

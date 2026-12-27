@@ -4,6 +4,12 @@ priv const MAX_CHIP: u64 = 16
 
 pub fn shown(bytes: [u8]) -> str { cleanx.look.display_name(bytes) }
 
+/// A path as the system writes it.
+pub fn shown_path(os: std.os.Os, path: [u8]) -> str {
+    let text = shown(path)
+    if os is .Windows { std.text.replace(text, "/", "\\") } else { text }
+}
+
 pub fn amount(count: u64, one: str, many: str) -> str {
     "${cleanx.core.format_count(count)}\u{a0}${if count < 2 { one } else { many }}"
 }
@@ -67,20 +73,20 @@ pub fn sentence(text: str) -> str {
     "${std.text.upper(text[..end])}${text[end..]}."
 }
 
-pub fn notice_banner(notice: Notice, personal: Option<Vec<u8>>) -> cleanx.look.Banner {
+pub fn notice_banner(os: std.os.Os, notice: Notice, personal: Option<Vec<u8>>) -> cleanx.look.Banner {
     match notice {
         .ScanFailed { path, why } => cleanx.look.Banner {
-            variant: .Error, title: "« ${short_text(place_name(personal, path))} » n’a pas pu être analysé", detail: sentence(scan_failure_text(why))
+            variant: .Error, title: "« ${short_text(place_name(os, personal, path))} » n’a pas pu être analysé", detail: sentence(scan_failure_text(why))
         }
-        .ScanCancelled { path } => cleanx.look.Banner { variant: .Info, title: "Analyse annulée", detail: short_text(place_name(personal, path)) }
+        .ScanCancelled { path } => cleanx.look.Banner { variant: .Info, title: "Analyse annulée", detail: short_text(place_name(os, personal, path)) }
         .AccessFailed { path, why } => cleanx.look.Banner {
-            variant: .Warning, title: "« ${short_text(place_name(personal, path))} » n’a pas été lu", detail: access_error_text(why)
+            variant: .Warning, title: "« ${short_text(place_name(os, personal, path))} » n’a pas été lu", detail: access_error_text(why)
         }
         .History { task, why } => cleanx.look.Banner { variant: .Warning, title: history_title(task), detail: sentence(store_error_text(why)) }
         .HistoryCleared => cleanx.look.Banner { variant: .Success, title: "L’historique est effacé" }
         .TrashUnopened => cleanx.look.Banner { variant: .Warning, title: "La corbeille n’a pas pu être ouverte", detail: "Ouvrez-la depuis vos fichiers." }
         .OnlyTrash { why } => cleanx.look.Banner {
-            variant: .Warning, title: "Suppression définitive impossible", detail: "${sentence(refusal_text(why))} La corbeille reste possible."
+            variant: .Warning, title: "Suppression définitive impossible", detail: "${sentence(refusal_text(os, why))} La corbeille reste possible."
         }
     }
 }
@@ -94,13 +100,13 @@ priv fn short_text(text: str) -> str {
     "…${text[start..]}"
 }
 
-pub fn guard_failure_text(why: GuardFailure) -> str {
+pub fn guard_failure_text(os: std.os.Os, why: GuardFailure) -> str {
     match why {
         .NoHome => "le dossier personnel est inconnu"
         .NoDataFolder => "le dossier de données de CleanX est inconnu"
         .Refused { error } => match error {
-            .Unclear { path } => "le chemin protégé ${shown(path)} est ambigu"
-            .Unreadable { path, error: reason } => "${shown(path)} n’a pas pu être vérifié : ${platform_error_text(reason)}"
+            .Unclear { path } => "le chemin protégé ${shown_path(os, path)} est ambigu"
+            .Unreadable { path, error: reason } => "${shown_path(os, path)} n’a pas pu être vérifié : ${platform_error_text(reason)}"
             .MountsUnreadable { error: reason } => "la liste des disques est indisponible : ${platform_error_text(reason)}"
         }
     }
@@ -119,7 +125,7 @@ priv fn protected_text(what: cleanx.cleanup.Protected) -> str {
     }
 }
 
-pub fn refusal_text(why: cleanx.cleanup.Refusal) -> str {
+pub fn refusal_text(os: std.os.Os, why: cleanx.cleanup.Refusal) -> str {
     match why {
         .ScanRoot => "c’est le dossier analysé lui-même"
         .ScanUnfinished => "l’analyse n’est pas finie"
@@ -134,31 +140,31 @@ pub fn refusal_text(why: cleanx.cleanup.Refusal) -> str {
         }
         .Locked => "vous n’avez pas le droit de le retirer de son dossier"
         .HoldsLocked { count, example } =>
-            "il contient ${amount(count, "élément que vous n’avez pas le droit de supprimer", "éléments que vous n’avez pas le droit de supprimer")}, par exemple ${shown(example)}"
+            "il contient ${amount(count, "élément que vous n’avez pas le droit de supprimer", "éléments que vous n’avez pas le droit de supprimer")}, par exemple ${shown_path(os, example)}"
         .MountsUnreadable { error } => "la liste des disques est indisponible : ${platform_error_text(error)}"
         .MountFound => "un disque y est monté"
-        .PlaceUnreadable { at, error } => "${shown(at)}, qui est protégé, n’a pas pu être vérifié : ${platform_error_text(error)}"
-        .PlaceChanged { at } => "${shown(at)}, qui est protégé, a changé pendant la préparation"
+        .PlaceUnreadable { at, error } => "${shown_path(os, at)}, qui est protégé, n’a pas pu être vérifié : ${platform_error_text(error)}"
+        .PlaceChanged { at } => "${shown_path(os, at)}, qui est protégé, a changé pendant la préparation"
     }
 }
 
-priv fn failed_entries(failed: u64, failures: Vec<cleanx.platform.RemoveFailure>) -> str {
-    let first = if failures.is_empty() { "" } else { ", dont ${shown(failures[0].path)} (erreur ${failures[0].errno})" }
+priv fn failed_entries(os: std.os.Os, failed: u64, failures: Vec<cleanx.platform.RemoveFailure>) -> str {
+    let first = if failures.is_empty() { "" } else { ", dont ${shown_path(os, failures[0].path)} (erreur ${failures[0].errno})" }
     "${amount(failed, "élément a résisté", "éléments ont résisté")}$first"
 }
 
-pub fn outcome_text(entry: cleanx.cleanup.ItemReport) -> str {
+pub fn outcome_text(os: std.os.Os, entry: cleanx.cleanup.ItemReport) -> str {
     match entry.outcome {
-        .Trashed { at } => "mis à la corbeille : ${shown(at)}"
+        .Trashed { at } => "mis à la corbeille : ${shown_path(os, at)}"
         .Deleted => "supprimé, ${cleanx.core.format_bytes(entry.freed)} libérés"
         .PartlyDeleted { removed, failed, failures } =>
-            "supprimé en partie : ${amount(removed, "élément supprimé", "éléments supprimés")}, ${failed_entries(failed, failures)}"
+            "supprimé en partie : ${amount(removed, "élément supprimé", "éléments supprimés")}, ${failed_entries(os, failed, failures)}"
         .Changed => "laissé en place : il a changé depuis l’analyse"
-        .Refused { why } => "refusé : ${refusal_text(why)}"
+        .Refused { why } => "refusé : ${refusal_text(os, why)}"
         .Failed { why } => match why {
             .Unsupported => "laissé en place : ce disque n’a pas de corbeille utilisable"
-            .Displaced { at } => "déplacé sans être effacé, il se trouve ici : ${shown(at)}"
-            .NothingRemoved { failed, failures } => "rien n’a été supprimé : ${failed_entries(failed, failures)}"
+            .Displaced { at } => "déplacé sans être effacé, il se trouve ici : ${shown_path(os, at)}"
+            .NothingRemoved { failed, failures } => "rien n’a été supprimé : ${failed_entries(os, failed, failures)}"
             .Os { errno } => "laissé en place : erreur $errno"
         }
         .NotAttempted => "non traité : le nettoyage a été arrêté"

@@ -15,7 +15,7 @@ priv fn draw_cleanup(s: State, look: cleanx.look.Look, mut v: ui.View<Msg>) {
         .Waiting { before: .Some(review), .. } => draw_page(s, mut v) { mut v => draw_review(s, review, look, mut v) }
         .Unavailable { why } => {
             let again = cleanx.look.Action { label: "Réessayer", msg: Msg.Go { screen: .Cleanup }, variant: .Primary, sign: .Some(.Retry) }
-            let state = cleanx.look.EmptyState { sign: .Warning, tone: .Error, title: "Nettoyage impossible, rien ne sera effacé", detail: sentence(guard_failure_text(why)) }
+            let state = cleanx.look.EmptyState { sign: .Warning, tone: .Error, title: "Nettoyage impossible, rien ne sera effacé", detail: sentence(guard_failure_text(s.os, why)) }
             draw_middle(look, state, .Some(again), mut v)
         }
         .Ready(review) => draw_page(s, mut v) { mut v => draw_review(s, review, look, mut v) }
@@ -192,7 +192,7 @@ priv fn draw_entries(s: State, report: cleanx.cleanup.Report, root: [u8], chosen
         let entry = report.entries[at]
         let gone = is_done(entry.outcome)
         let line = cleanx.look.Entry {
-            title: below(root, entry.item.path), detail: if gone { "" } else { sentence(outcome_text(entry)) }
+            title: below(s.os, root, entry.item.path), detail: if gone { "" } else { sentence(outcome_text(s.os, entry)) }
             trailing: cleanx.core.format_bytes(entry.item.size), sign: if gone { .Check } else { .Warning }, tone: if gone { .Success } else { .Warning }
         }
         cleanx.look.entry(mut v, "entry $at", line, page_width(s), look)

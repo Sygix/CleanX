@@ -5,7 +5,7 @@ priv fn windows_id(stat: cleanx.windows.Stat) -> Expected { Expected { dev: stat
 priv struct WindowsPlace { path: Vec<u8>, folder: Vec<u8>, leaf: Vec<u8> }
 
 priv fn windows_place(path: [u8]) -> WindowsPlace fails { EntryError } {
-    let .Some(folder) = above(path) else { fail .Os { errno: std.os.EINVAL } }
+    let .Some(folder) = above(.Windows, path) else { fail .Os { errno: std.os.EINVAL } }
     WindowsPlace { path: path.to_vec(), folder, leaf: last_name(path).to_vec() }
 }
 
@@ -39,7 +39,7 @@ priv fn windows_mounts() -> Vec<Vec<u8>> needs { cleanx.windows.Calls } fails { 
     let points: Vec<Vec<u8>> = []
     for point in found {
         let end = point.len()
-        while end > root_len(point) && point[end - 1] == '/' { end -= 1 }
+        while end > root_len(.Windows, point) && point[end - 1] == '/' { end -= 1 }
         points.push(point[..end].to_vec())
     }
     points
@@ -208,7 +208,7 @@ priv fn windows_locate(path: [u8]) -> Located needs { cleanx.windows.Calls } fai
         } catch {
             std.os.Errno { code } => if code != std.os.ENOENT && code != std.os.ENOTDIR { fail std.os.Errno { code } }
         }
-        let .Some(folder) = above(at) else { fail std.os.Errno { code: std.os.ENOENT } }
+        let .Some(folder) = above(.Windows, at) else { fail std.os.Errno { code: std.os.ENOENT } }
         at = folder
     }
 }

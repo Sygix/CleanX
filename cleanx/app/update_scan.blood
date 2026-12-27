@@ -36,7 +36,7 @@ priv fn scan_recent(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>, mut orders: V
 
 priv fn scan_browsed(mut s: State, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {
     let path: Vec<u8> = []
-    if s.home.browser is .Some(browser) { path = browser.target() }
+    if s.home.browser is .Some(browser) { path = browser.target(s.os) }
     start_scan(mut s, path, mut cmds, mut orders)
 }
 

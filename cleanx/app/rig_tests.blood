@@ -3,7 +3,7 @@ namespace cleanx.app
 priv struct Rig { state: State, orders: Vec<Order> = [], quit: bool = false }
 
 priv fn own_folders() -> OwnFolders {
-    OwnFolders { home: .Some(b"/home/me"), trash: .Only { folder: b"/home/me/Trash" }, data: .Some(b"/home/me/cleanx") }
+    OwnFolders { os: .Linux, home: .Some(b"/home/me"), trash: .Only { folder: b"/home/me/Trash" }, data: .Some(b"/home/me/cleanx") }
 }
 
 priv fn note_effects(mut rig: Rig, move cmds: ui.Cmds<Msg>) {

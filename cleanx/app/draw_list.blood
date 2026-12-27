@@ -13,7 +13,7 @@ priv fn draw_listings(a: Analysis, look: cleanx.look.Look, mut v: ui.View<Msg>) 
 priv fn draw_trail(s: State, a: Analysis, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     v.row("path", ui.Box { w: .Fixed(width), h: .Fixed(TOOLS_H), gap: SMALL_GAP, align: .Center }) { mut v =>
         let trail = a.trail(a.place.folder)
-        let names = [if id == cleanx.core.ROOT { place_name(s.personal, a.tree.path(id)) } else { shown(a.tree.name(id)) } for id in trail]
+        let names = [if id == cleanx.core.ROOT { place_name(s.os, s.personal, a.tree.path(id)) } else { shown(a.tree.name(id)) } for id in trail]
         cleanx.look.breadcrumb(mut v, "trail", names, width - AMOUNT_W - SMALL_GAP, look) { at => .OpenFolder { id: trail[at] } }
         v.space()
         draw_amount(a, look, mut v)
@@ -45,10 +45,10 @@ priv fn rebuilds_itself(a: Analysis, id: cleanx.core.NodeId, personal: Option<Ve
     if a.is_folder(id) && a.tree.name(id).eq(b"node_modules") { return true }
     let .Some(above) = a.tree.parent(id) else { return false }
     if !a.tree.name(above).eq(b".cache") && above != cleanx.core.ROOT { return false }
-    if personal is .Some(home) { place_name(.Some(home.clone()), a.tree.path(above)) == ".cache" } else { false }
+    if personal is .Some(home) { a.tree.path(above) == child_path(home, b".cache") } else { false }
 }
 
-priv fn row_note(a: Analysis, id: cleanx.core.NodeId, personal: Option<Vec<u8>>) -> str {
+priv fn row_note(os: std.os.Os, a: Analysis, id: cleanx.core.NodeId, personal: Option<Vec<u8>>) -> str {
     match a.barrier(id) {
         .Locked | .Measured => return "Verrouillé"
         .HoldsLocked => return "Accès partiel"
@@ -58,7 +58,7 @@ priv fn row_note(a: Analysis, id: cleanx.core.NodeId, personal: Option<Vec<u8>>)
     }
     if rebuilds_itself(a, id, personal) { return "Se recrée tout seul" }
     let above = a.tree.parent(id) ?? id
-    if above == a.place.folder { "" } else { below(a.tree.path(a.place.folder), a.tree.path(above)) }
+    if above == a.place.folder { "" } else { below(os, a.tree.path(a.place.folder), a.tree.path(above)) }
 }
 
 priv fn row_mark(a: Analysis, id: cleanx.core.NodeId) -> cleanx.look.RowMark {
@@ -67,7 +67,7 @@ priv fn row_mark(a: Analysis, id: cleanx.core.NodeId) -> cleanx.look.RowMark {
     if a.can_mark(id) { .Box(a.check_of(id)) } else { .Plain }
 }
 
-priv fn row_at(a: Analysis, id: cleanx.core.NodeId, personal: Option<Vec<u8>>) -> cleanx.look.TreeRow {
+priv fn row_at(os: std.os.Os, a: Analysis, id: cleanx.core.NodeId, personal: Option<Vec<u8>>) -> cleanx.look.TreeRow {
     let known = a.barrier(id) != .Locked && !is_unknown(a.tree, id)
     let size = if known { a.tree.size(id, a.mode) } else { 0 }
     cleanx.look.TreeRow {
@@ -79,7 +79,7 @@ priv fn row_at(a: Analysis, id: cleanx.core.NodeId, personal: Option<Vec<u8>>) -
         bar: if a.longest == 0 { 0.0 } else { (size.to_f64() / a.longest.to_f64()).to_f32() }
         series: category_at(a, id).series()
         selected: a.selected == .Some(id)
-        note: row_note(a, id, personal)
+        note: row_note(os, a, id, personal)
         lit: a.is_lit(id)
     }
 }
@@ -107,7 +107,7 @@ priv fn draw_list(s: State, a: Analysis, shape: Shape, look: cleanx.look.Look, m
         let seen = a.list.shown()
         v.list("rows", ui.Box { w: .Fixed(shape.rows_w), h: .Fixed(shape.rows_h) }, seen) { mut v =>
             for at in seen.first..seen.end {
-                cleanx.look.tree_row(mut v, at, row_at(a, a.rows[at], s.personal), shape.rows_w, look) { event => .Row { at, event } }
+                cleanx.look.tree_row(mut v, at, row_at(s.os, a, a.rows[at], s.personal), shape.rows_w, look) { event => .Row { at, event } }
             }
         }
         let offset = a.list.offset().to_f32() / ui.engine.units(1.0).to_f32()

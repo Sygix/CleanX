@@ -22,7 +22,7 @@ const STOPS: [(Stop, str); 31] = [
 struct Trip { state: cleanx.app.State, orders: Vec<cleanx.app.Order> = [] }
 
 priv fn own_folders() -> cleanx.app.OwnFolders {
-    cleanx.app.OwnFolders { home: .Some(std.bytes.of_str(BASE)), trash: .Only { folder: b"/trash".to_vec() }, data: .Some(b"/data/cleanx".to_vec()) }
+    cleanx.app.OwnFolders { os: .Linux, home: .Some(std.bytes.of_str(BASE)), trash: .Only { folder: b"/trash".to_vec() }, data: .Some(b"/data/cleanx".to_vec()) }
 }
 
 fn Trip.send(mut t: Trip, move msg: cleanx.app.Msg) {

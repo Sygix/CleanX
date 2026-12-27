@@ -68,20 +68,20 @@ priv fn assemble(
     guard
 }
 
-priv fn locate(what: Protected, path: [u8]) -> Place needs { cleanx.platform.Places } fails { GuardError } {
-    if path_key(std.os.target(), path) is .None { fail .Unclear(path.to_vec()) }
+priv fn locate(os: std.os.Os, what: Protected, path: [u8]) -> Place needs { cleanx.platform.Places } fails { GuardError } {
+    if path_key(os, path) is .None { fail .Unclear(path.to_vec()) }
     let found = try { cleanx.platform.Places.locate(path)? } catch {
         error => fail .Unreadable { path: path.to_vec(), error }
     }
     Place { what, path: path.to_vec(), found }
 }
 
-priv fn identities_above(root: [u8]) -> Vec<cleanx.core.Identity> needs { cleanx.platform.Places } fails { GuardError } {
+priv fn identities_above(os: std.os.Os, root: [u8]) -> Vec<cleanx.core.Identity> needs { cleanx.platform.Places } fails { GuardError } {
     let above: Vec<cleanx.core.Identity> = []
-    let next = cleanx.platform.above(root)
+    let next = cleanx.platform.above(os, root)
     while next is .Some(folder) {
-        if identity_at(locate(.SystemFolder, folder)?.found) is .Some(id) { above.push(id) }
-        next = cleanx.platform.above(folder)
+        if identity_at(locate(os, .SystemFolder, folder)?.found) is .Some(id) { above.push(id) }
+        next = cleanx.platform.above(os, folder)
     }
     above
 }
@@ -94,16 +94,16 @@ priv fn system_folders(os: std.os.Os, root: [u8], home: [u8]) -> Vec<Vec<u8>> {
     folders
 }
 
-pub fn Guard.read(root: [u8], home: [u8], trash: [Vec<u8>], data: [u8]) -> Guard
+pub fn Guard.read(os: std.os.Os, root: [u8], home: [u8], trash: [Vec<u8>], data: [u8]) -> Guard
     needs { cleanx.platform.Mounts, cleanx.platform.Places }
     fails { GuardError }
 {
-    let places: Vec<Place> = [locate(.Home, home)?, locate(.CleanxData, data)?]
-    for folder in trash { places.push(locate(.TrashFolder, folder)?) }
-    for folder in system_folders(std.os.target(), root, home) { places.push(locate(.SystemFolder, folder)?) }
-    let above = identities_above(root)?
+    let places: Vec<Place> = [locate(os, .Home, home)?, locate(os, .CleanxData, data)?]
+    for folder in trash { places.push(locate(os, .TrashFolder, folder)?) }
+    for folder in system_folders(os, root, home) { places.push(locate(os, .SystemFolder, folder)?) }
+    let above = identities_above(os, root)?
     let mounts = try { cleanx.platform.Mounts.all()? } catch { error => fail .MountsUnreadable(error) }
-    assemble(std.os.target(), root, mounts, places, above)?
+    assemble(os, root, mounts, places, above)?
 }
 
 priv fn check_places(places: [Place]) needs { cleanx.platform.Places } fails { Refusal } {

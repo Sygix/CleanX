@@ -1,9 +1,23 @@
 namespace cleanx.platform
 
-test "nothing sits above a drive, and a folder keeps the drive it is on" {
-    assert above(b"C:/Users/me") == .Some(b"C:/Users".to_vec())
-    assert above(b"C:/Users//me/") == .Some(b"C:/Users".to_vec())
-    assert above(b"C:/Users") == .Some(b"C:/".to_vec())
-    assert above(b"C:/") == .None && above(b"C:") == .None
-    assert root_len(b"C:/Users") == 3 && root_len(b"/home") == 1 && root_len(b"home") == 0
+test "nothing sits above a Windows disk, and a folder keeps the disk it is on" {
+    assert above(.Windows, b"C:/Users/me") == .Some(b"C:/Users".to_vec())
+    assert above(.Windows, b"C:/Users//me/") == .Some(b"C:/Users".to_vec())
+    assert above(.Windows, b"C:/Users") == .Some(b"C:/".to_vec())
+    assert above(.Windows, b"C:/") == .None && above(.Windows, b"C:") == .None
+    assert root_len(.Windows, b"C:/Users") == 3 && root_len(.Windows, b"home") == 0
+}
+
+test "nothing sits above a Windows share, and a folder keeps the share it is on" {
+    assert root_len(.Windows, b"//server/share/a") == 14 && root_len(.Windows, b"//server") == 8
+    assert above(.Windows, b"//server/share/a/b") == .Some(b"//server/share/a".to_vec())
+    assert above(.Windows, b"//server/share/a") == .Some(b"//server/share".to_vec())
+    assert above(.Windows, b"//server/share") == .None && above(.Windows, b"//server/share/") == .None && above(.Windows, b"//server") == .None
+}
+
+test "only Windows gives a meaning to a letter, two slashes or a backslash" {
+    assert root_len(.Linux, b"/home") == 1 && root_len(.Linux, b"//server/share") == 1 && root_len(.Linux, b"C:/a") == 0
+    assert above(.Linux, b"//a") == .Some(b"/".to_vec()) && above(.Linux, b"/a") == .Some(b"/".to_vec()) && above(.Linux, b"/") == .None
+    assert with_slashes(.Windows, b"C:\\Users\\me/x") == b"C:/Users/me/x" && with_slashes(.Windows, b"\\\\server\\share") == b"//server/share"
+    assert with_slashes(.Linux, b"/a\\b") == b"/a\\b" && with_slashes(.MacOs, b"/a\\b") == b"/a\\b"
 }

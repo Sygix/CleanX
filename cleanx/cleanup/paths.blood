@@ -4,7 +4,7 @@ priv fn ignores_case(os: std.os.Os) -> bool { os is .MacOs | .Windows }
 
 priv fn is_separator(os: std.os.Os, b: u8) -> bool { b == '/' || (os is .Windows && b == '\\') }
 
-priv fn is_drive(part: [u8]) -> bool { part.len() == 2 && std.text.is_ascii_alpha(part[0]) && part[1] == ':' }
+priv fn is_drive(part: [u8]) -> bool { part.len() == 2 && cleanx.platform.starts_with_drive(part) }
 
 priv fn prefix_len(os: std.os.Os, path: [u8]) -> u64 {
     if os is .Windows && path.starts_with(b"\\\\?\\") { 4 } else { 0 }

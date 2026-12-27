@@ -74,7 +74,7 @@ test "the map zooms out of the tile that was opened, and only of that one" {
 test "a folder that nobody has looked into yet has no size and no tile" {
     let rig = scanning_rig(1)
     let .Some(a) = rig.state.growing else { assert false; return }
-    let unread = row_at(a, cleanx.core.NodeId { ix: 1 }, .None)
+    let unread = row_at(.Linux, a, cleanx.core.NodeId { ix: 1 }, .None)
     assert unread.size is .None && unread.mark == .Reading
     assert a.charts.tiles.len() == 1 && a.charts.tiles[0].label == "note.txt"
 }
