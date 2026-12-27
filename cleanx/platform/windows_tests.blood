@@ -69,12 +69,12 @@ test "an entry whose removal is denied may not leave its Windows folder" {
             let (held, held_id) = chosen(tmp.join("closed/held")?)?
             let (free, free_id) = chosen(tmp.join("free")?)?
             let answers = (Rights.may_part(held, held_id, .Moved)?, Rights.may_part(free, free_id, .Moved)?)
-            let replaced = try Rights.may_part(free, held_id, .Moved)
+            let replaced = (try Rights.may_part(free, held_id, .Moved), try Rights.may_part(held, free_id, .Moved))
             let _ = shell("""
                 Set-Location -LiteralPath '${tmp.path()}'
                 foreach ($$at in 'closed', 'closed\\held') { icacls $$at /remove:d '*S-1-1-0' | Out-Null }
                 """)?
-            assert answers == (false, true) && replaced is .Err(.Changed)
+            assert answers == (false, true) && replaced.0 is .Err(.Changed) && replaced.1 == .Ok(false)
         }
     }
 }
