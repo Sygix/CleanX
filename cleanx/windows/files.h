@@ -37,6 +37,7 @@ _Static_assert(sizeof(CxRecord) == 48, "cleanx.windows records");
 HANDLE  cx_handle(int32_t raw);
 int32_t cx_open_below(HANDLE parent, const WCHAR *name, USHORT bytes, ACCESS_MASK access, HANDLE *entry);
 bool    cx_is_dots(const FILE_ID_BOTH_DIR_INFO *found);
+bool    cx_is_link(DWORD attributes, DWORD tag);
 int32_t cx_errno(DWORD error);
 bool    cx_is_local(HANDLE entry);
 int64_t cx_wide(const uint8_t *text, size_t len, WCHAR *out, size_t cap);

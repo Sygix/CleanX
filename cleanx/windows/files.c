@@ -300,9 +300,11 @@ static bool leads_to_volume(HANDLE link) {
     return leads;
 }
 
+bool cx_is_link(DWORD attributes, DWORD tag) { return attributes & FILE_ATTRIBUTE_REPARSE_POINT && IsReparseTagNameSurrogate(tag); }
+
 static uint32_t kind_of(HANDLE h, uint32_t attributes, uint32_t tag) {
     bool is_dir = attributes & FILE_ATTRIBUTE_DIRECTORY;
-    if (attributes & FILE_ATTRIBUTE_REPARSE_POINT && IsReparseTagNameSurrogate(tag)) {
+    if (cx_is_link(attributes, tag)) {
         return is_dir && tag == IO_REPARSE_TAG_MOUNT_POINT && leads_to_volume(h) ? CX_MOUNT : CX_LINK;
     }
     return is_dir ? CX_DIR : CX_FILE;
@@ -479,7 +481,7 @@ static int32_t describe(HANDLE folder, uint64_t volume, const FILE_ID_BOTH_DIR_I
     out->disk = (uint64_t)found->AllocationSize.QuadPart;
     out->apparent = (uint64_t)found->EndOfFile.QuadPart;
     out->links = 1;
-    out->kind = is_special && IsReparseTagNameSurrogate(found->EaSize) ? CX_LINK : found->FileAttributes & FILE_ATTRIBUTE_DIRECTORY ? CX_DIR : CX_FILE;
+    out->kind = cx_is_link(found->FileAttributes, found->EaSize) ? CX_LINK : found->FileAttributes & FILE_ATTRIBUTE_DIRECTORY ? CX_DIR : CX_FILE;
     return 0;
 }
 

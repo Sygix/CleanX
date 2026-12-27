@@ -111,7 +111,7 @@ static int32_t weigh_found(HANDLE folder, const FILE_ID_BOTH_DIR_INFO *found, in
         *size += found->EndOfFile.QuadPart;
         return 0;
     }
-    if (found->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT && IsReparseTagNameSurrogate(found->EaSize)) return 0;
+    if (cx_is_link(found->FileAttributes, found->EaSize)) return 0;
     HANDLE below;
     int32_t error = cx_open_below(folder, found->FileName, (USHORT)found->FileNameLength, FILE_LIST_DIRECTORY, &below);
     if (error) return error == ENOENT ? 0 : error;
@@ -151,7 +151,7 @@ static int32_t weigh(HANDLE item, int64_t *size) {
     if (!GetFileInformationByHandleEx(item, FileAttributeTagInfo, &mark, sizeof mark)) return cx_errno(GetLastError());
     if (mark.FileAttributes & NOT_LOCAL) return ENOTSUP;
     *size = info.Directory ? 0 : info.EndOfFile.QuadPart;
-    if (!info.Directory || IsReparseTagNameSurrogate(mark.ReparseTag)) return 0;
+    if (!info.Directory || cx_is_link(mark.FileAttributes, mark.ReparseTag)) return 0;
     HANDLE folder;
     int32_t error = cx_open_below(item, L"", 0, FILE_LIST_DIRECTORY, &folder);
     if (error) return error;
