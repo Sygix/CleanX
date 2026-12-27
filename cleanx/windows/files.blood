@@ -168,5 +168,3 @@ pub fn mounts() -> Vec<Vec<u8>> needs { Calls } fails { std.os.Errno } {
     }
     points
 }
-
-pub fn is_animated() -> bool needs { Calls } { if std.os.target() is .Windows { Calls.is_animated() != 0 } else { true } }

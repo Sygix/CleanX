@@ -25,7 +25,7 @@ priv fn denied_disk() -> cleanx.scan.MemoryTree {
     disk
 }
 
-priv fn settle_with(mut rig: Rig, fake: cleanx.access.FakeAdministrator, disk: cleanx.scan.MemoryTree) needs { std.tasks.Tasks, std.sys.Clock, std.sys.Process, cleanx.platform.Rights } {
+priv fn settle_with(mut rig: Rig, fake: cleanx.access.FakeAdministrator, disk: cleanx.scan.MemoryTree) needs { std.tasks.Tasks, std.sys.Clock, std.sys.Process, HostWindow, cleanx.platform.Rights } {
     provide {
         cleanx.scan.Source.Memory(disk.clone()), cleanx.access.Administrator.Memory(fake.clone()), cleanx.platform.Volumes.Memory([])
         cleanx.platform.Mounts.Memory([b"/"]), cleanx.platform.Places.Memory([]), cleanx.platform.Trash.Memory([])
@@ -33,7 +33,7 @@ priv fn settle_with(mut rig: Rig, fake: cleanx.access.FakeAdministrator, disk: c
     } { settle(mut rig) }
 }
 
-priv fn scanned_with_vault() -> Rig needs { std.tasks.Tasks, std.sys.Clock, std.sys.Process, cleanx.platform.Rights } {
+priv fn scanned_with_vault() -> Rig needs { std.tasks.Tasks, std.sys.Clock, std.sys.Process, HostWindow, cleanx.platform.Rights } {
     let rig = Rig { state: State.new(.Some(b"/home/me")) }
     scan_of(mut rig, b"/data")
     settle_with(mut rig, whole_disk(), closed_disk())
@@ -252,14 +252,14 @@ priv fn keeper_of_wide_disk() -> cleanx.access.FakeAdministrator {
     cleanx.access.FakeAdministrator { tree: disk }
 }
 
-priv fn wide_rig() -> Rig needs { std.tasks.Tasks, std.sys.Clock, std.sys.Process, cleanx.platform.Rights } {
+priv fn wide_rig() -> Rig needs { std.tasks.Tasks, std.sys.Clock, std.sys.Process, HostWindow, cleanx.platform.Rights } {
     let rig = Rig { state: State.new(.Some(b"/home/me")) }
     scan_of(mut rig, b"/data")
     settle_with(mut rig, keeper_of_wide_disk(), wide_closed_disk())
     rig
 }
 
-priv fn lend_to_the_reading(mut rig: Rig) needs { std.tasks.Tasks, std.sys.Clock, std.sys.Process, cleanx.platform.Rights } {
+priv fn lend_to_the_reading(mut rig: Rig) needs { std.tasks.Tasks, std.sys.Clock, std.sys.Process, HostWindow, cleanx.platform.Rights } {
     send(mut rig, .AskAccess)
     send(mut rig, .Authorize)
     let .Some(order) = rig.orders.try_pop() else { return }

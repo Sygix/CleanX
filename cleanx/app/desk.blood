@@ -130,7 +130,7 @@ pub fn Desk.give(desk: Desk, mut controls: Controls, move order: Order) {
 priv fn serve(desk: Desk, own: OwnFolders, move errand: Errand)
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator,
-        Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks, HostWindow
     }
 {
     let Errand { order, dials } = move errand
@@ -176,7 +176,7 @@ pub fn Desk.tend(desk: Desk, own: OwnFolders, lane: Lane)
 pub fn Desk.serve_absent(desk: Desk, own: OwnFolders) -> bool
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator,
-        Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks, HostWindow
     }
 {
     let absent = desk.absent.load(.Acquire)

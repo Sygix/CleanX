@@ -199,7 +199,7 @@ There is one theme, dark. `Look.new()` holds its colours: build it once per fram
 - The id of a control for `Cmds.focus` is `control_id(parent, key)`, or `field_id(parent, key)` for a field.
 - Pass file names through `display_name(bytes)`: it replaces control characters and characters that reverse the text direction.
 
-Motion uses the springs of `ui.motion` with the tokens in `tokens/motion.blood`. A component starts at its value and moves when the value changes, so a bar that must fill has to be drawn at zero first. Only `spinner`, a busy button and a `Running` or `Draining` vessel move without end; at rest the window asks for no frame. All of them follow `WindowSpec.motion`: `.Reduced` jumps to the end and stops the liquid. `ui` does not read the system setting on Linux, so the app must read it and pass it.
+Motion uses the springs of the `motion` package with the tokens in `tokens/motion.blood`. A component starts at its value and moves when the value changes, so a bar that must fill has to be drawn at zero first. Only `spinner`, a busy button and a `Running` or `Draining` vessel move without end; at rest the window asks for no frame. All of them follow `WindowSpec.motion`: `.Reduced` jumps to the end and stops the liquid. `ui` never applies the system setting by itself, so the app must read it and pass it.
 
 Blood refuses a closure that keeps a local value in a dialog, and a layout closure nested in the body closure of another package's function. Put the body of a section or dialog in a named function.
 
@@ -241,7 +241,7 @@ Each job has a ticket. News with another ticket than the current job's is droppe
 
 **Keyboard.** The list is one Tab stop: the focus is on `row_id(rows_id(), cursor)`, moves scroll first and focus after. Escape closes a dialog, and a dialog opens with the focus on its cancel button.
 
-**Reduced motion.** `motion.blood` asks `gsettings` for `enable-animations` on Linux, on a helper, with one second to answer. No answer means normal motion.
+**Reduced motion.** `Order.ReadMotion` calls `desktop_motion()` (`motion.blood`) on a helper. On Linux it asks `gsettings` for `enable-animations`, with one second to answer. On Windows it asks `ui` for the animation setting. No answer means normal motion.
 
 **Refusals before a deletion.** `ReadGuard` also checks, on the `Work` lane, that each ticked item may leave its folder; the plan then refuses the others. Before a permanent deletion, `survey_again` looks inside each folder with `cleanx.scan.look_again`. What it refuses goes to `State.barred`, the plan is made again without it, and the look starts over on the rest before the question is asked. `barred` holds only for this attempt: cancelling, stopping, unticking or leaving the screen empties it and plans again, because the trash moves a folder in one step and its contents never stop it. When nothing is left to erase, the list comes back whole with the notice `OnlyTrash`. `whole_tests.blood` proves this on real folders.
 

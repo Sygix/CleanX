@@ -1,9 +1,11 @@
 namespace cleanx.app
 
-priv shareable extern service HostWindow {
+pub shareable extern service HostWindow {
     fn ring(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
     fn frame(host: u64) -> u64 = "blood_ui_frame"
     fn act(host: u64, act: u64) -> u64 = "blood_ui_frame_act"
+    @target(os: "windows")
+    fn appearance(mut flags: u32, words: u32) -> u32 = "blood_win_system_appearance"
 }
 
 @derive(Copy, Eq, Show)

@@ -32,6 +32,4 @@ pub shareable extern service Calls {
     fn close(entry: i32) = "cleanx_win_close";
     @target(os: "windows")
     fn mounts(mut names: [u8]) -> i64 = "cleanx_win_mounts";
-    @target(os: "windows")
-    fn is_animated() -> u32 = "cleanx_win_is_animated";
 }

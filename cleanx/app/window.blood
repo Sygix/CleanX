@@ -100,7 +100,7 @@ const HELPERS: [Lane; 7] = [.Work, .Study, .Volumes, .Folders, .Journal, .Work, 
 priv fn end_cleaning(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders)
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks, HostWindow
     }
 {
     if s.job is .Cleaning(sweep) { controls.stop(sweep.ticket) }
@@ -118,7 +118,7 @@ priv fn end_cleaning(mut s: State, desk: Desk, mut controls: Controls, own: OwnF
 pub fn wind_up(mut s: State, desk: Desk, mut controls: Controls, own: OwnFolders)
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks, HostWindow
     }
 {
     end_cleaning(mut s, desk, mut controls, own)

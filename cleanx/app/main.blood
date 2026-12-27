@@ -8,12 +8,11 @@ bundle System = {
 priv fn start(own: OwnFolders, options: Options) -> u8
     needs {
         ui.WindowHost, HostWindow, cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, cleanx.windows.Calls, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
     }
 {
     let state = State.new(own.home.clone())
     state.opens_trash = std.os.target() is .Linux | .Windows && own.trash is .Usual { .. }
-    if std.os.target() is .Windows && !cleanx.windows.is_animated() { state.motion = .Reduced }
     state.access.impossible = !(std.os.target() is .Linux)
     let orders = first_orders()
     if options.folder is .Some(folder) {

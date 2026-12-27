@@ -18,7 +18,7 @@ pub fn Dials.close(move d: Dials) {
 pub fn carry_out(own: OwnFolders, move order: Order, dials: Dials) -> Option<News>
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash, cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator,
-        Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks, HostWindow
     }
 {
     match move order {
@@ -41,7 +41,7 @@ pub fn carry_out(own: OwnFolders, move order: Order, dials: Dials) -> Option<New
         .StopScan { .. } | .StopCleaning { .. } => .None
         .ReadHistory => .Some(.History { found: try past_events() })
         .ReadSettings => .Some(.Settings { found: try Journal.settings() })
-        .ReadMotion => if std.os.target() is .Windows { .None } else { .Some(.Motion { pref: desktop_motion() }) }
+        .ReadMotion => .Some(.Motion { pref: desktop_motion() })
         .SaveSettings { settings } => .Some(.Written { task: .SaveSettings, done: try Journal.save_settings(settings) })
         .RecordScan { record } => .Some(.Written { task: .Record, done: try Journal.record_scan(record) })
         .RecordCancelled { path, counts, elapsed_ms } => {

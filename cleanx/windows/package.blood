@@ -8,7 +8,7 @@ Package {
             c_sources: ["files.c", "recycle.c"]
             include_dirs: ["."]
             c_flags: ["-std=c23", "-Wall", "-Wextra", "-Werror", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE", "-D_UNICODE"]
-            libs: ["ntdll", "advapi32", "bcrypt", "shell32", "user32"]
+            libs: ["ntdll", "advapi32", "bcrypt", "shell32"]
         }
     }
 }

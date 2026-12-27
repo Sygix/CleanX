@@ -17,7 +17,7 @@ priv fn refused_names(s: State) -> Vec<str> {
 }
 
 bundle Everything = {
-    RealDisk, cleanx.platform.Rights.Live, std.sys.Process.Test, NoAdministrator, cleanx.platform.Mounts.Live, cleanx.platform.Places.Live,
+    RealDisk, cleanx.platform.Rights.Live, std.sys.Process.Test, HostWindow, NoAdministrator, cleanx.platform.Mounts.Live, cleanx.platform.Places.Live,
     cleanx.platform.Remover.Live
 }
 
@@ -65,7 +65,7 @@ test "nothing of a folder that cannot be erased whole is touched, and the others
 priv fn reviewed(mut rig: Rig, root: str, names: [str])
     needs {
         cleanx.scan.Source, cleanx.platform.Volumes, cleanx.platform.Mounts, cleanx.platform.Places, cleanx.platform.Trash,
-        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks
+        cleanx.platform.Remover, cleanx.platform.Rights, cleanx.access.Administrator, Journal, std.sys.Clock, std.sys.Process, std.tasks.Tasks, HostWindow
     }
 {
     scan_of(mut rig, std.bytes.of_str(root))

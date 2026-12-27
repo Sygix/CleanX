@@ -590,8 +590,3 @@ int64_t cleanx_win_mounts(uint8_t *out, size_t cap) {
     FindVolumeClose(search);
     return error ? error : (int64_t)used;
 }
-
-uint32_t cleanx_win_is_animated(void) {
-    BOOL on = TRUE;
-    return !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0) || on;
-}
