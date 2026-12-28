@@ -54,7 +54,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
         .TypeFolder { text } => type_folder(mut s, text, mut cmds)
         .FolderDue { request } => check_typed(mut s, request, mut orders)
         .Folder { side, at, event } => use_folder(mut s, side, at, event, mut cmds, mut orders)
-        .ScrollBrowser { side, event } => with_level(mut s, side) { mut level => scroll_list(mut level.list, event) }
+        .ScrollBrowser { side, event } => with_level(mut s, side) { mut level => level.scroll_origin = scroll_list(mut level.list, level.scroll_origin, event) }
         .ScanBrowsed => scan_browsed(mut s, mut cmds, mut orders)
         .CloseBrowser => {
             s.home.browser = .None
@@ -78,7 +78,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
             s.explore { mut a => a.keep_category(category) }
         }
         .Row { at, event } => use_row(mut s, at, event, mut cmds, mut orders)
-        .ScrollAnalysis { event } => s.explore { mut a => scroll_list(mut a.list, event); a.unpoint() }
+        .ScrollAnalysis { event } => s.explore { mut a => a.scroll_origin = scroll_list(mut a.list, a.scroll_origin, event); a.unpoint() }
         .Map { event } => {
             if !(event is .Hover(_)) { s.focus = .Elsewhere }
             s.explore { mut a => a.apply_map(event) }

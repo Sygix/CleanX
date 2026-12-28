@@ -170,6 +170,7 @@ pub struct Level {
     pub at: Vec<u8>
     pub folders: Fetched<Vec<cleanx.scan.Subfolder>, cleanx.scan.ScanFailure> = .Waiting
     pub list: ui.VList
+    pub scroll_origin: Option<i64> = .None
 }
 
 pub struct Browser {

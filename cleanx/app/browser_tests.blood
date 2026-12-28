@@ -204,3 +204,28 @@ test "a path or a search typed quickly keeps its order" {
         assert found.state.analysis is .Some(a) && a.text == "/usr/share/doc/git"
     }
 }
+
+test "the chooser scrollbars work independently with a wheel and a track click" {
+    let many = ["dossier ${at + 100}" for at in 0..300]
+    let tree = [("/data", many), ("/data/dossier 110", many), ("/", ["data"])]
+    let rig = Rig { state: State.new(.Some(b"/data/dossier 110")) }
+    send(mut rig, .Browse)
+    answer_folders(mut rig, tree)
+    let w = scene_of(rig)
+    let root = chooser_id().child("columns")
+    let .Some(left) = w.rect_of(root.child("beside").child("list").child("mark").child("hit")) else { assert false; return }
+    let .Some(right) = w.rect_of(root.child("inside").child("list").child("mark").child("hit")) else { assert false; return }
+    // The chooser may initially reveal the current folder in the left column.
+    let .Some(before) = rig.state.home.browser else { assert false; return }
+    let start = if before.beside is .Some(level) { level.list.offset() } else { 0 }
+    let right_start = before.here.list.offset()
+    act(mut w, mut rig, .Wheel { x: left.x + left.w * 0.5, y: left.y + left.h * 0.5, dy: 24.0 })
+    assert rig.state.home.browser is .Some(b) && b.beside is .Some(level) && level.list.offset() == start + ui.engine.units(24.0)
+    assert rig.state.home.browser is .Some(c) && c.here.list.offset() == right_start
+    act(mut w, mut rig, .Wheel { x: right.x + right.w * 0.5, y: right.y + right.h * 0.5, dy: 24.0 })
+    assert rig.state.home.browser is .Some(d) && d.here.list.offset() == right_start + ui.engine.units(24.0)
+    act(mut w, mut rig, .Down { x: right.x + right.w * 0.5, y: right.y + right.h - 1.0 })
+    act(mut w, mut rig, .Up { x: right.x + right.w * 0.5, y: right.y + right.h - 1.0 })
+    assert rig.state.home.browser is .Some(e) && e.here.list.offset() > ui.engine.units(1000.0)
+    assert rig.state.home.browser is .Some(f) && f.beside is .Some(level) && level.list.offset() == start + ui.engine.units(24.0)
+}

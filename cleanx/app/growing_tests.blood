@@ -216,7 +216,11 @@ test "the list and its scrollbar each scroll once per wheel turn, and the bar ca
     assert rig.state.analysis is .Some(a) && a.list.offset() == ui.engine.units(24.0)
     act(mut w, mut rig, .Wheel { x: bar.x + bar.w * 0.5, y: bar.y + bar.h * 0.5, dy: 24.0 })
     assert rig.state.analysis is .Some(b) && b.list.offset() == ui.engine.units(48.0)
-    act(mut w, mut rig, .Down { x: bar.x + bar.w * 0.5, y: bar.y + bar.h * 0.5 })
+    // Pressing a visible thumb off its center must not jump the list.
+    act(mut w, mut rig, .Down { x: bar.x + bar.w * 0.5, y: bar.y + 8.0 })
+    act(mut w, mut rig, .Up { x: bar.x + bar.w * 0.5, y: bar.y + 8.0 })
+    assert rig.state.analysis is .Some(still) && still.list.offset() == ui.engine.units(48.0)
+    act(mut w, mut rig, .Down { x: bar.x + bar.w * 0.5, y: bar.y + 8.0 })
     act(mut w, mut rig, .Move { x: bar.x + bar.w * 0.5, y: bar.y + bar.h - 1.0 })
     act(mut w, mut rig, .Up { x: bar.x + bar.w * 0.5, y: bar.y + bar.h - 1.0 })
     assert rig.state.analysis is .Some(c) && c.list.offset() > ui.engine.units(1000.0)

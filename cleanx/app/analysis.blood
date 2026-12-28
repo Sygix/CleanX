@@ -53,6 +53,7 @@ pub struct Analysis {
     pub longest: u64 = 0
     pub cursor: Option<u64> = .None
     pub list: ui.VList
+    pub scroll_origin: Option<i64> = .None
     pub charts: Charts = Charts {}
     priv tally: cleanx.core.Tally
     priv hunt: Option<cleanx.core.Hunt> = .None
@@ -465,12 +466,18 @@ pub fn Analysis.shows_selected(a: Analysis) -> bool {
     if a.cursor is .Some(at) { at >= seen.first && at < seen.end } else { false }
 }
 
-priv fn scroll_list(mut list: ui.VList, event: cleanx.look.ScrollEvent) {
+priv fn scroll_list(mut list: ui.VList, origin: Option<i64>, event: cleanx.look.ScrollEvent) -> Option<i64> {
     match event {
-        .Wheel { dy } => { let _ = list.scroll_by(dy) }
-        .Seek { offset } => {
-            if std.f32.is_finite(offset) { let _ = list.scroll_to(ui.engine.units(offset)) }
+        .Wheel { dy } => { let _ = list.scroll_by(dy); .None }
+        .DragStart { seek } => {
+            if seek is .Some(offset) && std.f32.is_finite(offset) { let _ = list.scroll_to(ui.engine.units(offset)) }
+            .Some(list.offset())
         }
+        .DragMove { delta, end } => {
+            if origin is .Some(at) && std.f32.is_finite(delta) { let _ = list.scroll_to(at.saturating_add(ui.engine.units(delta))) }
+            if end { .None } else { origin }
+        }
+        .DragCancel => .None
     }
 }
 
