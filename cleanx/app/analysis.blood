@@ -465,6 +465,15 @@ pub fn Analysis.shows_selected(a: Analysis) -> bool {
     if a.cursor is .Some(at) { at >= seen.first && at < seen.end } else { false }
 }
 
+priv fn scroll_list(mut list: ui.VList, event: cleanx.look.ScrollEvent) {
+    match event {
+        .Wheel { dy } => { let _ = list.scroll_by(dy) }
+        .Seek { offset } => {
+            if std.f32.is_finite(offset) { let _ = list.scroll_to(ui.engine.units(offset)) }
+        }
+    }
+}
+
 priv fn scroll(mut a: Analysis, at: u64, dy: f32) {
     let before = a.list.offset()
     let _ = a.list.scroll_by(dy)

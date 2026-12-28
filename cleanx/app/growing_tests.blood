@@ -205,3 +205,19 @@ test "a wheel turn over the list does not leave it held after the pointer is gon
     act(mut w, mut rig, .Move { x: 2.0, y: 2.0 })
     assert rig.state.analysis is .Some(b) && !b.is_pointed()
 }
+
+test "the list and its scrollbar each scroll once per wheel turn, and the bar can be dragged" {
+    let rig = provide { Quiet } { opened(wide_disk(1000)) }
+    let w = scene_of(rig)
+    let .Some(at) = w.rect_of(row(3)) else { assert false; return }
+    let id = body_id().child("files").child("list").child("mark").child("hit")
+    let .Some(bar) = w.rect_of(id) else { assert false; return }
+    act(mut w, mut rig, .Wheel { x: at.x + 200.0, y: at.y + 10.0, dy: 24.0 })
+    assert rig.state.analysis is .Some(a) && a.list.offset() == ui.engine.units(24.0)
+    act(mut w, mut rig, .Wheel { x: bar.x + bar.w * 0.5, y: bar.y + bar.h * 0.5, dy: 24.0 })
+    assert rig.state.analysis is .Some(b) && b.list.offset() == ui.engine.units(48.0)
+    act(mut w, mut rig, .Down { x: bar.x + bar.w * 0.5, y: bar.y + bar.h * 0.5 })
+    act(mut w, mut rig, .Move { x: bar.x + bar.w * 0.5, y: bar.y + bar.h - 1.0 })
+    act(mut w, mut rig, .Up { x: bar.x + bar.w * 0.5, y: bar.y + bar.h - 1.0 })
+    assert rig.state.analysis is .Some(c) && c.list.offset() > ui.engine.units(1000.0)
+}

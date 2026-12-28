@@ -94,13 +94,14 @@ priv fn draw_beside(browser: Browser, width: f32, height: f32, look: cleanx.look
                 }
             }
         }
-        if browser.beside is .Some(level) { draw_mark(level, browser.beside_rows(), height, look, mut v) }
+        if browser.beside is .Some(level) { draw_mark(level, .Beside, browser.beside_rows(), height, look, mut v) }
     }
+    cleanx.look.scroll_input(mut v) { event => .ScrollBrowser { side: .Beside, event } }
 }
 
-priv fn draw_mark(level: Level, rows: u64, height: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
+priv fn draw_mark(level: Level, side: Side, rows: u64, height: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     let offset = level.list.offset().to_f32() / ui.engine.units(1.0).to_f32()
-    cleanx.look.scroll_mark(mut v, "mark", offset, rows.to_f32() * cleanx.look.FOLDER_ROW_H, height, look)
+    cleanx.look.scroll_mark(mut v, "mark", offset, rows.to_f32() * cleanx.look.FOLDER_ROW_H, height, look) { event => .ScrollBrowser { side, event } }
 }
 
 priv fn draw_inside(browser: Browser, width: f32, height: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
@@ -123,8 +124,9 @@ priv fn draw_inside(browser: Browser, width: f32, height: f32, look: cleanx.look
                         draw_folder(cleanx.look.display_name(folders[at].name), .Inside, at, row_state(false, folders[at].locked), "folder $at", width, look, mut v)
                     }
                 }
-                draw_mark(browser.here, folders.len(), height, look, mut v)
+                draw_mark(browser.here, .Inside, folders.len(), height, look, mut v)
             }
+            cleanx.look.scroll_input(mut v) { event => .ScrollBrowser { side: .Inside, event } }
         }
     }
 }

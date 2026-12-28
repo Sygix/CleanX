@@ -21,6 +21,7 @@ pub enum Msg {
     TypeFolder { text: str }
     FolderDue { request: u64 }
     Folder { side: Side, at: u64, event: cleanx.look.FolderEvent }
+    ScrollBrowser { side: Side, event: cleanx.look.ScrollEvent }
     ScanBrowsed
     CloseBrowser
     Cancel
@@ -32,6 +33,7 @@ pub enum Msg {
     ShowListing { listing: Listing }
     KeepCategory { category: Category }
     Row { at: u64, event: cleanx.look.RowEvent }
+    ScrollAnalysis { event: cleanx.look.ScrollEvent }
     Map { event: cleanx.look.MapEvent }
     ShowSelected
     Mark { id: cleanx.core.NodeId }
