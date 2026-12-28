@@ -15,6 +15,9 @@ pub fn Stat.kind(s: Stat) -> Kind {
 /// Whether it is a link Windows keeps where a folder used to be, such as `Application Data`.
 pub fn Stat.is_former_place(s: Stat) -> bool { s.raw_kind == 5 }
 
+/// False if one or both sizes could not be measured; the unknown value contributes zero.
+pub fn Stat.is_measured(s: Stat) -> bool { s.missing_sizes == 0 }
+
 pub linear struct Handle { priv raw: i32 }
 
 pub fn Handle.into_raw(move h: Handle) -> i32 {
@@ -38,9 +41,9 @@ pub enum Purpose { Look, List, Remove, Empty }
 
 priv const PATH_BYTES: u64 = 98_304
 priv const RECORD_BYTES: u64 = 65_536
-priv const HEAD_BYTES: u64 = 48
+priv const HEAD_BYTES: u64 = 56
 
-priv fn no_stat() -> Stat { Stat { disk: 0, apparent: 0, dev: 0, ino: 0, links: 0, raw_kind: 0 } }
+priv fn no_stat() -> Stat { Stat { disk: 0, apparent: 0, dev: 0, ino: 0, links: 0, raw_kind: 0, missing_sizes: 0, reserved: 0 } }
 
 priv fn length_of(answer: i64) -> u64 fails { std.os.Errno } {
     if answer < 0 { fail std.os.Errno { code: (0 - answer).to_i32() } }
@@ -133,7 +136,7 @@ pub fn Batch.next(mut b: Batch) -> Option<Record> {
     if b.at + HEAD_BYTES > b.len { return .None }
     let head = b.room[b.at..b.at + HEAD_BYTES]
     let name_at = b.at + HEAD_BYTES
-    let name_end = name_at + std.bytes.load_u32_le(head, 40).to_u64()
+    let name_end = name_at + std.bytes.load_u32_le(head, 48).to_u64()
     let stat = Stat {
         disk: std.bytes.load_u64_le(head, 0)
         apparent: std.bytes.load_u64_le(head, 8)
@@ -141,8 +144,10 @@ pub fn Batch.next(mut b: Batch) -> Option<Record> {
         ino: std.bytes.load_u64_le(head, 24)
         links: std.bytes.load_u32_le(head, 32)
         raw_kind: std.bytes.load_u32_le(head, 36)
+        missing_sizes: std.bytes.load_u32_le(head, 40)
+        reserved: std.bytes.load_u32_le(head, 44)
     }
-    let is_kept = std.bytes.load_u32_le(head, 44) != 0
+    let is_kept = std.bytes.load_u32_le(head, 52) != 0
     let name = b.room[name_at..name_end].to_vec()
     b.at = name_end
     .Some(Record { stat, is_kept, name })

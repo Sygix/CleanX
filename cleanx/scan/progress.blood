@@ -62,6 +62,15 @@ priv fn add_counts(p: Progress, worker: u64, found: Counts) {
     let at = worker * LANE_WORDS
     let _ = lanes[at].fetch_add(found.files, .Relaxed)
     let _ = lanes[at + 1].fetch_add(found.folders, .Relaxed)
-    let _ = lanes[at + 2].fetch_add(found.bytes, .Relaxed)
+    // Each worker is the sole writer of its lane; keep byte progress consistent with the final tree.
+    lanes[at + 2].store(lanes[at + 2].load(.Relaxed).saturating_add(found.bytes), .Relaxed)
     let _ = lanes[at + 3].fetch_add(found.errors, .Relaxed)
+}
+
+test "byte progress saturates instead of wrapping within one worker lane" {
+    let progress = Progress.new()
+    defer progress.close()
+    add_counts(progress, 0, Counts { bytes: std.u64.MAX - 1 })
+    add_counts(progress, 0, Counts { bytes: 10 })
+    assert progress.counts().bytes == std.u64.MAX
 }

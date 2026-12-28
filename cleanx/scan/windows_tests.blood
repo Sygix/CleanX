@@ -46,6 +46,7 @@ test "a Windows scan measures files, counts a shared one once and stops at a jun
             assert tree.size(below(tree, "été 🎵/song.txt")?, .Apparent) == 5000
             assert tree.size(below(tree, "été 🎵/song.txt")?, .Disk) >= 5000
             assert tree.size(cleanx.core.ROOT, .Apparent) >= 45_000 && tree.size(cleanx.core.ROOT, .Apparent) < 100_000
+            assert tree.size(cleanx.core.ROOT, .Disk) >= 45_000 && tree.size(cleanx.core.ROOT, .Disk) < 10_000_000
             assert tree.reclaimable([below(tree, "b/shared")?]) == 0
             assert tree.reclaimable([below(tree, "a/shared")?, below(tree, "b/shared")?]) >= 40_000
         }

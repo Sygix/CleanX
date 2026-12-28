@@ -7,8 +7,8 @@ priv fn record(kind: u8, name: str, is_kept: bool) -> Vec<u8> {
     out[24] = 9
     out[32] = 2
     out[36] = kind
-    out[40] = name.len().to_u8()
-    out[44] = if is_kept { 1 } else { 0 }
+    out[48] = name.len().to_u8()
+    out[52] = if is_kept { 1 } else { 0 }
     out.push_bytes(name)
     out
 }
@@ -21,7 +21,7 @@ test "a block of entries is read to its end and not further" {
     let batch = Batch { room, len }
     let .Some(first) = batch.next() else { fail std.os.Errno { code: 1 } }
     assert first.name == std.bytes.of_str("été") && first.is_kept && first.stat.kind() == .Dir
-    assert first.stat.disk == 7 && first.stat.apparent == 5 && first.stat.ino == 9 && first.stat.links == 2
+    assert first.stat.disk == 7 && first.stat.apparent == 5 && first.stat.ino == 9 && first.stat.links == 2 && first.stat.is_measured()
     let .Some(second) = batch.next() else { fail std.os.Errno { code: 1 } }
     assert second.name == b"D".to_vec() && !second.is_kept && second.stat.kind() == .Mount
     assert batch.next() is .None
@@ -33,4 +33,34 @@ test "a link Windows keeps at a former place is a link like the others, and is t
         assert stat.kind() == .Link && stat.is_former_place() == is_former
     }
     assert !Stat { raw_kind: 1, ..no_stat() }.is_former_place()
+}
+
+@target(os: "windows")
+test "negative native sizes stay unknown until a valid fallback fills them" {
+    provide { std.Unsafe } {
+        provide { Calls } {
+            let both = Stat { raw_kind: 1, missing_sizes: 3, ..no_stat() }
+            Calls.measure(-1, -4096, mut both)
+            assert both.disk == 0 && both.apparent == 0 && !both.is_measured() && both.kind() == .Dir
+            Calls.measure(4096, -1, mut both)
+            assert both.disk == 4096 && both.apparent == 0 && !both.is_measured()
+            Calls.measure(8192, 20_000_000_000, mut both)
+            assert both.disk == 4096 && both.apparent == 20_000_000_000 && both.is_measured()
+            let file = Stat { raw_kind: 2, missing_sizes: 3, ..no_stat() }
+            Calls.measure(-1, 123, mut file)
+            assert file.disk == 0 && file.apparent == 123 && !file.is_measured()
+            Calls.measure(0, -1, mut file)
+            assert file.disk == 0 && file.apparent == 123 && file.is_measured()
+        }
+    }
+}
+
+test "a measured and an unmeasured entry share the same record format" {
+    let room = record(2, "unmeasured", false)
+    room[0] = 0
+    room[40] = 1
+    let batch = Batch { room: room.clone(), len: room.len() }
+    let .Some(found) = batch.next() else { fail std.os.Errno { code: 1 } }
+    assert !found.stat.is_measured() && found.stat.disk == 0 && found.stat.apparent == 5
+    assert found.stat.kind() == .File && found.name == b"unmeasured".to_vec()
 }
