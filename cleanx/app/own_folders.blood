@@ -54,7 +54,7 @@ priv fn default_data(os: std.os.Os, home: Option<Vec<u8>>) -> Option<Vec<u8>> ne
 
 pub fn usual_folders(os: std.os.Os, move data: Option<Vec<u8>>) -> OwnFolders needs { std.sys.Env } {
     let home = user_folder(os, if os is .Windows { "USERPROFILE" } else { "HOME" })
-    let usual_trash = cleanx.platform.home_trash()
+    let usual_trash = cleanx.platform.home_trash(os)
     if move data is .Some(folder) {
         return OwnFolders { os, home, trash: .Only { folder: child_path(folder, b"Trash") }, data: .Some(folder), usual_trash }
     }

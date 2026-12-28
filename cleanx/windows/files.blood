@@ -6,11 +6,14 @@ pub enum Kind { Dir, File, Link, Mount }
 pub fn Stat.kind(s: Stat) -> Kind {
     match s.raw_kind {
         1 => .Dir
-        3 => .Link
+        3 | 5 => .Link
         4 => .Mount
         _ => .File
     }
 }
+
+/// Whether it is a link Windows keeps where a folder used to be, such as `Application Data`.
+pub fn Stat.is_former_place(s: Stat) -> bool { s.raw_kind == 5 }
 
 pub linear struct Handle { priv raw: i32 }
 

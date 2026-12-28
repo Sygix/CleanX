@@ -36,7 +36,7 @@ A file with several names (hard links) is counted once.
 
 Tick files or folders, then press **Vérifier et nettoyer**. **Nettoyage** lists what will go, with the total. Untick what you want to keep. A lock marks what will stay in place, and the line says why.
 
-**Mettre à la corbeille** moves the items to your desktop's trash, or to the Recycle Bin on Windows, where you can restore them. An item with files that are only in OneDrive, or on a network disk, stays in place. The space is freed only when you empty the trash; **Ouvrir la corbeille** opens it afterwards.
+**Mettre à la corbeille** moves the items to your desktop's trash, or to the Recycle Bin on Windows, where you can restore them. The Recycle Bin takes only what is on a fixed NTFS disk: an item on a USB stick, on a FAT or exFAT disk or on a network disk stays in place, and so does an item with files that are only in OneDrive. The space is freed only when you empty the trash; **Ouvrir la corbeille** opens it afterwards.
 
 **Supprimer définitivement…** erases for good. CleanX first reads the selected folders again, tells you if something changed since the scan, and asks you to tick a box. When you confirm, it reads them once more: if something changed meanwhile, nothing is erased and it asks again with the new figures. A folder that holds something you may not erase stays whole; you can still move it to the trash, on Windows only if you may read all of it.
 
@@ -48,6 +48,7 @@ If a disk has no usable trash, CleanX says so and leaves the item in place. It n
 - your home folder itself, and any folder that contains it
 - mounted disks, Btrfs subvolumes, and folders that contain one
 - the trash, and CleanX's own data
+- on Windows, the hidden links it keeps for older programs, such as `Application Data`
 - the scanned folder itself, and anything the scan could not read
 
 It recognises these places even through a link or a second mount. It does not recognise a copy or a Btrfs snapshot of them. Inside your home folder, everything you tick can be erased, `Documents` and hidden folders included: read the list.
@@ -73,6 +74,7 @@ Animations follow your desktop's reduced-motion setting when CleanX starts.
 | What you see | What to do |
 |---|---|
 | A disk is missing or slow to appear | A network disk may not be answering. The rest of CleanX keeps working; come back to **Accueil** later, the list is read again each time. |
-| "ce disque n'a pas de corbeille utilisable" | The disk does not allow a trash. Delete the item with your file manager, or choose permanent deletion. On Windows, this also protects a file that is only in OneDrive: choose **Toujours conserver sur cet appareil** in Explorer first. |
+| "ce disque n'a pas de corbeille utilisable" | The disk does not allow a trash. Delete the item with your file manager, or choose permanent deletion. |
+| "la Corbeille ne peut pas le recevoir" | On Windows, the item is on a USB stick, on a FAT or exFAT disk or on a network disk, or it has files that are only in OneDrive. For those, choose **Toujours conserver sur cet appareil** in Explorer first. Permanent deletion works, but it also removes the files from OneDrive. |
 | "une autre fenêtre l'utilise" | Another CleanX window is writing the history. Try again. |
 | "le fichier est endommagé" | The history file is damaged. CleanX still scans and cleans, and does not touch the file. Move it away to start a new one. |

@@ -20,6 +20,9 @@
 #define NT_FILE_RENAME         10
 #define NT_VOLUME_DEVICE       4
 #define NT_REMOTE_DEVICE       0x00000010u
+#define MARKS_OF_FORMER_PLACE  (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)
+#define MOST_LISTINGS          4
+#define TOP_OF_DISK            (UINT64_MAX - 1)
 
 typedef struct {
     LARGE_INTEGER id, created, accessed, written, changed, allocated, size;
@@ -299,12 +302,13 @@ static bool leads_to_volume(HANDLE link) {
     return leads;
 }
 
+bool cx_is_link(DWORD attributes, DWORD tag) { return attributes & FILE_ATTRIBUTE_REPARSE_POINT && IsReparseTagNameSurrogate(tag); }
+
 static uint32_t kind_of(HANDLE h, uint32_t attributes, uint32_t tag) {
     bool is_dir = attributes & FILE_ATTRIBUTE_DIRECTORY;
-    if (attributes & FILE_ATTRIBUTE_REPARSE_POINT && IsReparseTagNameSurrogate(tag)) {
-        return is_dir && tag == IO_REPARSE_TAG_MOUNT_POINT && leads_to_volume(h) ? CX_MOUNT : CX_LINK;
-    }
-    return is_dir ? CX_DIR : CX_FILE;
+    if (!cx_is_link(attributes, tag)) return is_dir ? CX_DIR : CX_FILE;
+    if (is_dir && tag == IO_REPARSE_TAG_MOUNT_POINT && leads_to_volume(h)) return CX_MOUNT;
+    return (attributes & MARKS_OF_FORMER_PLACE) == MARKS_OF_FORMER_PLACE ? CX_FORMER_PLACE : CX_LINK;
 }
 
 static void take_stat(CxStat *out, HANDLE h, const StatInfo *in) {
@@ -313,6 +317,11 @@ static void take_stat(CxStat *out, HANDLE h, const StatInfo *in) {
     out->ino = (uint64_t)in->id.QuadPart;
     out->links = in->links;
     out->kind = kind_of(h, in->attributes, in->tag);
+}
+
+static bool is_top_of_disk(HANDLE h) {
+    WCHAR name[4];
+    return GetFinalPathNameByHandleW(h, name, 4, FILE_NAME_OPENED | VOLUME_NAME_NONE) == 1 && name[0] == L'\\';
 }
 
 static int32_t read_stat(HANDLE h, CxStat *out) {
@@ -337,7 +346,10 @@ static int32_t read_stat(HANDLE h, CxStat *out) {
     if (!volume_of(h, &out->dev)) return EIO;
     if (!is_usable_id(out->ino)) {
         uint64_t volume;
-        if (!long_identity(h, &volume, &out->ino)) return ENOTSUP;
+        if (!long_identity(h, &volume, &out->ino)) {
+            if (!is_top_of_disk(h)) return ENOTSUP;
+            out->ino = TOP_OF_DISK;
+        }
     }
     return 0;
 }
@@ -478,7 +490,7 @@ static int32_t describe(HANDLE folder, uint64_t volume, const FILE_ID_BOTH_DIR_I
     out->disk = (uint64_t)found->AllocationSize.QuadPart;
     out->apparent = (uint64_t)found->EndOfFile.QuadPart;
     out->links = 1;
-    out->kind = is_special && IsReparseTagNameSurrogate(found->EaSize) ? CX_LINK : found->FileAttributes & FILE_ATTRIBUTE_DIRECTORY ? CX_DIR : CX_FILE;
+    out->kind = cx_is_link(found->FileAttributes, found->EaSize) ? CX_LINK : found->FileAttributes & FILE_ATTRIBUTE_DIRECTORY ? CX_DIR : CX_FILE;
     return 0;
 }
 
@@ -569,7 +581,7 @@ static int64_t real_mount(const WCHAR *name, uint8_t *out, size_t cap) {
     return n;
 }
 
-int64_t cleanx_win_mounts(uint8_t *out, size_t cap) {
+static int64_t list_mounts(uint8_t *out, size_t cap) {
     WCHAR volume[64];
     HANDLE search = FindFirstVolumeW(volume, 64);
     if (search == INVALID_HANDLE_VALUE) return -cx_errno(GetLastError());
@@ -596,4 +608,10 @@ int64_t cleanx_win_mounts(uint8_t *out, size_t cap) {
     free(names);
     FindVolumeClose(search);
     return error ? error : (int64_t)used;
+}
+
+int64_t cleanx_win_mounts(uint8_t *out, size_t cap) {
+    int64_t n = list_mounts(out, cap);
+    for (int i = 1; n < 0 && i < MOST_LISTINGS; i++) n = list_mounts(out, cap);
+    return n;
 }

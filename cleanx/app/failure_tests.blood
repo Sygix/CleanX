@@ -119,3 +119,15 @@ test "the desktop's request for less motion is followed, and an unknown answer c
         assert motion_from(answer) == wanted
     }
 }
+
+test "Windows says what its own Recycle Bin cannot take, and Linux keeps its words" {
+    let expect = cleanx.platform.Expected { dev: 1, ino: 2, dir: true }
+    let item = cleanx.cleanup.Item { id: cleanx.core.ROOT, parent: cleanx.core.ROOT, path: b"/data/films", expect, size: 0 }
+    let entry = cleanx.cleanup.ItemReport { item, outcome: .Failed { why: .Unsupported }, freed: 0 }
+    assert outcome_text(.Linux, entry) == "laissé en place : ce disque n’a pas de corbeille utilisable"
+    assert outcome_text(.Windows, entry).contains("disque réseau ou fichier seulement en ligne")
+    let refused = Notice.OnlyTrash { why: .Locked }
+    assert notice_banner(.Linux, refused, .None).detail == "Vous n’avez pas le droit de le retirer de son dossier. La corbeille reste possible."
+    let detail = notice_banner(.Windows, refused, .None).detail
+    assert detail.starts_with("Windows le garde") && detail.ends_with("La Corbeille reste possible si vous pouvez lire tout son contenu.")
+}

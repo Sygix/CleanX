@@ -58,8 +58,14 @@ static int32_t make_own_bin(const WCHAR *bin, const WCHAR *sid) {
     return 0;
 }
 
+static bool has_bins_by_user(const WCHAR *disk) {
+    DWORD traits;
+    return GetDriveTypeW(disk) == DRIVE_FIXED && GetVolumeInformationW(disk, NULL, 0, NULL, NULL, &traits, NULL, 0) && traits & FILE_PERSISTENT_ACLS;
+}
+
 static int32_t usual_bin(const WCHAR *item, WCHAR *bin, DWORD cap) {
     if (!GetVolumePathNameW(item, bin, cap - 256)) return cx_errno(GetLastError());
+    if (!has_bins_by_user(bin)) return ENOTSUP;
     wcscat_s(bin, cap, L"$Recycle.Bin");
     if (!is_there(bin)) return ENOTSUP;
     WCHAR *sid = own_sid();
@@ -105,7 +111,7 @@ static int32_t weigh_found(HANDLE folder, const FILE_ID_BOTH_DIR_INFO *found, in
         *size += found->EndOfFile.QuadPart;
         return 0;
     }
-    if (found->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT && IsReparseTagNameSurrogate(found->EaSize)) return 0;
+    if (cx_is_link(found->FileAttributes, found->EaSize)) return 0;
     HANDLE below;
     int32_t error = cx_open_below(folder, found->FileName, (USHORT)found->FileNameLength, FILE_LIST_DIRECTORY, &below);
     if (error) return error == ENOENT ? 0 : error;
@@ -145,7 +151,7 @@ static int32_t weigh(HANDLE item, int64_t *size) {
     if (!GetFileInformationByHandleEx(item, FileAttributeTagInfo, &mark, sizeof mark)) return cx_errno(GetLastError());
     if (mark.FileAttributes & NOT_LOCAL) return ENOTSUP;
     *size = info.Directory ? 0 : info.EndOfFile.QuadPart;
-    if (!info.Directory || IsReparseTagNameSurrogate(mark.ReparseTag)) return 0;
+    if (!info.Directory || cx_is_link(mark.FileAttributes, mark.ReparseTag)) return 0;
     HANDLE folder;
     int32_t error = cx_open_below(item, L"", 0, FILE_LIST_DIRECTORY, &folder);
     if (error) return error;

@@ -86,9 +86,13 @@ pub fn notice_banner(os: std.os.Os, notice: Notice, personal: Option<Vec<u8>>) -
         .HistoryCleared => cleanx.look.Banner { variant: .Success, title: "L’historique est effacé" }
         .TrashUnopened => cleanx.look.Banner { variant: .Warning, title: "La corbeille n’a pas pu être ouverte", detail: "Ouvrez-la depuis vos fichiers." }
         .OnlyTrash { why } => cleanx.look.Banner {
-            variant: .Warning, title: "Suppression définitive impossible", detail: "${sentence(refusal_text(os, why))} La corbeille reste possible."
+            variant: .Warning, title: "Suppression définitive impossible", detail: "${sentence(refusal_text(os, why))} ${trash_remains(os)}"
         }
     }
+}
+
+priv fn trash_remains(os: std.os.Os) -> str {
+    if os is .Windows { "La Corbeille reste possible si vous pouvez lire tout son contenu." } else { "La corbeille reste possible." }
 }
 
 priv const LONGEST_PATH: u64 = 60
@@ -138,7 +142,11 @@ pub fn refusal_text(os: std.os.Os, why: cleanx.cleanup.Refusal) -> str {
                 .Inside => "se trouve dans ${protected_text(what)} (${shown(last_name(at))})"
             }
         }
-        .Locked => "vous n’avez pas le droit de le retirer de son dossier"
+        .Locked => if os is .Windows {
+            "Windows le garde pour d’anciens programmes, ou vous n’avez pas le droit de le retirer de son dossier"
+        } else {
+            "vous n’avez pas le droit de le retirer de son dossier"
+        }
         .HoldsLocked { count, example } =>
             "il contient ${amount(count, "élément que vous n’avez pas le droit de supprimer", "éléments que vous n’avez pas le droit de supprimer")}, par exemple ${shown_path(os, example)}"
         .MountsUnreadable { error } => "la liste des disques est indisponible : ${platform_error_text(error)}"
@@ -162,7 +170,11 @@ pub fn outcome_text(os: std.os.Os, entry: cleanx.cleanup.ItemReport) -> str {
         .Changed => "laissé en place : il a changé depuis l’analyse"
         .Refused { why } => "refusé : ${refusal_text(os, why)}"
         .Failed { why } => match why {
-            .Unsupported => "laissé en place : ce disque n’a pas de corbeille utilisable"
+            .Unsupported => if os is .Windows {
+                "laissé en place : la Corbeille ne peut pas le recevoir (disque sans corbeille, disque réseau ou fichier seulement en ligne)"
+            } else {
+                "laissé en place : ce disque n’a pas de corbeille utilisable"
+            }
             .Displaced { at } => "déplacé sans être effacé, il se trouve ici : ${shown_path(os, at)}"
             .NothingRemoved { failed, failures } => "rien n’a été supprimé : ${failed_entries(os, failed, failures)}"
             .Os { errno } => "laissé en place : erreur $errno"
