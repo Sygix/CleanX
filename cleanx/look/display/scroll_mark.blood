@@ -33,7 +33,7 @@ pub fn scroll_mark<Msg>(mut v: ui.View<Msg>, key: str, offset: f32, content: f32
                     match ev.kind {
                         .Start => {
                             let point = ev.y - ev.rect.y
-                            let seek = if point >= y && point <= y + length { .None } else {
+                            let seek: Option<f32> = if point >= y && point <= y + length { .None } else {
                                 .Some(ui.clamp01((point - length * 0.5) / (height - length)) * (content - height))
                             }
                             .Some(send(.DragStart { seek }))
