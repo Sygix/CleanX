@@ -207,7 +207,7 @@ test "a path or a search typed quickly keeps its order" {
 
 test "the chooser scrollbars work independently with a wheel and a track click" {
     let many = ["dossier ${at + 100}" for at in 0..300]
-    let tree = [("/data", many), ("/data/dossier 110", many), ("/", ["data"])]
+    let tree = [("/data", many.clone()), ("/data/dossier 110", many), ("/", ["data"])]
     let rig = Rig { state: State.new(.Some(b"/data/dossier 110")) }
     send(mut rig, .Browse)
     answer_folders(mut rig, tree)
