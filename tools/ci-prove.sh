@@ -11,7 +11,7 @@ expected="usr/libexec/cleanx/cleanx usr/libexec/cleanx/libwgpu_native.so $licens
 
 case $package in
     *.rpm | *.deb)
-        install_packages "$package"
+        try_install "$package" >/dev/null
         root=
         program=/usr/bin/cleanx
         expected="$expected usr/bin/cleanx usr/libexec/cleanx/cleanx-reader usr/share/applications/cleanx.desktop"
@@ -48,9 +48,16 @@ picture=/home/tester/window.png
 runuser -u tester -- env HOME=/home/tester APPIMAGE_EXTRACT_AND_RUN=1 \
     VK_DRIVER_FILES="$(echo /usr/share/vulkan/icd.d/lvp_icd*.json)" \
     "$program" --data /home/tester/data --headless-render "$picture" --frames 30 /usr/share
+rows() {
+    { printf '\037\213\010\0\0\0\0\0\0\003'; tail -c +57 "$picture"; } | gzip -dc 2>/dev/null
+}
+if [ "$(tail -c +38 "$picture" | head -c 4)" != sRGB ] || [ "$(tail -c +51 "$picture" | head -c 4)" != IDAT ] ||
+    [ "$(rows | head -c 1 | od -An -tu1 | tr -d ' ')" != 1 ]; then
+    echo "the picture is no longer written as this check expects: compare it with write_png in pkg/ui/linux" >&2
+    exit 1
+fi
 height=$((0x$(od -An -tx1 -j20 -N4 "$picture" | tr -d ' ')))
-changes=$({ printf '\037\213\010\0\0\0\0\0\0\003'; tail -c +57 "$picture"; } | gzip -dc 2>/dev/null | tr -d '\0' | wc -c)
-if [ "$height" -eq 0 ] || [ "$changes" -le $((height * 5)) ]; then
+if [ "$(rows | tr -d '\0' | wc -c)" -le $((height * 5)) ]; then
     echo "CleanX drew a picture of a single colour" >&2
     exit 1
 fi

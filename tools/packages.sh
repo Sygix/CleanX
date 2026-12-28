@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 packages=
-for file in cleanx/*/package.blood cleanx/*/*/package.blood; do
+for file in $(find cleanx -name package.blood | sort); do
     package=${file%/package.blood}
     case $package in
         cleanx/app | cleanx/app/*) group=app ;;
@@ -12,5 +12,5 @@ for file in cleanx/*/package.blood cleanx/*/*/package.blood; do
     esac
     if [ "${1:-$group}" = "$group" ]; then packages="$packages $package"; fi
 done
-[ -n "$packages" ] || { echo "no package in the group $1" >&2; exit 1; }
+[ -n "$packages" ] || { echo "no package in the group ${1:-}" >&2; exit 1; }
 echo "${packages# }"

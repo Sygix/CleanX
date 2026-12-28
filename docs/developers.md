@@ -41,7 +41,7 @@ that the native packages give it.
 - `linux-test` checks and lints every package, and tests them in the groups `app`, `look` and `rest` of `tools/packages.sh`.
 - `linux-build` makes `dist/`, and from it the `.rpm`, the `.deb` and the AppImage with `tools/ci-package.sh`.
 - `linux-package` proves each one with `tools/ci-prove.sh`, which installs or extracts it on a clean Fedora 45 or Ubuntu 24.04, checks its files and libraries, and draws the window with the software Vulkan driver: a picture of a single colour is refused.
-- `windows-test` runs the tests that apply to Windows, in the same groups. `look` keeps its temporary files on the second disk of the machine: `history` waits for the disk at each write, and the system disk is slow to answer.
+- `windows-test` runs the tests that apply to Windows, in the same groups. The group of `history` keeps its temporary files on the second disk of the machine: `history` waits for the disk at each write, and the system disk is slow to answer.
 - `windows-build` makes the `.zip` and opens the window from it. Its captures are the artifact `windows-captures`.
 
 The four files are artifacts of the run, ready to download and try. A new package is tested on both systems without changing a list, in the group `rest` unless `tools/packages.sh` puts it in another. If it has nothing to test on Windows, name it in `tools/ci-windows.ps1` next to `access` and `reader`.

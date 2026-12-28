@@ -22,7 +22,8 @@ for file in "$@"; do
 done
 sha256sum "$@" > SHA256SUMS
 case $version in *-*) set -- "$@" --prerelease ;; esac
-if ! git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}" | grep "^${GITHUB_SHA:?}" >/dev/null; then
+tagged=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}")
+if ! echo "$tagged" | grep "^${GITHUB_SHA:?}" >/dev/null; then
     echo "the tag $TAG is no longer on the commit $GITHUB_SHA, which made these files" >&2
     exit 1
 fi
