@@ -22,7 +22,7 @@ priv fn windows_entry(stat: cleanx.windows.Stat, move name: Vec<u8>) -> cleanx.c
 priv fn windows_root_of(move found: cleanx.windows.Opened) -> Root {
     let (handle, stat, path) = cleanx.windows.Opened.into_parts(move found)
     let entry = windows_entry(stat, path.clone())
-    Root { folder: Folder { handle: cleanx.windows.Handle.into_raw(move handle), mount: stat.dev, id: entry.id, unmeasured: !stat.is_measured() }, path, entry }
+    Root { folder: Folder { handle: cleanx.windows.Handle.into_raw(move handle), mount: stat.dev, id: entry.id }, path, entry }
 }
 
 priv fn windows_root(path: [u8]) -> Root needs { cleanx.windows.Calls } fails { ScanFailure } {
@@ -51,13 +51,12 @@ priv fn windows_open(parent: Folder, name: [u8]) -> Folder needs { cleanx.window
         cleanx.windows.Handle.close(move handle)
         fail .MountPoint
     }
-    Folder { handle: cleanx.windows.Handle.into_raw(move handle), mount: stat.dev, id: windows_identity(stat), unmeasured: !stat.is_measured() }
+    Folder { handle: cleanx.windows.Handle.into_raw(move handle), mount: stat.dev, id: windows_identity(stat) }
 }
 
 priv fn windows_read(folder: Folder, mut into: Listing) -> bool needs { cleanx.windows.Calls } {
     let handle = cleanx.windows.Handle.from_raw(folder.handle)
     defer { let _ = cleanx.windows.Handle.into_raw(move handle) }
-    if folder.unmeasured { into.errno = .Some(std.os.EIO) }
     let more = into.batch.fill(handle, folder.mount, true) catch {
         std.os.Errno { code } => {
             into.errno = .Some(code)
@@ -71,8 +70,6 @@ priv fn windows_read(folder: Folder, mut into: Listing) -> bool needs { cleanx.w
             into.blocked.push(Blocked { entry: into.entries.len(), reason: .MountPoint })
             into.entries.push(unmeasured(.Dir, name))
         } else {
-            // Preserve the entry and keep exploring folders; report a partial scan instead of a bogus total.
-            if !stat.is_measured() { into.errno = .Some(std.os.EIO) }
             into.entries.push(windows_entry(stat, name))
         }
     }

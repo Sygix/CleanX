@@ -311,41 +311,9 @@ static uint32_t kind_of(HANDLE h, uint32_t attributes, uint32_t tag) {
     return (attributes & MARKS_OF_FORMER_PLACE) == MARKS_OF_FORMER_PLACE ? CX_FORMER_PLACE : CX_LINK;
 }
 
-// A failed or partial size query must never turn a negative LARGE_INTEGER into exabytes.
-void cleanx_win_measure(int64_t disk, int64_t apparent, CxStat *out) {
-    if ((out->missing_sizes & CX_DISK_UNKNOWN) && disk >= 0) {
-        out->disk = (uint64_t)disk;
-        out->missing_sizes &= ~CX_DISK_UNKNOWN;
-    }
-    if ((out->missing_sizes & CX_APPARENT_UNKNOWN) && apparent >= 0) {
-        out->apparent = (uint64_t)apparent;
-        out->missing_sizes &= ~CX_APPARENT_UNKNOWN;
-    }
-}
-
-static void start_measure(CxStat *out, int64_t disk, int64_t apparent) {
-    out->disk = 0;
-    out->apparent = 0;
-    out->missing_sizes = CX_SIZES_UNKNOWN;
-    cleanx_win_measure(disk, apparent, out);
-}
-
-static StatInfo unmeasured_stat(void) {
-    StatInfo info = { 0 };
-    info.allocated.QuadPart = -1;
-    info.size.QuadPart = -1;
-    return info;
-}
-
-static FILE_STANDARD_INFO unmeasured_standard(void) {
-    FILE_STANDARD_INFO size = { 0 };
-    size.AllocationSize.QuadPart = -1;
-    size.EndOfFile.QuadPart = -1;
-    return size;
-}
-
 static void take_stat(CxStat *out, HANDLE h, const StatInfo *in) {
-    start_measure(out, in->allocated.QuadPart, in->size.QuadPart);
+    out->disk = in->allocated.QuadPart;
+    out->apparent = in->size.QuadPart;
     out->ino = (uint64_t)in->id.QuadPart;
     out->links = in->links;
     out->kind = kind_of(h, in->attributes, in->tag);
@@ -357,30 +325,20 @@ static bool is_top_of_disk(HANDLE h) {
 }
 
 static int32_t read_stat(HANDLE h, CxStat *out) {
-    StatInfo info = unmeasured_stat();
-    IO_STATUS_BLOCK io = { 0 };
+    StatInfo info = { 0 };
+    IO_STATUS_BLOCK io;
     memset(out, 0, sizeof *out);
-    if (NtQueryInformationFile(h, &io, &info, sizeof info, NT_FILE_STAT) == 0 && io.Information >= sizeof info) {
+    if (NT_SUCCESS(NtQueryInformationFile(h, &io, &info, sizeof info, NT_FILE_STAT))) {
         take_stat(out, h, &info);
-        if (out->missing_sizes) {
-            FILE_STANDARD_INFO size = unmeasured_standard();
-            if (GetFileInformationByHandleEx(h, FileStandardInfo, &size, sizeof size))
-                cleanx_win_measure(size.AllocationSize.QuadPart, size.EndOfFile.QuadPart, out);
-        }
     } else {
         BY_HANDLE_FILE_INFORMATION known;
-        FILE_STANDARD_INFO size = unmeasured_standard();
+        FILE_STANDARD_INFO size = { 0 };
         FILE_ATTRIBUTE_TAG_INFO mark = { 0 };
         if (!GetFileInformationByHandle(h, &known)) return cx_errno(GetLastError());
-        bool measured = GetFileInformationByHandleEx(h, FileStandardInfo, &size, sizeof size);
+        if (!GetFileInformationByHandleEx(h, FileStandardInfo, &size, sizeof size)) return cx_errno(GetLastError());
         (void)GetFileInformationByHandleEx(h, FileAttributeTagInfo, &mark, sizeof mark);
-        if (measured) {
-            start_measure(out, size.AllocationSize.QuadPart, size.EndOfFile.QuadPart);
-        } else {
-            // Identity and type remain usable even when the file system cannot report allocation.
-            uint64_t length = (uint64_t)known.nFileSizeHigh << 32 | known.nFileSizeLow;
-            start_measure(out, -1, !(known.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && length <= INT64_MAX ? (int64_t)length : -1);
-        }
+        out->disk = size.AllocationSize.QuadPart;
+        out->apparent = size.EndOfFile.QuadPart;
         out->ino = (uint64_t)known.nFileIndexHigh << 32 | known.nFileIndexLow;
         out->links = known.nNumberOfLinks;
         out->kind = kind_of(h, known.dwFileAttributes, mark.ReparseTag);
@@ -501,12 +459,8 @@ static int32_t stat_by_name(HANDLE folder, const FILE_ID_BOTH_DIR_INFO *found, S
     UNICODE_STRING text = { bytes, bytes, (PWSTR)found->FileName };
     OBJECT_ATTRIBUTES object;
     InitializeObjectAttributes(&object, &text, OBJ_CASE_INSENSITIVE, folder, NULL);
-    IO_STATUS_BLOCK io = { 0 };
-    *info = unmeasured_stat();
-    NTSTATUS status = query_by_name(&object, &io, info, sizeof *info, NT_FILE_STAT);
-    if (status != 0) return NT_SUCCESS(status) ? EIO : errno_of(status);
-    if (io.Information != 0 && io.Information < sizeof *info) return EIO;
-    return 0;
+    IO_STATUS_BLOCK io;
+    return errno_of(query_by_name(&object, &io, info, sizeof *info, NT_FILE_STAT));
 }
 
 static int32_t stat_by_handle(HANDLE folder, const FILE_ID_BOTH_DIR_INFO *found, CxStat *out) {
@@ -518,41 +472,33 @@ static int32_t stat_by_handle(HANDLE folder, const FILE_ID_BOTH_DIR_INFO *found,
     return error;
 }
 
+static void complete_sizes(CxStat *out, const FILE_ID_BOTH_DIR_INFO *found) {
+    if (out->ino != (uint64_t)found->FileId.QuadPart) return;
+    if (out->disk < 0) out->disk = found->AllocationSize.QuadPart;
+    if (out->apparent < 0) out->apparent = found->EndOfFile.QuadPart;
+}
+
 static int32_t describe(HANDLE folder, uint64_t volume, const FILE_ID_BOTH_DIR_INFO *found, CxStat *out, int *lets_go) {
     memset(out, 0, sizeof *out);
     out->dev = volume;
     bool is_special = found->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT;
-    StatInfo info;
-    const bool by_name = !is_special && stat_by_name(folder, found, &info) == 0 && is_usable_id((uint64_t)info.id.QuadPart);
-    if (by_name) {
+    StatInfo info = { 0 };
+    if (!is_special && stat_by_name(folder, found, &info) == 0 && is_usable_id((uint64_t)info.id.QuadPart)) {
         take_stat(out, NULL, &info);
-        if (!out->missing_sizes) {
-            *lets_go = info.access & DELETE ? 1 : 0;
-            return 0;
-        }
-    }
-    CxStat named = *out;
-    int32_t error = stat_by_handle(folder, found, out);
-    if (error == ENOENT) return error;
-    if (error == 0) {
-        // Only combine measurements of the same entry.
-        if (by_name && out->dev == named.dev && out->ino == named.ino) {
-            cleanx_win_measure(info.allocated.QuadPart, info.size.QuadPart, out);
-            *lets_go = info.access & DELETE ? 1 : 0;
-        }
-    } else if (by_name) {
-        *out = named;
+        complete_sizes(out, found);
         *lets_go = info.access & DELETE ? 1 : 0;
-    } else {
-        memset(out, 0, sizeof *out);
-        out->dev = volume;
-        out->ino = is_usable_id((uint64_t)found->FileId.QuadPart) ? (uint64_t)found->FileId.QuadPart : 0;
-        out->links = 1;
-        out->kind = cx_is_link(found->FileAttributes, found->EaSize) ? CX_LINK : found->FileAttributes & FILE_ATTRIBUTE_DIRECTORY ? CX_DIR : CX_FILE;
-        start_measure(out, -1, -1);
+        return 0;
     }
-    if ((!by_name && error != 0) || (out->dev == volume && is_usable_id(out->ino) && out->ino == (uint64_t)found->FileId.QuadPart))
-        cleanx_win_measure(found->AllocationSize.QuadPart, found->EndOfFile.QuadPart, out);
+    int32_t error = stat_by_handle(folder, found, out);
+    if (error == 0) complete_sizes(out, found);
+    if (error == 0 || error == ENOENT) return error;
+    memset(out, 0, sizeof *out);
+    out->dev = volume;
+    out->ino = is_usable_id((uint64_t)found->FileId.QuadPart) ? (uint64_t)found->FileId.QuadPart : 0;
+    out->disk = found->AllocationSize.QuadPart;
+    out->apparent = found->EndOfFile.QuadPart;
+    out->links = 1;
+    out->kind = cx_is_link(found->FileAttributes, found->EaSize) ? CX_LINK : found->FileAttributes & FILE_ATTRIBUTE_DIRECTORY ? CX_DIR : CX_FILE;
     return 0;
 }
 
@@ -586,7 +532,7 @@ static int64_t list_batch(HANDLE folder, uint64_t volume, bool weighs_rights, co
 
 int64_t cleanx_win_list(int32_t folder, uint64_t volume, uint32_t how, uint8_t *out, size_t cap) {
     InitOnceExecuteOnce(&found_once, find_calls, NULL, NULL);
-    uint8_t *batch = malloc(CX_BATCH);
+    uint8_t *batch = calloc(1, CX_BATCH);
     if (!batch) return -ENOMEM;
     HANDLE h = cx_handle(folder);
     int64_t n = 0;

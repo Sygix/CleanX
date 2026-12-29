@@ -9,13 +9,9 @@ pub struct Stat {
     pub ino: u64
     pub links: u32
     priv raw_kind: u32
-    priv missing_sizes: u32
-    priv reserved: u32
 }
 
 pub shareable extern service Calls {
-    @target(os: "windows")
-    fn measure(disk: i64, apparent: i64, mut stat: Stat) = "cleanx_win_measure";
     @target(os: "windows")
     fn open_folder(path: [u8], follows: u32, mut folder: i32, mut stat: Stat, mut real: [u8]) -> i64 = "cleanx_win_open_folder";
     @target(os: "windows")

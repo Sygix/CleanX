@@ -12,10 +12,6 @@
 #define CX_MOUNT 4u
 #define CX_FORMER_PLACE 5u
 
-#define CX_DISK_UNKNOWN     1u
-#define CX_APPARENT_UNKNOWN 2u
-#define CX_SIZES_UNKNOWN    (CX_DISK_UNKNOWN | CX_APPARENT_UNKNOWN)
-
 #define CX_TO_LIST   1u
 #define CX_TO_REMOVE 2u
 
@@ -23,8 +19,9 @@
 #define CX_WEIGH_RIGHTS 2u
 
 typedef struct {
-    uint64_t disk, apparent, dev, ino;
-    uint32_t links, kind, missing_sizes, reserved;
+    int64_t  disk, apparent;
+    uint64_t dev, ino;
+    uint32_t links, kind;
 } CxStat;
 
 typedef struct {
@@ -36,8 +33,8 @@ typedef struct {
 #define CX_WIDE_CAP  32768u
 #define CX_BATCH     32768u
 
-_Static_assert(sizeof(CxStat) == 48, "cleanx.windows.Stat");
-_Static_assert(sizeof(CxRecord) == 56, "cleanx.windows records");
+_Static_assert(sizeof(CxStat) == 40, "cleanx.windows.Stat");
+_Static_assert(sizeof(CxRecord) == 48, "cleanx.windows records");
 
 HANDLE  cx_handle(int32_t raw);
 int32_t cx_open_below(HANDLE parent, const WCHAR *name, USHORT bytes, ACCESS_MASK access, HANDLE *entry);

@@ -5,7 +5,6 @@ pub linear struct Folder {
     priv mount: u64
     priv id: cleanx.core.Identity
     priv keeps: Keeps = .Nothing
-    priv unmeasured: bool = false
 }
 
 @derive(Copy, Eq, Show)
