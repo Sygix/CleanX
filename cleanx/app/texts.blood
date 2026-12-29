@@ -86,13 +86,15 @@ pub fn notice_banner(os: std.os.Os, notice: Notice, personal: Option<Vec<u8>>) -
         .HistoryCleared => cleanx.look.Banner { variant: .Success, title: "L’historique est effacé" }
         .TrashUnopened => cleanx.look.Banner { variant: .Warning, title: "La corbeille n’a pas pu être ouverte", detail: "Ouvrez-la depuis vos fichiers." }
         .OnlyTrash { why } => cleanx.look.Banner {
-            variant: .Warning, title: "Suppression définitive impossible", detail: "${sentence(refusal_text(os, why))} ${trash_remains(os)}"
+            variant: .Warning, title: "Suppression définitive impossible", detail: "${sentence(refusal_text(os, why))}${trash_remains(os, why)}"
         }
     }
 }
 
-priv fn trash_remains(os: std.os.Os) -> str {
-    if os is .Windows { "La Corbeille reste possible si vous pouvez lire tout son contenu." } else { "La corbeille reste possible." }
+priv fn trash_remains(os: std.os.Os, why: cleanx.cleanup.Refusal) -> str {
+    if !(os is .Windows) { return " La corbeille reste possible." }
+    if why is .Locked { return "" }
+    " La Corbeille reste possible si vous pouvez lire tout ce que contient ce dossier."
 }
 
 priv const LONGEST_PATH: u64 = 60

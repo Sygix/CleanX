@@ -7,9 +7,6 @@ $Output = (Resolve-Path $Output).Path
 
 $data = Join-Path ([IO.Path]::GetTempPath()) "cleanx-$([guid]::NewGuid())"
 $folder = Join-Path $data 'Photos'
-New-Item -ItemType Directory -Force "$folder\Voyage", "$folder\Famille" | Out-Null
-[IO.File]::WriteAllBytes("$folder\Voyage\film.mp4", [byte[]]::new(40MB))
-[IO.File]::WriteAllBytes("$folder\Famille\album.zip", [byte[]]::new(15MB))
 
 function Show-Window([string]$Name, [string[]]$Arguments) {
     $app = Start-Process $Program -ArgumentList $Arguments -PassThru
@@ -35,10 +32,19 @@ function Show-Window([string]$Name, [string[]]$Arguments) {
         if (-not $app.WaitForExit(15000)) { throw 'CleanX does not close' }
         if ($app.ExitCode -ne 0) { throw "CleanX closed with code $($app.ExitCode)" }
     } finally {
-        if (-not $app.HasExited) { $app.Kill() }
+        if (-not $app.HasExited) {
+            $app.Kill()
+            $app.WaitForExit()
+        }
     }
 }
 
-Show-Window 'home' @('--data', "`"$data\own`"")
-Show-Window 'analysis' @('--data', "`"$data\own`"", "`"$folder`"")
-Remove-Item -Recurse -Force $data
+try {
+    New-Item -ItemType Directory -Force "$folder\Voyage", "$folder\Famille" | Out-Null
+    [IO.File]::WriteAllBytes("$folder\Voyage\film.mp4", [byte[]]::new(40MB))
+    [IO.File]::WriteAllBytes("$folder\Famille\album.zip", [byte[]]::new(15MB))
+    Show-Window 'home' @('--data', "`"$data\own`"")
+    Show-Window 'analysis' @('--data', "`"$data\own`"", "`"$folder`"")
+} finally {
+    Remove-Item -Recurse -Force $data
+}

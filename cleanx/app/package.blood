@@ -1,7 +1,7 @@
 Package {
     name: "cleanx.app"
     caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
-    version: "2.0.0"
+    version: "2.0.1"
     entry: "cleanx.app.main"
     windows: Windows {
         icon: "cleanx.ico"
