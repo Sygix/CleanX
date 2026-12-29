@@ -9,7 +9,7 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.25. Everyth
 3. `tools/setup.sh` fetches Blood's own packages into `pkg/` at a pinned commit. It then applies `patches/`, our changes to the `ui` package. Never edit or commit `pkg/`: change a patch, and `tools/setup.sh` fetches everything again. On Windows they make a line of the wheel setting 32 points instead of 8, because a line is a row of our lists: the default of 3 lines moves three rows, not three quarters of one.
 4. `. tools/env.sh`, then use `blood`. `tools/check.sh [package...]` checks, lints and tests.
    `tools/build.sh` makes a release build in `dist/`: `cleanx`, `cleanx-reader`, the graphics library and the licences.
-5. `tools/ci.sh PART...` does a part of this from nothing on a clean `ubuntu-24.04` machine of GitHub Actions. It installs packages and writes in `/opt`: never run it on your own system. `static` checks and lints every package, `app`, `look` and `rest` test the groups of `tools/packages.sh`, and `build` runs `tools/build.sh`. Several parts share one preparation.
+5. `tools/ci.sh PART...` does a part of this from nothing on a clean `ubuntu-24.04` machine of GitHub Actions. It installs packages and writes in `/opt`: never run it on your own system. `static` checks and lints every package, `app`, `look` and `rest` test the groups of `tools/packages.sh`, and `build` runs `tools/build.sh`. Several parts share one preparation. `tools/ci-mirror.sh`, `tools/ci-package.sh` and `tools/ci-prove.sh` are for the same machine only: they need its Docker and its list of mirrors, and leave containers running.
 
    The programs are built on Ubuntu 24.04 because a newer system would make them need a newer glibc than the packages promise. The work starts while the packages are still being installed: the `clang` that comes first on `PATH` waits for them. It also names GCC 13, whose start-up files end up in the program, because the machine has several.
 
@@ -38,11 +38,15 @@ that the native packages give it.
 `.github/workflows/test.yml` runs on each push to `main` and each pull request to `main`. Its jobs run side by side, and none waits for another:
 
 - `linux-test` checks and lints every package, and tests them in the groups `app`, `look` and `rest` of `tools/packages.sh`.
-- `linux-build` makes `dist/`, then the `.rpm`, the `.deb` and the AppImage at the same time with `tools/ci-package.sh prove`. Each package is proved as soon as it is made, on Fedora 45 or Ubuntu 24.04, by `tools/ci-prove.sh` in two containers. The bare one installs or extracts it and checks its files and libraries, so that nothing hides a missing dependency. The other already has the software Vulkan driver, installed by `tools/ci-package.sh prepare` during the build, and draws the window: a picture of a single colour is refused. The packages are kept only when all three are proved.
+- `linux-build` makes `dist/`, then the `.rpm`, the `.deb` and the AppImage at the same time with `tools/ci-package.sh prove`. Each package is proved as soon as it is made, on Fedora 45 or Ubuntu 24.04, by `tools/ci-prove.sh` in two containers. The bare one installs or extracts it and checks its files and libraries, so that nothing hides a missing dependency. The other already has the software Vulkan driver, installed by `tools/ci-package.sh prepare` during the build, and draws the window: a picture of a single colour is refused. The two containers share the package lists, which are fetched once. Each `dnf` works on its own copy, because two of them on one cache delete each other's packages. The packages are kept only when all three are proved.
 - `windows-test` runs the tests that apply to Windows, in the same groups. The group of `history` keeps its temporary files on the second disk of the machine: `history` waits for the disk at each write, and the system disk is slow to answer.
 - `windows-build` makes the `.zip` and opens the window from it. Its captures are the artifact `windows-captures`.
 
 The Windows jobs fetch the commit with git itself, because `actions/checkout` starts dozens of processes and Windows is slow to start them.
+
+Ubuntu's packages come from the mirror next to the machine, normally much faster than the others. `tools/ci-mirror.sh` asks it for a file eight times and leaves it for the next one if an answer takes more than a second: in one region some of its answers are so slow that a job reaches its time limit. It also names the mirrors in `http`, because a bare Ubuntu container has no certificates: `apt` checks the signature of what it gets.
+
+The package lists, the packages, the container images and the commit on Windows are tried up to four times, with a pause, because the network can fail. The package to prove is installed only once, and no build, test or proof is ever tried again.
 
 The four files are artifacts of the run, ready to download and try. A new package is tested on both systems without changing a list, in the group `rest` unless `tools/packages.sh` puts it in another. If it has nothing to test on Windows, name it in `tools/ci-windows.ps1` next to `access` and `reader`.
 

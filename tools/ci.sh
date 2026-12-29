@@ -32,7 +32,7 @@ wgpu_licenses=https://raw.githubusercontent.com/gfx-rs/wgpu-native/6aed50955d934
 wgpu_apache_sha=a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9
 wgpu_mit_sha=c7fea58d1cfe49634cd92e54fc10a9d871f4b275321a4cd8c09e449122caaeb4
 
-flock -o "$lock" sudo sh -euc ". tools/ci-machine.sh; update_packages; install_packages $(echo $packages)" &
+flock -o "$lock" sudo sh -euc ". tools/ci-machine.sh; try_again update_packages; try_again install_packages $(echo $packages)" &
 installation=$!
 
 sudo install -d -o "$(id -un)" /opt/blood /opt/wgpu /opt/llvm

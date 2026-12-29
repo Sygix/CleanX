@@ -11,7 +11,7 @@ put_in_place() {
             program=/usr/bin/cleanx
             ;;
         appimage)
-            install_packages libfontconfig1 libharfbuzz0b libvulkan1 libwayland-client0 libxcb-randr0 libxkbcommon0
+            try_again install_packages libfontconfig1 libharfbuzz0b libvulkan1 libwayland-client0 libxcb-randr0 libxkbcommon0
             program=$(echo "$PWD"/packages/*.AppImage)
             ;;
     esac
@@ -68,8 +68,8 @@ prove_picture() {
 step=${1:-} format=${2:-}
 case $step in
     prepare)
-        update_packages
-        install_packages gzip mesa-vulkan-drivers util-linux
+        try_again update_packages
+        try_again install_packages gzip mesa-vulkan-drivers util-linux
         useradd -m tester
         ;;
     install) put_in_place; prove_files ;;

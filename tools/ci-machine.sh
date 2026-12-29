@@ -2,7 +2,16 @@ export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 ubuntu=/etc/apt/sources.list.d/ubuntu.sources
 mirrors=/etc/apt/apt-mirrors.txt
 apt="apt-get -qq -o Dir::Etc::SourceList=$ubuntu -o Dir::Etc::SourceParts=- -o Acquire::Languages=none
-    -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false -o Acquire::Retries=5 -o Dpkg::Options::=--force-unsafe-io"
+    -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false -o Acquire::Retries=5
+    -o APT::Update::Error-Mode=any -o Dpkg::Options::=--force-unsafe-io"
+
+try_again() {
+    for wait in 10 30 60 0; do
+        "$@" && return 0
+        sleep "$wait"
+    done
+    return 1
+}
 
 update_packages() {
     if command -v apt-get >/dev/null; then

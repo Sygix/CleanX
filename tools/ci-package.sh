@@ -21,6 +21,7 @@ esac
 
 case $step in
     prepare)
+        try_again docker pull -q "$image"
         docker run --detach --name "$format" --volume "$PWD:/cleanx:ro" $index --workdir /cleanx $image sleep infinity
         docker exec "$format" tools/ci-prove.sh prepare "$format"
         ;;

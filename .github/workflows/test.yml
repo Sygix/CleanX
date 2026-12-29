@@ -26,6 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - run: tools/ci-mirror.sh
       - run: tools/ci.sh ${{ matrix.parts }}
 
   linux-build:
@@ -35,6 +36,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - run: tools/ci-mirror.sh
       - run: tools/ci-package.sh prepare rpm
         background: true
       - run: tools/ci-package.sh prepare deb
@@ -72,8 +74,15 @@ jobs:
       matrix:
         part: [app, look, rest]
     steps:
-      - run: git init -q && git fetch -q --depth 1 https://github.com/%GITHUB_REPOSITORY% %GITHUB_SHA% && git checkout -q FETCH_HEAD
-        shell: cmd
+      - &fetch
+        run: |
+          git init -q
+          for wait in 10 30 60 0; do
+            git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_SHA" && break
+            sleep $wait
+          done
+          git checkout -q FETCH_HEAD
+        shell: bash
       - run: tools/ci-windows.ps1 -Task test -Part ${{ matrix.part }}
         shell: pwsh
 
@@ -81,8 +90,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 8
     steps:
-      - run: git init -q && git fetch -q --depth 1 https://github.com/%GITHUB_REPOSITORY% %GITHUB_SHA% && git checkout -q FETCH_HEAD
-        shell: cmd
+      - *fetch
       - run: tools/ci-windows.ps1 -Task build
         shell: pwsh
       - parallel:
