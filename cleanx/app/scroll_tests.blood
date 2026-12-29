@@ -9,7 +9,8 @@ priv fn files_id() -> ui.Id { body_id().child("files").child("list") }
 priv fn column_id(side: Side) -> ui.Id { chooser_id().child("columns").child(if side == .Beside { "beside" } else { "inside" }).child("list") }
 
 priv fn files_offset(s: State) -> i64 {
-    if s.analysis is .Some(a) { a.list.offset() } else { -1 }
+    let shown_now = if s.growing is .Some(_) { s.growing } else { s.analysis }
+    if shown_now is .Some(a) { a.list.offset() } else { -1 }
 }
 
 priv fn column_offset(s: State, side: Side) -> i64 {
@@ -41,6 +42,21 @@ priv fn redraw(mut w: ui.Scene<Msg>, rig: Rig) {
     w.invalidate()
     show_frame(mut w, rig)
     show_frame(mut w, rig)
+}
+
+priv fn long_glimpse(entries: u64) -> Analysis {
+    let b = cleanx.core.Builder.new(b"/data", entry_of("", true, 0, 1))
+    let _ = b.add_dir(cleanx.core.ROOT, some_entries([("f${at + 100_000}", 10) for at in 0..entries], 2))
+    let copy = b.start_copy()
+    while b.copy_more(mut copy, 1000) {}
+    Analysis.new(copy.finish(), .Disk, Place {})
+}
+
+priv fn see_long(mut rig: Rig, entries: u64) {
+    pass_time(mut rig, 10_000)
+    let _ = asked_place(mut rig)
+    let ticket = if rig.state.job is .Scanning(scan) { scan.ticket } else { 0 }
+    tell(mut rig, .Glimpsed { ticket, seen: .Some(long_glimpse(entries)), took_ms: 1 })
 }
 
 priv fn long_tree() -> Vec<(str, Vec<str>)> {
@@ -126,6 +142,40 @@ test "the keyboard stays on the list when the indicator is pressed or dragged" {
     assert w.rect_of(row(2)) is .None
     type_key(mut w, mut rig, .Down)
     assert w.focused() == row(2) && w.rect_of(row(2)) is .Some(_)
+}
+
+test "a drag goes on when the running scan shows what it found meanwhile" {
+    let rig = Rig { state: State.new(.Some(b"/home/me")) }
+    scan_of(mut rig, b"/data")
+    see_long(mut rig, 500)
+    let w = scene_of(rig)
+    let strip = area_of(w, strip_id(files_id()))
+    let x = strip.x + 1.0
+    act(mut w, mut rig, .Down { x, y: strip.y + 8.0 })
+    act(mut w, mut rig, .Move { x, y: strip.y + 100.0 })
+    let before = files_offset(rig.state)
+    see_long(mut rig, 600)
+    redraw(mut w, rig)
+    assert files_offset(rig.state) == before && before > 0
+    act(mut w, mut rig, .Move { x, y: strip.y + 200.0 })
+    assert files_offset(rig.state) > before
+    act(mut w, mut rig, .Move { x, y: strip.y + 8.0 })
+    assert files_offset(rig.state) == 0
+}
+
+test "a wheel turn in the middle of a drag does not end it" {
+    let rig = provide { Quiet } { opened(wide_disk(1000)) }
+    let w = scene_of(rig)
+    let strip = area_of(w, strip_id(files_id()))
+    let x = strip.x + 1.0
+    act(mut w, mut rig, .Down { x, y: strip.y + 8.0 })
+    act(mut w, mut rig, .Move { x, y: strip.y + 100.0 })
+    let before = files_offset(rig.state)
+    turn(mut w, mut rig, x, strip.y + 100.0)
+    assert files_offset(rig.state) == before + ui.engine.units(NOTCH)
+    act(mut w, mut rig, .Move { x, y: strip.y + 101.0 })
+    act(mut w, mut rig, .Move { x, y: strip.y + 100.0 })
+    assert files_offset(rig.state) == before
 }
 
 test "a wheel turn over an open dialog leaves the list behind it where it is" {

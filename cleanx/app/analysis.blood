@@ -361,6 +361,7 @@ pub fn Analysis.follow(mut a: Analysis, before: Analysis) {
     a.revision = before.revision
     a.list_h = before.list_h
     a.pointed = before.pointed
+    a.scroll_origin = before.scroll_origin
     if a.is_pointed() && !before.is_hunting() {
         a.rows = in_known_order(before.rows, a.rows)
         a.held = true

@@ -26,7 +26,7 @@ priv fn scroll_list(mut list: ui.VList, origin: Option<i64>, event: cleanx.look.
     match event {
         .Wheel { dy } => {
             let _ = list.scroll_by(dy)
-            .None
+            origin
         }
         .Reach => origin
         .DragStart { seek } => {
