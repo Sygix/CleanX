@@ -54,7 +54,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
         .TypeFolder { text } => type_folder(mut s, text, mut cmds)
         .FolderDue { request } => check_typed(mut s, request, mut orders)
         .Folder { side, at, event } => use_folder(mut s, side, at, event, mut cmds, mut orders)
-        .ScrollBrowser { side, event } => with_level(mut s, side) { mut level => level.scroll_origin = scroll_list(mut level.list, level.scroll_origin, event) }
+        .ScrollBrowser { side, event } => scroll_column(mut s, side, event, mut cmds)
         .ScanBrowsed => scan_browsed(mut s, mut cmds, mut orders)
         .CloseBrowser => {
             s.home.browser = .None
@@ -78,15 +78,12 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, mut orders: V
             s.explore { mut a => a.keep_category(category) }
         }
         .Row { at, event } => use_row(mut s, at, event, mut cmds, mut orders)
-        .ScrollAnalysis { event } => s.explore { mut a => a.scroll_origin = scroll_list(mut a.list, a.scroll_origin, event); a.unpoint() }
+        .ScrollAnalysis { event } => scroll_rows(mut s, event, mut cmds)
         .Map { event } => {
             if !(event is .Hover(_)) { s.focus = .Elsewhere }
             s.explore { mut a => a.apply_map(event) }
         }
-        .ShowSelected => {
-            s.explore { mut a => a.show_selected() }
-            focus_list(mut s, mut cmds)
-        }
+        .ShowSelected => show_selected(mut s, mut cmds)
         .PointAway => s.explore { mut a => a.unpoint() }
         .Mark { id } => mark(mut s, id, mut orders)
         .UnmarkAll => unmark_all(mut s, mut cmds, mut orders)
@@ -165,6 +162,20 @@ priv fn refocus(s: State, mut cmds: ui.Cmds<Msg>) {
 pub fn focus_list(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.focus = .List
     refocus(s, mut cmds)
+}
+
+priv fn show_selected(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.explore { mut a => a.show_selected() }
+    focus_list(mut s, mut cmds)
+}
+
+priv fn scroll_rows(mut s: State, event: cleanx.look.ScrollEvent, mut cmds: ui.Cmds<Msg>) {
+    s.explore { mut a => a.scroll_origin = scroll_list(mut a.list, a.scroll_origin, event) }
+    match event {
+        .Reach => show_selected(mut s, mut cmds)
+        .DragStart { .. } => focus_list(mut s, mut cmds)
+        .Wheel { .. } | .DragMove { .. } | .DragCancel => ()
+    }
 }
 
 priv fn use_row(mut s: State, at: u64, event: cleanx.look.RowEvent, mut cmds: ui.Cmds<Msg>, mut orders: Vec<Order>) {

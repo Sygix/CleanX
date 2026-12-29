@@ -1,0 +1,214 @@
+namespace cleanx.app
+
+priv const NOTCH: f32 = 24.0
+
+priv fn strip_id(list: ui.Id) -> ui.Id { list.child("mark").child("hit") }
+
+priv fn files_id() -> ui.Id { body_id().child("files").child("list") }
+
+priv fn column_id(side: Side) -> ui.Id { chooser_id().child("columns").child(if side == .Beside { "beside" } else { "inside" }).child("list") }
+
+priv fn files_offset(s: State) -> i64 {
+    if s.analysis is .Some(a) { a.list.offset() } else { -1 }
+}
+
+priv fn column_offset(s: State, side: Side) -> i64 {
+    let .Some(browser) = s.home.browser else { return -1 }
+    if side == .Inside { return browser.here.list.offset() }
+    if browser.beside is .Some(level) { level.list.offset() } else { -1 }
+}
+
+priv fn area_of(w: ui.Scene<Msg>, id: ui.Id) -> ui.Rect { w.rect_of(id) ?? ui.Rect.zero() }
+
+priv fn turn(mut w: ui.Scene<Msg>, mut rig: Rig, x: f32, y: f32) { act(mut w, mut rig, .Wheel { x, y, dy: NOTCH }) }
+
+priv fn tab_back(mut w: ui.Scene<Msg>, mut rig: Rig) { act(mut w, mut rig, .Key { key: .Tab, mods: ui.Mods { shift: true } }) }
+
+priv fn tab_stops(mut w: ui.Scene<Msg>, mut rig: Rig) -> Vec<ui.Id> {
+    let stops: Vec<ui.Id> = []
+    for shift in [false, true] {
+        let seen: Vec<ui.Id> = []
+        while !seen.contains(w.focused()) {
+            seen.push(w.focused())
+            act(mut w, mut rig, .Key { key: .Tab, mods: ui.Mods { shift } })
+        }
+        for id in seen { stops.push(id) }
+    }
+    stops
+}
+
+priv fn redraw(mut w: ui.Scene<Msg>, rig: Rig) {
+    w.invalidate()
+    show_frame(mut w, rig)
+    show_frame(mut w, rig)
+}
+
+priv fn long_tree() -> Vec<(str, Vec<str>)> {
+    let many = ["dossier ${at + 100}" for at in 0..300]
+    [("/data", many.clone()), ("/data/dossier 110", many.clone()), ("/data/dossier 111", many), ("/", ["data"])]
+}
+
+priv fn browsing_long() -> Rig {
+    let rig = Rig { state: State.new(.Some(b"/data/dossier 110")) }
+    send(mut rig, .Browse)
+    answer_folders(mut rig, long_tree())
+    rig
+}
+
+test "a wheel turn moves the list once over a row, over the gap beside it and over the indicator" {
+    let rig = provide { Quiet } { opened(wide_disk(1000)) }
+    let w = scene_of(rig)
+    let line = area_of(w, row(3))
+    let strip = area_of(w, strip_id(files_id()))
+    let y = line.y + 10.0
+    let turns: i64 = 0
+    for x in [line.x + 200.0, line.x + line.w + 1.0, strip.x + strip.w - 1.0] {
+        turn(mut w, mut rig, x, y)
+        turns += 1
+        assert files_offset(rig.state) == turns * ui.engine.units(NOTCH)
+    }
+}
+
+test "pressing the indicator does not move the list, dragging it does, and pressing beside it goes there" {
+    let rig = provide { Quiet } { opened(wide_disk(1000)) }
+    let w = scene_of(rig)
+    let strip = area_of(w, strip_id(files_id()))
+    let x = strip.x + 1.0
+    click(mut w, mut rig, x, strip.y + 8.0)
+    assert files_offset(rig.state) == 0
+    act(mut w, mut rig, .Down { x, y: strip.y + 8.0 })
+    act(mut w, mut rig, .Move { x: x - 300.0, y: strip.y + strip.h - 1.0 })
+    let dragged = files_offset(rig.state)
+    assert dragged > ui.engine.units(20_000.0)
+    act(mut w, mut rig, .Up { x: x - 300.0, y: strip.y + strip.h - 1.0 })
+    act(mut w, mut rig, .Move { x, y: strip.y + 8.0 })
+    assert files_offset(rig.state) == dragged
+    click(mut w, mut rig, x, strip.y + 1.0)
+    assert files_offset(rig.state) == 0
+}
+
+test "Tab stops once on the list in each direction, on a row and never on the indicator" {
+    let rig = provide { Quiet } { opened(wide_disk(1000)) }
+    let w = scene_of(rig)
+    act(mut w, mut rig, .Focus { id: sort_id() })
+    type_key(mut w, mut rig, .Tab)
+    assert w.focused() == row(0)
+    type_key(mut w, mut rig, .Tab)
+    assert w.focused() == map_id()
+    tab_back(mut w, mut rig)
+    assert w.focused() == row(0)
+    for _ in 0..5 { type_key(mut w, mut rig, .Down) }
+    act(mut w, mut rig, .Focus { id: map_id() })
+    let line = area_of(w, row(3))
+    act(mut w, mut rig, .Wheel { x: line.x + 200.0, y: line.y, dy: 9000.0 })
+    assert w.rect_of(row(5)) is .None
+    tab_back(mut w, mut rig)
+    assert w.focused() == row(5) && w.rect_of(row(5)) is .Some(_)
+    tab_back(mut w, mut rig)
+    assert w.focused() == sort_id()
+    let stops = tab_stops(mut w, mut rig)
+    assert stops.contains(map_id()) && stops.all({ id => w.a11y.node(id) is .Some(_) })
+}
+
+test "the keyboard stays on the list when the indicator is pressed or dragged" {
+    let rig = provide { Quiet } { opened(wide_disk(1000)) }
+    let w = scene_of(rig)
+    let line = area_of(w, row(1))
+    let strip = area_of(w, strip_id(files_id()))
+    click(mut w, mut rig, line.x + 200.0, line.y + 10.0)
+    click(mut w, mut rig, strip.x + 1.0, strip.y + 8.0)
+    assert w.focused() == row(1)
+    type_key(mut w, mut rig, .Down)
+    assert w.focused() == row(2) && selected_path(rig) == "/data/f100002"
+    act(mut w, mut rig, .Down { x: strip.x + 1.0, y: strip.y + 8.0 })
+    act(mut w, mut rig, .Move { x: strip.x + 1.0, y: strip.y + 200.0 })
+    act(mut w, mut rig, .Up { x: strip.x + 1.0, y: strip.y + 200.0 })
+    assert w.rect_of(row(2)) is .None
+    type_key(mut w, mut rig, .Down)
+    assert w.focused() == row(2) && w.rect_of(row(2)) is .Some(_)
+}
+
+test "a wheel turn over an open dialog leaves the list behind it where it is" {
+    let rig = provide { Quiet } { opened(wide_disk(1000)) }
+    let w = scene_of(rig)
+    let line = area_of(w, row(3))
+    let strip = area_of(w, strip_id(files_id()))
+    send(mut rig, .ShowGaps { open: true })
+    redraw(mut w, rig)
+    assert w.rect_of(gaps_close_id()) is .Some(_)
+    for x in [line.x + 5.0, line.x + line.w - 5.0, strip.x + 1.0] { turn(mut w, mut rig, x, line.y + 10.0) }
+    assert files_offset(rig.state) == 0
+}
+
+test "each list of the chooser scrolls and drags on its own" {
+    for side in [Side.Beside, .Inside] {
+        let other: Side = if side == .Beside { .Inside } else { .Beside }
+        let rig = browsing_long()
+        let w = scene_of(rig)
+        let strip = area_of(w, strip_id(column_id(side)))
+        let lines = area_of(w, column_id(side).child("rows"))
+        let start = column_offset(rig.state, side)
+        let still = column_offset(rig.state, other)
+        assert strip.x == lines.x + lines.w && strip.w == cleanx.look.SCROLL_MARK_W
+        turn(mut w, mut rig, strip.x + 1.0, strip.y + 40.0)
+        turn(mut w, mut rig, strip.x + strip.w - 1.0, strip.y + 40.0)
+        turn(mut w, mut rig, lines.x + 40.0, strip.y + 40.0)
+        assert column_offset(rig.state, side) == start + 3 * ui.engine.units(NOTCH)
+        act(mut w, mut rig, .Down { x: strip.x + 1.0, y: strip.y + strip.h - 1.0 })
+        assert column_offset(rig.state, side) > ui.engine.units(5000.0)
+        act(mut w, mut rig, .Move { x: strip.x + 1.0, y: strip.y })
+        act(mut w, mut rig, .Up { x: strip.x + 1.0, y: strip.y })
+        assert column_offset(rig.state, side) == 0 && column_offset(rig.state, other) == still
+    }
+}
+
+test "in the chooser Tab never stops on an indicator, and comes back to the folder that had the keyboard" {
+    let rig = browsing_long()
+    let w = scene_of(rig)
+    act(mut w, mut rig, .Focus { id: browser_close_id() })
+    let strip = area_of(w, strip_id(column_id(.Beside)))
+    act(mut w, mut rig, .Wheel { x: strip.x + 1.0, y: strip.y + 40.0, dy: 9000.0 })
+    assert w.rect_of(current_folder_id()) is .None
+    tab_back(mut w, mut rig)
+    assert w.focused() == current_folder_id() && w.rect_of(current_folder_id()) is .Some(_)
+    type_key(mut w, mut rig, .Right)
+    type_key(mut w, mut rig, .Down)
+    type_key(mut w, mut rig, .Tab)
+    assert w.focused() == browser_close_id()
+    tab_back(mut w, mut rig)
+    assert w.focused() == inside_id(1)
+    type_key(mut w, mut rig, .Left)
+    act(mut w, mut rig, .Focus { id: browser_close_id() })
+    tab_back(mut w, mut rig)
+    assert w.focused() == current_folder_id()
+    let stops = tab_stops(mut w, mut rig)
+    assert stops.contains(folder_field_id()) && stops.contains(browser_close_id())
+    assert !stops.contains(strip_id(column_id(.Beside))) && !stops.contains(strip_id(column_id(.Inside)))
+}
+
+test "in the chooser the keyboard stays on its folder when either indicator is pressed" {
+    for side in [Side.Beside, .Inside] {
+        let rig = browsing_long()
+        let w = scene_of(rig)
+        let strip = area_of(w, strip_id(column_id(side)))
+        let thumb = cleanx.look.SCROLL_MARK_W
+        act(mut w, mut rig, .Focus { id: current_folder_id() })
+        click(mut w, mut rig, strip.x + 1.0, strip.y + thumb)
+        assert w.focused() == current_folder_id()
+        type_key(mut w, mut rig, .Right)
+        type_key(mut w, mut rig, .Down)
+        click(mut w, mut rig, strip.x + 1.0, strip.y + thumb)
+        assert w.focused() == inside_id(1)
+        type_key(mut w, mut rig, .Down)
+        assert w.focused() == inside_id(2)
+        act(mut w, mut rig, .Down { x: strip.x + 1.0, y: strip.y + strip.h - 1.0 })
+        act(mut w, mut rig, .Up { x: strip.x + 1.0, y: strip.y + strip.h - 1.0 })
+        type_key(mut w, mut rig, if side == .Beside { .Up } else { .Down })
+        assert w.focused() == inside_id(if side == .Beside { 1 } else { 2 }) && w.rect_of(w.focused()) is .Some(_)
+        type_key(mut w, mut rig, .Left)
+        click(mut w, mut rig, strip.x + 1.0, strip.y + thumb)
+        type_key(mut w, mut rig, .Down)
+        answer_folders(mut rig, long_tree())
+        assert target(rig) == "/data/dossier 111"
+    }
+}

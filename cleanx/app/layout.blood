@@ -40,7 +40,7 @@ pub fn shape_of(s: State) -> Shape {
     Shape {
         room, body_h, list_w
         side_w: room - COLUMN_GAP - list_w
-        rows_w: list_w - cleanx.look.SCROLL_MARK_W - cleanx.look.SPACE_XS
+        rows_w: list_w - cleanx.look.SCROLL_MARK_W
         rows_h: body_h - TOOLS_H - cleanx.look.TREE_HEAD_H
     }
 }

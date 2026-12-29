@@ -53,9 +53,9 @@ priv fn draw_chooser(s: State, browser: Browser, look: cleanx.look.Look, mut v: 
     v.on_key(.Enter, ui.Mods {}, .ScanBrowsed)
     let width = std.f32.floor((room - GAP) * 0.5)
     let height = folders_h(s)
-    if !browser.shows_current() {
-        v.key(.Up, ui.Mods {}, .BrowseTo { path: browser.here.at.clone() })
-        v.key(.Down, ui.Mods {}, .BrowseTo { path: browser.here.at.clone() })
+    if !browser.shows_cursor() {
+        v.key(.Up, ui.Mods {}, .ScrollBrowser { side: .Beside, event: .Reach })
+        v.key(.Down, ui.Mods {}, .ScrollBrowser { side: .Beside, event: .Reach })
     }
     v.row("columns", ui.Box { h: .Fixed(columns_h(s)), gap: GAP }) { mut v =>
         v.col("beside", ui.Box { w: .Fixed(width), h: .Fill, gap: cleanx.look.SPACE_XS }) { mut v => draw_beside(browser, width, height, look, mut v) }
@@ -84,7 +84,7 @@ priv fn draw_beside(browser: Browser, width: f32, height: f32, look: cleanx.look
     let here_locked = browser.here.folders is .Failed(.Denied)
     let seen = if browser.beside is .Some(level) { level.list.shown() } else { list_of(1, height).shown() }
     v.row("list", ui.Box { h: .Fixed(height) }) { mut v =>
-        v.list("rows", ui.Box { w: .Fixed(width - SCROLL_ROOM), h: .Fixed(height) }, seen) { mut v =>
+        v.list("rows", ui.Box { w: .Fixed(width - cleanx.look.SCROLL_MARK_W), h: .Fixed(height) }, seen) { mut v =>
             for row in seen.first..seen.end {
                 if row == (known ?? 0) {
                     draw_folder(folder_name(browser.here.at), .Beside, row, row_state(true, here_locked), "current", width, look, mut v)
@@ -96,7 +96,6 @@ priv fn draw_beside(browser: Browser, width: f32, height: f32, look: cleanx.look
         }
         if browser.beside is .Some(level) { draw_mark(level, .Beside, browser.beside_rows(), height, look, mut v) }
     }
-    cleanx.look.scroll_input(mut v) { event => .ScrollBrowser { side: .Beside, event } }
 }
 
 priv fn draw_mark(level: Level, side: Side, rows: u64, height: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
@@ -119,14 +118,13 @@ priv fn draw_inside(browser: Browser, width: f32, height: f32, look: cleanx.look
             }
             let seen = browser.here.list.shown()
             v.row("list", ui.Box { h: .Fixed(height) }) { mut v =>
-                v.list("rows", ui.Box { w: .Fixed(width - SCROLL_ROOM), h: .Fixed(height) }, seen) { mut v =>
+                v.list("rows", ui.Box { w: .Fixed(width - cleanx.look.SCROLL_MARK_W), h: .Fixed(height) }, seen) { mut v =>
                     for at in seen.first..seen.end {
                         draw_folder(cleanx.look.display_name(folders[at].name), .Inside, at, row_state(false, folders[at].locked), "folder $at", width, look, mut v)
                     }
                 }
                 draw_mark(browser.here, .Inside, folders.len(), height, look, mut v)
             }
-            cleanx.look.scroll_input(mut v) { event => .ScrollBrowser { side: .Inside, event } }
         }
     }
 }
@@ -135,5 +133,5 @@ priv fn draw_folder(
     name: str, side: Side, at: u64, state: cleanx.look.FolderState, key: str, width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>,
 ) {
     let row = cleanx.look.FolderRow { name: name.clone(), state }
-    cleanx.look.folder_row(mut v, key, row, width - SCROLL_ROOM, look) { event => .Folder { side, at, event } }
+    cleanx.look.folder_row(mut v, key, row, width - cleanx.look.SCROLL_MARK_W, look) { event => .Folder { side, at, event } }
 }

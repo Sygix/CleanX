@@ -103,7 +103,7 @@ priv fn draw_list(s: State, a: Analysis, shape: Shape, look: cleanx.look.Look, m
         return
     }
     let slide = cleanx.look.slide(mut v, "depth", a.trail(a.place.folder).len(), SLIDE_W)
-    v.row("list", ui.Box { h: .Fixed(shape.rows_h), gap: cleanx.look.SPACE_XS, style: slide }) { mut v =>
+    v.row("list", ui.Box { h: .Fixed(shape.rows_h), style: slide }) { mut v =>
         let seen = a.list.shown()
         v.list("rows", ui.Box { w: .Fixed(shape.rows_w), h: .Fixed(shape.rows_h) }, seen) { mut v =>
             for at in seen.first..seen.end {
@@ -117,5 +117,4 @@ priv fn draw_list(s: State, a: Analysis, shape: Shape, look: cleanx.look.Look, m
             v.key(.Down, ui.Mods {}, .ShowSelected)
         }
     }
-    cleanx.look.scroll_input(mut v) { event => .ScrollAnalysis { event } }
 }

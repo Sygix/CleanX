@@ -178,6 +178,7 @@ pub struct Browser {
     pub typed: Typed = .Settled
     pub here: Level
     pub beside: Option<Level> = .None
+    pub cursor: Option<u64> = .None
 }
 
 pub struct PastEvent { pub event: cleanx.history.Event, pub date: str }

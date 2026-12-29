@@ -66,12 +66,6 @@ pub struct Analysis {
     priv list_h: f32 = START_H
 }
 
-priv fn list_of(rows: u64, height: f32) -> ui.VList {
-    let heights = Vec.filled(rows, ui.engine.units(ROW_H))
-    let heads = Vec.filled(rows, false)
-    ui.VList.from(rows, 0, heights, heads, height, ROW_H * 4.0)
-}
-
 pub fn Analysis.new(move tree: cleanx.core.Tree, mode: cleanx.core.SizeMode, move place: Place) -> Analysis {
     let unreadable = tree.unreadable()
     let holds_locked = tree.holders_of_locked()
@@ -266,17 +260,6 @@ priv fn reveal(mut a: Analysis) {
     bring_into_view(mut a.list, row, a.list_h)
 }
 
-priv fn bring_into_view(mut list: ui.VList, row: u64, height: f32) {
-    let row_h = ui.engine.units(ROW_H)
-    let top = row.to_i64() * row_h
-    let below = top + row_h - ui.engine.units(height)
-    if top < list.offset() {
-        let _ = list.scroll_to(top)
-    } else if below > list.offset() {
-        let _ = list.scroll_to(below)
-    }
-}
-
 pub fn Analysis.open(mut a: Analysis, folder: cleanx.core.NodeId) {
     if !a.tree.contains(folder) || !a.is_folder(folder) { return }
     a.selected = way_down(a.tree, folder, a.place.folder)
@@ -461,25 +444,7 @@ priv fn move_cursor(mut a: Analysis, to: u64) {
 
 pub fn Analysis.show_selected(mut a: Analysis) { reveal(mut a) }
 
-pub fn Analysis.shows_selected(a: Analysis) -> bool {
-    let seen = a.list.shown()
-    if a.cursor is .Some(at) { at >= seen.first && at < seen.end } else { false }
-}
-
-priv fn scroll_list(mut list: ui.VList, origin: Option<i64>, event: cleanx.look.ScrollEvent) -> Option<i64> {
-    match event {
-        .Wheel { dy } => { let _ = list.scroll_by(dy); .None }
-        .DragStart { seek } => {
-            if seek is .Some(offset) && std.f32.is_finite(offset) { let _ = list.scroll_to(ui.engine.units(offset)) }
-            .Some(list.offset())
-        }
-        .DragMove { delta, end } => {
-            if origin is .Some(at) && std.f32.is_finite(delta) { let _ = list.scroll_to(at.saturating_add(ui.engine.units(delta))) }
-            if end { .None } else { origin }
-        }
-        .DragCancel => .None
-    }
-}
+pub fn Analysis.shows_selected(a: Analysis) -> bool { if a.cursor is .Some(at) { is_shown(a.list, at) } else { false } }
 
 priv fn scroll(mut a: Analysis, at: u64, dy: f32) {
     let before = a.list.offset()

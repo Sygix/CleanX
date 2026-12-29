@@ -22,11 +22,9 @@ pub fn Browser.beside_rows(b: Browser) -> u64 {
     level.count() + (if b.current() is .None { 1 } else { 0 })
 }
 
-pub fn Browser.shows_current(b: Browser) -> bool {
-    let .Some(level) = b.beside else { return true }
-    let seen = level.list.shown()
-    let at = b.current() ?? 0
-    at >= seen.first && at < seen.end
+pub fn Browser.shows_cursor(b: Browser) -> bool {
+    if b.cursor is .Some(at) { return is_shown(b.here.list, at) }
+    if b.beside is .Some(level) { is_shown(level.list, b.current() ?? 0) } else { true }
 }
 
 priv fn Level.count(l: Level) -> u64 { if l.folders is .Ready(folders) { folders.len() } else { 0 } }
@@ -61,8 +59,25 @@ pub fn lay_columns(mut s: State) {
 
 priv fn focus_inside(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
     let height = folders_h(s)
-    with_level(mut s, .Inside) { mut level => bring_into_view(mut level.list, at, height) }
+    with_browser(mut s) { mut browser =>
+        browser.cursor = .Some(at)
+        bring_into_view(mut browser.here.list, at, height)
+    }
     cmds.focus(inside_id(at))
+}
+
+priv fn scroll_column(mut s: State, side: Side, event: cleanx.look.ScrollEvent, mut cmds: ui.Cmds<Msg>) {
+    with_level(mut s, side) { mut level => level.scroll_origin = scroll_list(mut level.list, level.scroll_origin, event) }
+    let .Some(browser) = s.home.browser else { return }
+    let cursor = browser.cursor
+    match event {
+        .Reach => if cursor is .Some(at) { focus_inside(mut s, at, mut cmds) } else {
+            lay_columns(mut s)
+            cmds.focus(current_folder_id())
+        }
+        .DragStart { .. } => cmds.focus(if cursor is .Some(at) { inside_id(at) } else { current_folder_id() })
+        .Wheel { .. } | .DragMove { .. } | .DragCancel => ()
+    }
 }
 
 priv fn ask_level(mut s: State, at: [u8], mut orders: Vec<Order>) -> Level {
@@ -186,7 +201,10 @@ priv fn use_folder(
         }
         .Out => match side {
             .Beside => next = cleanx.platform.above(s.os, browser.here.at)
-            .Inside => cmds.focus(current_folder_id())
+            .Inside => {
+                with_browser(mut s) { mut left => left.cursor = .None }
+                cmds.focus(current_folder_id())
+            }
         }
         .Scroll { dy } => with_level(mut s, side) { mut level => let _ = level.list.scroll_by(dy) }
         .Previous | .Next => {
