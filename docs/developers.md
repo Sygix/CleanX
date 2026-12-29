@@ -6,7 +6,7 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.25. Everyth
 
 1. `mise install`
 2. Linux: `clang lld wayland-devel libxcb-devel libxkbcommon-devel libxkbcommon-x11-devel freetype-devel harfbuzz-devel fontconfig-devel` from the distribution, and `wgpu-native` 29 (`brew install wgpu-native`, or set `WGPU_NATIVE` to its folder).
-3. `tools/setup.sh` fetches Blood's own packages into `pkg/` at a pinned commit. It then applies `patches/`, our changes to the `ui` package. Never edit or commit `pkg/`: change a patch, and `tools/setup.sh` fetches everything again.
+3. `tools/setup.sh` fetches Blood's own packages into `pkg/` at a pinned commit. It then applies `patches/`, our changes to the `ui` package. Never edit or commit `pkg/`: change a patch, and `tools/setup.sh` fetches everything again. On Windows they make a line of the wheel setting 32 points instead of 8, because a line is a row of our lists: the default of 3 lines moves three rows, not three quarters of one.
 4. `. tools/env.sh`, then use `blood`. `tools/check.sh [package...]` checks, lints and tests.
    `tools/build.sh` makes a release build in `dist/`: `cleanx`, `cleanx-reader`, the graphics library and the licences.
 5. `tools/ci.sh` does a part of this from nothing in a disposable container, as GitHub Actions does. It installs packages, creates a user and changes the owner of the files: never run it on your own system or on your checkout. This runs a part on a copy of the last commit:

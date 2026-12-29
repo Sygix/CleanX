@@ -281,6 +281,18 @@
  pub fn Scene.focused<Msg>(w: ui.Scene<Msg>) -> ui.Id {
 --- a/pkg/ui/win/shell_win.c
 +++ b/pkg/ui/win/shell_win.c
+@@ -1801,9 +1801,9 @@ double ui_win_wheel_delta_pt(int32_t delta, uint32_t scroll_units, uint32_t page
+         uint32_t p = page_pt < 24u ? 24u : (page_pt > 16384u ? 16384u : page_pt);
+         step_pt = (double)p;
+     } else {
+-        // Windows Settings allows 1..100; 8 pt/unit keeps the default of 3 at 24 pt/notch.
++        // Windows Settings allows 1..100; 32 pt/unit moves a row per line, 96 pt/notch at the default of 3.
+         uint32_t u = scroll_units > 100u ? 100u : scroll_units;
+-        step_pt = (double)u * 8.0;
++        step_pt = (double)u * 32.0;
+     }
+     return ((double)delta / (double)WHEEL_DELTA) * step_pt;
+ }
 @@ -4089,6 +4089,8 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
  }
  
@@ -290,3 +302,47 @@
  uint64_t blood_ui_set_min_size(uint64_t host, float min_w_pt, float min_h_pt) {
      BORROW_SHELL(s, host);
      if (!s || !isfinite(min_w_pt) || !isfinite(min_h_pt)) return 0uLL;
+--- a/pkg/ui/win/smoke_shell_win.c
++++ b/pkg/ui/win/smoke_shell_win.c
+@@ -3039,20 +3039,20 @@ static bool test_shell_polish(void) {
+     // 1. Wheel scaling helper (lines/chars, clamp, WHEEL_PAGESCROLL, sub-WHEEL_DELTA) + live sub-notch & Shift+Wheel.
+     bool wheel_ok = (fabs(ui_win_wheel_delta_pt(0, 3u, 200u)) < 1e-9)
+                  && (fabs(ui_win_wheel_delta_pt(WHEEL_DELTA, 0u, 200u)) < 1e-9)
+-                 && (fabs(ui_win_wheel_delta_pt(WHEEL_DELTA, 1u, 200u) - 8.0) < 1e-9)
+-                 && (fabs(ui_win_wheel_delta_pt(WHEEL_DELTA, 3u, 200u) - 24.0) < 1e-9)
+-                 && (fabs(ui_win_wheel_delta_pt(-WHEEL_DELTA, 3u, 200u) + 24.0) < 1e-9)
+-                 && (fabs(ui_win_wheel_delta_pt(WHEEL_DELTA, 6u, 200u) - 48.0) < 1e-9)
+-                 && (fabs(ui_win_wheel_delta_pt(WHEEL_DELTA, 100u, 200u) - 800.0) < 1e-9)
+-                 && (fabs(ui_win_wheel_delta_pt(WHEEL_DELTA, 500u, 200u) - 800.0) < 1e-9)
++                 && (fabs(ui_win_wheel_delta_pt(WHEEL_DELTA, 1u, 200u) - 32.0) < 1e-9)
++                 && (fabs(ui_win_wheel_delta_pt(WHEEL_DELTA, 3u, 200u) - 96.0) < 1e-9)
++                 && (fabs(ui_win_wheel_delta_pt(-WHEEL_DELTA, 3u, 200u) + 96.0) < 1e-9)
++                 && (fabs(ui_win_wheel_delta_pt(WHEEL_DELTA, 6u, 200u) - 192.0) < 1e-9)
++                 && (fabs(ui_win_wheel_delta_pt(WHEEL_DELTA, 100u, 200u) - 3200.0) < 1e-9)
++                 && (fabs(ui_win_wheel_delta_pt(WHEEL_DELTA, 500u, 200u) - 3200.0) < 1e-9)
+                  && (fabs(ui_win_wheel_delta_pt(WHEEL_DELTA, UINT32_MAX, 200u) - 200.0) < 1e-9)
+                  && (fabs(ui_win_wheel_delta_pt(-WHEEL_DELTA, UINT32_MAX, 200u) + 200.0) < 1e-9)
+                  && (fabs(ui_win_wheel_delta_pt(WHEEL_DELTA, UINT32_MAX, 0u) - 24.0) < 1e-9)
+                  && (fabs(ui_win_wheel_delta_pt(WHEEL_DELTA, UINT32_MAX, 30000u) - 16384.0) < 1e-9)
+-                 && (fabs(ui_win_wheel_delta_pt(30, 3u, 200u) - 6.0) < 1e-9)
+-                 && (fabs(ui_win_wheel_delta_pt(-15, 3u, 200u) + 3.0) < 1e-9)
+-                 && (llround(ui_win_wheel_delta_pt(1, 1u, 200u) * 16.0) == 1LL)
+-                 && (llround(ui_win_wheel_delta_pt(-1, 1u, 200u) * 16.0) == -1LL);
++                 && (fabs(ui_win_wheel_delta_pt(30, 3u, 200u) - 24.0) < 1e-9)
++                 && (fabs(ui_win_wheel_delta_pt(-15, 3u, 200u) + 12.0) < 1e-9)
++                 && (llround(ui_win_wheel_delta_pt(1, 1u, 200u) * 16.0) == 4LL)
++                 && (llround(ui_win_wheel_delta_pt(-1, 1u, 200u) * 16.0) == -4LL);
+ 
+     static const uint8_t t_pol[] = "Blood Shell Polish";
+     uint64_t h = blood_ui_open(240uLL, 160uLL, t_pol, sizeof(t_pol) - 1u,
+--- a/pkg/ui/win/ui_win.h
++++ b/pkg/ui/win/ui_win.h
+@@ -334,7 +334,7 @@ uint32_t blood_win_system_appearance(uint32_t *out_words, uint32_t cap);
+ // Converts a raw Win32 wheel delta (120 == WHEEL_DELTA per notch) to logical points using
+ // SPI_GETWHEELSCROLLLINES / SPI_GETWHEELSCROLLCHARS (0 disables scrolling, UINT32_MAX /
+ // WHEEL_PAGESCROLL scrolls page_pt clamped to [24, 16384] per notch, other values clamp to 1..100
+-// at 8 pt/unit so the Windows default of 3 equals 24 pt/notch). Preserves sub-notch deltas and sign.
++// at 32 pt/unit so the Windows default of 3 equals 96 pt/notch). Preserves sub-notch deltas and sign.
+ double   ui_win_wheel_delta_pt(int32_t delta, uint32_t scroll_units, uint32_t page_pt);
+ // Posts a zero-polling wake signal (PostMessageW(hwnd, WM_APP + 1, 0, 0) + wake event)
+ // to wake a UI thread blocked in blood_ui_poll / MsgWaitForMultipleObjectsEx.
