@@ -27,6 +27,31 @@ test "a finished scan says how much of its disk it takes, and only its size when
     assert whole.title == alone.title && whole.level == part_of(1, 4) && whole.detail.contains(cleanx.core.format_bytes(size * 4))
 }
 
+priv fn total_words(mut rig: Rig, whole: u64) -> str {
+    let space = cleanx.platform.Space { total: whole, used: whole, available: 0 }
+    rig.state.home.volumes = .Ready([cleanx.platform.Volume { mount_point: b"/".to_vec(), space, ..some_volume() }])
+    if rig.state.analysis is .Some(a) { scan_total(rig.state, a).detail } else { "" }
+}
+
+test "the space a finished scan takes is a part of its disk, up to the whole of it" {
+    let rig = provide { Quiet } { opened(small_disk()) }
+    assert total(rig.state) == 5320
+    assert total_words(mut rig, 21_280) == "25,0\u{a0}% d’un disque de 21,3\u{a0}Ko"
+    assert total_words(mut rig, 5320) == "100\u{a0}% d’un disque de 5,3\u{a0}Ko"
+}
+
+test "a scan that takes more than its disk holds, because files share their blocks, gives no percentage" {
+    let rig = provide { Quiet } { opened(small_disk()) }
+    assert total_words(mut rig, 5319) == "sur un disque de 5,3\u{a0}Ko"
+}
+
+test "the size of the files gives no percentage of the disk, whatever the room they would need" {
+    let rig = provide { Quiet } { opened(small_disk()) }
+    rig.state.with_analysis { mut a => a.set_mode(.Apparent) }
+    assert total(rig.state) == 2660
+    for (whole, words) in [(21_280u64, "sur un disque de 21,3\u{a0}Ko"), (1000, "sur un disque de 1,0\u{a0}Ko")] { assert total_words(mut rig, whole) == words }
+}
+
 test "at the smallest size eight rows are shown whole with the bottom bar open" {
     let rig = provide { Quiet } { opened(wide_disk(100)) }
     send(mut rig, .Changed { info: ui.WindowInfo { w: 900.0, h: 600.0 } })
