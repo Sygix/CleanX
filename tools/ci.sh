@@ -22,6 +22,7 @@ packages="clang-20 lld-20 libwayland-dev libxcb1-dev libxcb-randr0-dev libxkbcom
     libfreetype-dev libharfbuzz-dev libfontconfig-dev"
 llvm=/usr/lib/llvm-20
 gcc=/usr/lib/gcc/x86_64-linux-gnu/13
+library=/usr/lib/x86_64-linux-gnu/libLLVM.so.20.1
 lock=/tmp/packages.lock
 
 blood=https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz
@@ -51,13 +52,11 @@ END
 chmod +x /opt/llvm/clang-20
 ln -s clang-20 /opt/llvm/clang
 PATH=/opt/llvm:$llvm/bin:$(dirname "$(find /opt/blood -type f -name blood | head -1)"):$PATH
-export PATH WGPU_NATIVE=/opt/wgpu
+export PATH WGPU_NATIVE=/opt/wgpu BLOOD_LIBLLVM=$library
 tools/setup.sh
 
 [ "$static" = no ] || tools/check.sh --static
 [ "$build" = no ] || tools/build.sh
 wait "$installation"
-[ -n "$tested" ] || exit 0
-library=/usr/lib/x86_64-linux-gnu/libLLVM.so.20.1
-[ -f "$library" ] || { echo "$library is missing: Blood would compile the tests with clang and not say so" >&2; exit 1; }
-BLOOD_TEST_CC=libllvm BLOOD_LIBLLVM=$library tools/check.sh --test $tested
+[ -f "$library" ] || { echo "$library is missing: Blood uses clang in its place and does not say so" >&2; exit 1; }
+[ -z "$tested" ] || BLOOD_TEST_CC=libllvm tools/check.sh --test $tested
