@@ -16,73 +16,53 @@ concurrency:
 
 jobs:
   linux-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
-        part: [static, app, look, rest]
-    container:
-      image: registry.fedoraproject.org/fedora:45
-      options: --security-opt apparmor=unconfined
+        parts: [static app, look, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: tools/ci.sh ${{ matrix.part }}
+      - run: tools/ci.sh ${{ matrix.parts }}
 
   linux-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
-    container: ubuntu:24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - run: tools/ci-package.sh prepare rpm
+        background: true
+      - run: tools/ci-package.sh prepare deb
+        background: true
+      - run: tools/ci-package.sh prepare appimage
+        background: true
       - run: tools/ci.sh build
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          path: packages/*.rpm
-          archive: false
-          if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          path: packages/*.deb
-          archive: false
-          if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          path: packages/*.AppImage
-          archive: false
-          if-no-files-found: error
-
-  linux-package:
-    name: linux-package (${{ matrix.format }})
-    needs: linux-build
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - format: rpm
-            image: registry.fedoraproject.org/fedora:45
-          - format: deb
-            image: ubuntu:24.04
-          - format: AppImage
-            image: ubuntu:24.04
-    container: ${{ matrix.image }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          pattern: '*.${{ matrix.format }}'
-          path: packages
-          merge-multiple: true
-          skip-decompress: true
-      - run: tools/ci-prove.sh packages/*.${{ matrix.format }}
+      - wait-all:
+      - parallel:
+          - run: tools/ci-package.sh prove rpm
+          - run: tools/ci-package.sh prove deb
+          - run: tools/ci-package.sh prove appimage
+      - parallel:
+          - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+            with:
+              path: packages/*.rpm
+              archive: false
+              if-no-files-found: error
+          - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+            with:
+              path: packages/*.deb
+              archive: false
+              if-no-files-found: error
+          - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+            with:
+              path: packages/*.AppImage
+              archive: false
+              if-no-files-found: error
 
   windows-test:
     runs-on: windows-2025

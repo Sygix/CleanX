@@ -12,7 +12,7 @@ Release:        1
 Summary:        Analyze disk usage and clean up files
 License:        AGPL-3.0-or-later AND MIT AND (Apache-2.0 OR MIT)
 URL:            https://github.com/Sygix/CleanX
-Source0:        %{name}-%{version}-payload.tar.gz
+Source0:        %{name}-%{version}-payload.tar
 ExclusiveArch:  x86_64
 Requires:       libvulkan.so.1()(64bit)
 Recommends:     polkit
@@ -22,7 +22,7 @@ Explore disk usage as a list and a treemap, find the largest files, and
 review items before moving them to the trash.
 
 %install
-tar -xzf "%{SOURCE0}" -C "%{buildroot}"
+tar -xf "%{SOURCE0}" -C "%{buildroot}"
 
 %files
 %defattr(-,root,root,-)

@@ -56,7 +56,7 @@ fi
 case "$format" in
     rpm)
         mkdir -p "$work/rpm/SOURCES"
-        tar -czf "$work/rpm/SOURCES/cleanx-$sortable-payload.tar.gz" -C "$root" usr
+        tar -cf "$work/rpm/SOURCES/cleanx-$sortable-payload.tar" -C "$root" usr
         rpmbuild -bb --define "_topdir $work/rpm" --define "cleanx_version $sortable" packaging/linux/cleanx.spec
         package=cleanx-$version-1.x86_64.rpm
         mv "$work/rpm/RPMS/x86_64/cleanx-$sortable-1.x86_64.rpm" "$output/$package"

@@ -1,20 +1,25 @@
-try_install() {
-    if command -v dnf >/dev/null; then
-        dnf -q -y install --setopt=install_weak_deps=False "$@"
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+ubuntu=/etc/apt/sources.list.d/ubuntu.sources
+mirrors=/etc/apt/apt-mirrors.txt
+apt="apt-get -qq -o Dir::Etc::SourceList=$ubuntu -o Dir::Etc::SourceParts=- -o Acquire::Languages=none
+    -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false -o Acquire::Retries=5 -o Dpkg::Options::=--force-unsafe-io"
+
+update_packages() {
+    if command -v apt-get >/dev/null; then
+        $apt update
     else
-        [ -n "${updated:-}" ] || apt-get -qq update || return
-        updated=yes
-        DEBIAN_FRONTEND=noninteractive apt-get -qq -y install -o Dpkg::Options::=--force-unsafe-io --no-install-recommends "$@"
+        dnf -q makecache
     fi
 }
 
 install_packages() {
-    for wait in 10 30 60 0; do
-        try_install "$@" >/dev/null && return 0
-        updated=
-        sleep "$wait"
-    done
-    return 1
+    if command -v apt-get >/dev/null; then
+        $apt -y install --no-install-recommends "$@"
+    else
+        index=$(mktemp -d)
+        cp -a /var/cache/libdnf5/. "$index"
+        dnf -q -y install --setopt=cachedir="$index" --setopt=install_weak_deps=False "$@"
+    fi >/dev/null
 }
 
 fetch() {
