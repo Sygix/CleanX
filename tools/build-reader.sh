@@ -2,9 +2,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 . tools/env.sh
-unset BLOOD_CC
 out=${1:?usage: tools/build-reader.sh FILE}
-blood build cleanx.reader.main --release -o "$out"
+BLOOD_CC=$(command -v clang) BLOOD_RELEASE_CC=libllvm blood build cleanx.reader.main --release -o "$out"
 chmod 755 "$out"
 [ "$(uname -s)" = Linux ] || exit 0
 needed=$(readelf -d "$out" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')

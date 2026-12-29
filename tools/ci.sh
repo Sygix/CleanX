@@ -57,5 +57,7 @@ tools/setup.sh
 [ "$static" = no ] || tools/check.sh --static
 [ "$build" = no ] || tools/build.sh
 wait "$installation"
-export BLOOD_TEST_CC=libllvm BLOOD_LIBLLVM=$llvm/lib/libLLVM.so.20.1
-[ -z "$tested" ] || tools/check.sh --test $tested
+[ -n "$tested" ] || exit 0
+library=/usr/lib/x86_64-linux-gnu/libLLVM.so.20.1
+[ -f "$library" ] || { echo "$library is missing: Blood would compile the tests with clang and not say so" >&2; exit 1; }
+BLOOD_TEST_CC=libllvm BLOOD_LIBLLVM=$library tools/check.sh --test $tested
