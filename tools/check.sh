@@ -2,11 +2,31 @@
 set -eu
 cd "$(dirname "$0")/.."
 . tools/env.sh
-[ $# -gt 0 ] || set -- windows core platform scan access reader cleanup cleanup/live history look look/gallery app app/tour
+
+static=yes
+tests=yes
+case ${1:-} in
+    --static) tests=no; shift ;;
+    --test) static=no; shift ;;
+esac
+if [ $# -eq 0 ]; then
+    packages=$(tools/packages.sh)
+    set -- $packages
+fi
 for p in "$@"; do
-    [ -f "cleanx/$p/package.blood" ] || { echo "no package cleanx/$p" >&2; exit 1; }
-    echo "== $p"
-    blood check "cleanx/$p"
-    blood lint "cleanx/$p"
-    blood test "cleanx/$p"
+    p=cleanx/${p#cleanx/}
+    [ -f "$p/package.blood" ] || { echo "no package $p" >&2; exit 1; }
+    shift
+    set -- "$@" "$p"
 done
+
+if [ $static = yes ]; then
+    echo "== check"
+    blood check "$@"
+    echo "== lint"
+    blood lint "$@"
+fi
+if [ $tests = yes ]; then
+    echo "== test $*"
+    blood test "$@" --slowest 5
+fi

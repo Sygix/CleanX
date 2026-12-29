@@ -1,5 +1,7 @@
+#Requires -Version 7.4
 param(
     [Parameter(Mandatory)][ValidateSet('test', 'build')][string]$Task,
+    [ValidateSet('app', 'look', 'rest')][string]$Part,
     [string]$Output = 'dist'
 )
 
@@ -18,16 +20,24 @@ Expand-Archive $archive $tools
 $program = Get-ChildItem $tools -Recurse -Filter blood.exe | Select-Object -First 1
 $env:PATH = "$($program.DirectoryName);$env:ProgramFiles\LLVM\bin;$env:PATH"
 
-& "$env:ProgramFiles\Git\bin\bash.exe" tools/setup.sh
+$bash = "$env:ProgramFiles\Git\bin\bash.exe"
+& $bash tools/setup.sh
 
 if ($Task -eq 'test') {
-    $failed = @()
-    foreach ($package in 'windows', 'core', 'platform', 'scan', 'cleanup', 'cleanup/live', 'history', 'look', 'look/gallery', 'app', 'app/tour') {
-        Write-Host "== $package"
-        try { blood test "cleanx/$package" --show-output } catch { $failed += $package }
-    }
-    if ($failed) { throw "tests failed: $($failed -join ', ')" }
+    $packages = @((& $bash tools/packages.sh $Part) -split ' ' | Where-Object { $_ -notin 'cleanx/access', 'cleanx/reader' })
+    if (-not $packages) { throw "no package to test on Windows in the group $Part" }
+    if ('cleanx/history' -in $packages) { $env:TEMP = $env:TMP = $env:RUNNER_TEMP }
+    Write-Host "== test $packages"
+    blood test $packages --show-output --slowest 5
 } else {
+    $version = & $bash tools/version.sh
+    $package = Join-Path $Output "CleanX-$version-windows-x86_64.zip"
+    $extracted = Join-Path $env:RUNNER_TEMP 'extracted'
     & (Join-Path $PSScriptRoot 'build-windows.ps1') $Output
-    & (Join-Path $PSScriptRoot 'open-windows.ps1') (Join-Path $Output 'CleanX\CleanX.exe') (Join-Path $Output 'window')
+    Compress-Archive (Join-Path $Output 'CleanX') $package
+    Expand-Archive $package $extracted
+    foreach ($file in 'CleanX.exe', 'licenses\CleanX.txt', 'licenses\Blood.txt') {
+        if (-not (Test-Path "$extracted\CleanX\$file" -PathType Leaf)) { throw "$file is missing from $package" }
+    }
+    & (Join-Path $PSScriptRoot 'open-windows.ps1') "$extracted\CleanX\CleanX.exe" (Join-Path $Output 'window')
 }

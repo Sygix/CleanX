@@ -9,22 +9,58 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.25. Everyth
 3. `tools/setup.sh` fetches Blood's own packages into `pkg/` at a pinned commit. It then applies `patches/`, our changes to the `ui` package. Never edit or commit `pkg/`: change a patch, and `tools/setup.sh` fetches everything again.
 4. `. tools/env.sh`, then use `blood`. `tools/check.sh [package...]` checks, lints and tests.
    `tools/build.sh` makes a release build in `dist/`: `cleanx`, `cleanx-reader`, the graphics library and the licences.
-5. `tools/ci.sh` does all of this from nothing in a disposable Fedora 45 container, as GitHub Actions does. It installs packages and creates a user: never run it on your own system. On an Ubuntu host the container needs `--security-opt apparmor=unconfined`: AppArmor refuses paths longer than 8192 bytes, and the tests build longer ones.
+5. `tools/ci.sh` does a part of this from nothing in a disposable container, as GitHub Actions does. It installs packages, creates a user and changes the owner of the files: never run it on your own system or on your checkout. This runs a part on a copy of the last commit:
 
-Windows: `tools/ci-windows.ps1 -Task test` and `-Task build` do the same work on a clean GitHub Actions `windows-2025` machine, with its Visual Studio Build Tools and LLVM. `tools/build-windows.ps1 OUTPUT` builds `CleanX/CleanX.exe`: it links the C runtime of Visual Studio into the program and refuses a build that would still need its DLL. `tools/open-windows.ps1 PROGRAM OUTPUT` opens the window, scans a small folder, closes it and keeps two captures. On a machine without a graphics card Windows draws it with WARP.
+   ```sh
+   git archive HEAD | podman run --rm -i registry.fedoraproject.org/fedora:45 \
+       sh -c 'mkdir /cleanx && cd /cleanx && tar -x && tools/ci.sh rest'
+   ```
 
-For the Linux installers, run `tools/package-linux.sh rpm VERSION OUTPUT_DIRECTORY`
-with `rpmbuild`, or `tools/package-linux.sh deb VERSION OUTPUT_DIRECTORY` with
-`dpkg-deb`. Both package an existing x86-64 build from `dist/`. They install the
-app and its reader together in `/usr/libexec/cleanx` as root-owned files, with a
-`cleanx` command and an application-menu entry.
+   `static` checks and lints every package, and `app`, `look` and `rest` test the groups of `tools/packages.sh`. `build` runs `tools/build.sh` and makes the three packages: use `ubuntu:24.04`, because a program built on a newer system needs a newer glibc than the packages promise. On an Ubuntu host the tests need `--security-opt apparmor=unconfined`: AppArmor refuses paths longer than 8192 bytes, and the tests build longer ones.
+
+Windows: `tools/ci-windows.ps1` needs a clean GitHub Actions `windows-2025` machine, with its Visual Studio Build Tools and LLVM. `-Task test` runs the tests that apply to Windows, and only them: `blood check` and `blood lint` run on Linux. `-Task build` builds the program, packs the `.zip`, extracts it and opens the window from it. `tools/build-windows.ps1 OUTPUT` builds `CleanX/CleanX.exe`: it links the C runtime of Visual Studio into the program and refuses a build that would still need its DLL, or that holds the path of the checkout or of your home folder. `tools/open-windows.ps1 PROGRAM OUTPUT` opens the window, scans a small folder, closes it and keeps two captures. On a machine without a graphics card Windows draws it with WARP.
+
+For the Linux installers, run `tools/package-linux.sh rpm OUTPUT_DIRECTORY`
+with `rpmbuild`, or `tools/package-linux.sh deb OUTPUT_DIRECTORY` with
+`dpkg-deb`. Both package an existing x86-64 build from `dist/`, under the version
+in `cleanx/app/package.blood`, and refuse one that needs more than glibc 2.38.
+They install the app and its reader together in `/usr/libexec/cleanx` as
+root-owned files, with a `cleanx` command and an application-menu entry.
 
 For the portable build, put [appimagetool](https://github.com/AppImage/appimagetool/releases)
-on `PATH` and run `tools/package-linux.sh appimage VERSION OUTPUT_DIRECTORY`.
+on `PATH` and run `tools/package-linux.sh appimage OUTPUT_DIRECTORY`.
 Set `APPIMAGE_RUNTIME` to use a local x86-64 type 2 runtime instead of letting
 appimagetool download one. The AppImage has no privileged reader: its portable
 mount or extraction directory cannot provide the root-owned installation path
 that the native packages give it.
+
+## Continuous integration and releases
+
+`.github/workflows/test.yml` runs on each push to `main` and each pull request to `main`. Its jobs run side by side to answer in two to three minutes:
+
+- `linux-test` checks and lints every package, and tests them in the groups `app`, `look` and `rest` of `tools/packages.sh`.
+- `linux-build` makes `dist/`, and from it the `.rpm`, the `.deb` and the AppImage with `tools/ci-package.sh`.
+- `linux-package` proves each one with `tools/ci-prove.sh`, which installs or extracts it on a clean Fedora 45 or Ubuntu 24.04, checks its files and libraries, and draws the window with the software Vulkan driver: a picture of a single colour is refused.
+- `windows-test` runs the tests that apply to Windows, in the same groups. The group of `history` keeps its temporary files on the second disk of the machine: `history` waits for the disk at each write, and the system disk is slow to answer.
+- `windows-build` makes the `.zip` and opens the window from it. Its captures are the artifact `windows-captures`.
+
+The four files are artifacts of the run, ready to download and try. A new package is tested on both systems without changing a list, in the group `rest` unless `tools/packages.sh` puts it in another. If it has nothing to test on Windows, name it in `tools/ci-windows.ps1` next to `access` and `reader`.
+
+To release:
+
+1. Change `version` in `cleanx/app/package.blood`. It is the only place that holds the version: `2.1.0`, or `2.1.0-rc.1` for a pre-release.
+2. Merge into `main`.
+3. Tag what is on GitHub, not your local branch, with the version after a `v`: `git fetch origin && git tag v2.1.0 origin/main && git push origin v2.1.0`.
+
+`.github/workflows/release.yml` runs the same jobs on the tagged commit. When all of them pass, it creates the GitHub release with the four files, their `SHA256SUMS` and notes made from the merged pull requests. It publishes nothing if a job fails, if the tag is not the version, if the tag moved during the run, or if this version already has a release, a draft included.
+
+If a release fails:
+
+- A passing problem, such as the network: run the failed jobs again.
+- `publish` stopped and left a draft: delete the draft first, then run the job again.
+- A wrong tag or version: delete the tag on GitHub and in your checkout, fix, then tag again.
+
+Each downloaded tool is pinned by its SHA-256 in `tools/`. To change the AppImage runtime, also name its commit in `packaging/linux/AppImage-runtime.txt`: `linux-package (AppImage)` compares them.
 
 ## Packages
 
@@ -73,7 +109,7 @@ Types are in `core/model.blood`. The tree stores columns, not node objects. Chil
 - `mounts()` lists every folder that leads to a disk: `C:/`, and the real path of each folder where a disk is mounted, whatever the name it was mounted under. Windows gives the names one disk at a time. When a disk goes away meanwhile, the whole list is made again, and after four failures it is an error: no disk is ever left out of the answer.
 - `Handle.remove` erases the opened entry, whatever its name has become. `Handle.recycle(path, only)` moves the opened entry into the Recycle Bin of its disk and writes the notice Explorer needs to restore it, or does the same in the folder `only`. A disk without a Recycle Bin is `ENOTSUP`, and so is a disk of another computer, under its letter or as `//server/share`: nothing is erased instead. The Recycle Bin is used only on a fixed disk that keeps the rights of each file, as NTFS does. A USB stick has none, and on FAT or exFAT Explorer does not look in the folder of each user, so the entry would disappear from its view. An entry that is, or contains, a file whose data is only online is `ENOTSUP` too: the bin would receive it without its data. `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` and `OFFLINE` are read on the entry and on everything below it; `RECALL_ON_OPEN` only below it, because Windows gives that one only when it lists a folder. A folder below the entry that cannot be read is an error, because it could hide one.
 - On Windows, whoever provides a live layer of `scan`, `platform` or `history` also needs `std.Unsafe`. It is not for the calls of this package: there, `std.os.DirFd` goes through Blood's own table of open files, which Blood counts as unsafe, and it counts what both the Linux half and the Windows half of a layer may reach. Only `main` and tests can open it. Put `provide { std.Unsafe }` right around the `provide` of the live layers and nowhere wider; no function of CleanX asks for it.
-- The tests that need a real Windows disk are in the `windows_tests.blood` of `platform`, `scan` and `cleanup/live`. Mapping a network disk or attaching a disk changes the whole machine, and Blood runs the tests of a package at the same time, but one package after the other: whatever does so belongs in the single test of `platform/disks`. It is tagged `administrator`: in an ordinary terminal, leave it out with `--skip-tag administrator`.
+- The tests that need a real Windows disk are in the `windows_tests.blood` of `platform`, `scan` and `cleanup/live`. Mapping a network disk or attaching a disk changes the whole machine, and Blood 0.0.25 runs the tests of a package at the same time, but one package after the other: whatever does so belongs in the single test of `platform/disks`. Check that order again when Blood changes. That test is tagged `administrator`: in an ordinary terminal, leave it out with `--skip-tag administrator`.
 
 ## `cleanx.platform`
 

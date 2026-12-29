@@ -2,21 +2,17 @@
 set -eu
 umask 022
 
-if [ "$#" -ne 3 ]; then
-    echo "Usage: $0 rpm|deb|appimage VERSION OUTPUT_DIRECTORY" >&2
+if [ "$#" -ne 2 ]; then
+    echo "Usage: $0 rpm|deb|appimage OUTPUT_DIRECTORY" >&2
     exit 2
 fi
 
 format=$1
-version=$2
+glibc=2.38
 case "$format" in
     rpm|deb|appimage) ;;
     *) echo "Unknown package format: $format" >&2; exit 2 ;;
 esac
-if ! printf '%s\0' "$version" | grep -zEq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-    echo "Expected a version in MAJOR.MINOR.PATCH form" >&2
-    exit 2
-fi
 if [ "$(uname -s):$(uname -m)" != Linux:x86_64 ]; then
     echo "These packages require a Linux x86-64 build" >&2
     exit 1
@@ -26,9 +22,20 @@ if [ "$format" = appimage ] && [ -n "${APPIMAGE_RUNTIME:-}" ]; then
     APPIMAGE_RUNTIME=$(realpath -e -- "$APPIMAGE_RUNTIME")
 fi
 
-mkdir -p "$3"
-output=$(cd "$3" && pwd)
+mkdir -p "$2"
+output=$(cd "$2" && pwd)
 cd "$(dirname "$0")/.."
+version=$(tools/version.sh)
+sortable=$(echo "$version" | tr - "~")
+
+for file in dist/cleanx dist/cleanx-reader dist/libwgpu_native.so; do
+    needed=$(objdump -T "$file" | sed -nE 's/.*\(?GLIBC_([0-9.]+).*/\1/p' | sort -V | tail -1)
+    if [ -z "$needed" ] || [ "$(printf '%s\n' "$needed" "$glibc" | sort -V | tail -1)" != "$glibc" ]; then
+        echo "$file needs glibc ${needed:-of an unknown version}, the packages promise $glibc" >&2
+        exit 1
+    fi
+done
+
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -49,22 +56,22 @@ fi
 case "$format" in
     rpm)
         mkdir -p "$work/rpm/SOURCES"
-        tar -czf "$work/rpm/SOURCES/cleanx-$version-payload.tar.gz" -C "$root" usr
-        rpmbuild -bb --define "_topdir $work/rpm" --define "cleanx_version $version" packaging/linux/cleanx.spec
+        tar -czf "$work/rpm/SOURCES/cleanx-$sortable-payload.tar.gz" -C "$root" usr
+        rpmbuild -bb --define "_topdir $work/rpm" --define "cleanx_version $sortable" packaging/linux/cleanx.spec
         package=cleanx-$version-1.x86_64.rpm
-        mv "$work/rpm/RPMS/x86_64/$package" "$output/"
+        mv "$work/rpm/RPMS/x86_64/cleanx-$sortable-1.x86_64.rpm" "$output/$package"
         ;;
     deb)
         install -d "$root/DEBIAN" "$root/usr/share/doc/cleanx"
         install -m 0644 packaging/linux/copyright "$root/usr/share/doc/cleanx/"
         cat > "$root/DEBIAN/control" <<EOF
 Package: cleanx
-Version: $version-1
+Version: $sortable-1
 Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: Sygix <17769298+Sygix@users.noreply.github.com>
-Depends: libc6 (>= 2.38), libgcc-s1, libwayland-client0, libxcb1, libxcb-randr0, libxkbcommon0 (>= 0.8.0), libharfbuzz0b, libfontconfig1, libfreetype6, libvulkan1
+Depends: libc6 (>= $glibc), libgcc-s1, libwayland-client0, libxcb1, libxcb-randr0, libxkbcommon0 (>= 0.8.0), libharfbuzz0b, libfontconfig1, libfreetype6, libvulkan1
 Recommends: pkexec
 Homepage: https://github.com/Sygix/CleanX
 Description: Analyze disk usage and clean up files

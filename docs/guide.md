@@ -48,7 +48,7 @@ If a disk has no usable trash, CleanX says so and leaves the item in place. It n
 - your home folder itself, and any folder that contains it
 - mounted disks, Btrfs subvolumes, and folders that contain one
 - the trash, and CleanX's own data
-- on Windows, the hidden links it keeps for older programs, such as `Application Data`
+- on Windows, the hidden links it keeps for older programs, such as `Application Data`, when you tick the link itself. Erasing a folder for good also removes the links of this kind inside it, but never what they point to
 - the scanned folder itself, and anything the scan could not read
 
 It recognises these places even through a link or a second mount. It does not recognise a copy or a Btrfs snapshot of them. Inside your home folder, everything you tick can be erased, `Documents` and hidden folders included: read the list.
