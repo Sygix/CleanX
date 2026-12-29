@@ -18,7 +18,7 @@ CleanX is written in [Blood](https://github.com/anomalyco/blood) 0.0.25. Everyth
 
    `static` checks and lints every package, and `app`, `look` and `rest` test the groups of `tools/packages.sh`. `build` runs `tools/build.sh` and makes the three packages: use `ubuntu:24.04`, because a program built on a newer system needs a newer glibc than the packages promise. On an Ubuntu host the tests need `--security-opt apparmor=unconfined`: AppArmor refuses paths longer than 8192 bytes, and the tests build longer ones.
 
-Windows: `tools/ci-windows.ps1` needs a clean GitHub Actions `windows-2025` machine, with its Visual Studio Build Tools and LLVM. `-Task test` runs the tests that apply to Windows, and only them: `blood check` and `blood lint` run on Linux. `-Task build` builds the program, packs the `.zip`, extracts it and opens the window from it. `tools/build-windows.ps1 OUTPUT` builds `CleanX/CleanX.exe`: it links the C runtime of Visual Studio into the program and refuses a build that would still need its DLL, or that holds the path of the checkout or of your home folder. `tools/open-windows.ps1 PROGRAM OUTPUT` opens the window, scans a small folder, closes it and keeps two captures. On a machine without a graphics card Windows draws it with WARP.
+Windows: `tools/ci-windows.ps1` needs a clean GitHub Actions `windows-2025` machine, with its Visual Studio Build Tools and LLVM. `-Task test` runs the tests that apply to Windows, and only them: `blood check` and `blood lint` run on Linux. `-Task build` builds the program, packs the `.zip`, extracts it and opens the window from it. `tools/build-windows.ps1 OUTPUT` builds `CleanX/CleanX.exe`: it links the C runtime of Visual Studio into the program and refuses a build that would still need its DLL, or that holds the path of the checkout, of the compiler's cache or of your home folder. `tools/open-windows.ps1 PROGRAM OUTPUT` opens the window, scans a small folder, closes it and keeps two captures. Each capture is taken once the picture in the window has stopped changing, and a window that stays a plain colour is refused. On a machine without a graphics card Windows draws it with WARP.
 
 For the Linux installers, run `tools/package-linux.sh rpm OUTPUT_DIRECTORY`
 with `rpmbuild`, or `tools/package-linux.sh deb OUTPUT_DIRECTORY` with
@@ -43,6 +43,8 @@ that the native packages give it.
 - `linux-package` proves each one with `tools/ci-prove.sh`, which installs or extracts it on a clean Fedora 45 or Ubuntu 24.04, checks its files and libraries, and draws the window with the software Vulkan driver: a picture of a single colour is refused.
 - `windows-test` runs the tests that apply to Windows, in the same groups. The group of `history` keeps its temporary files on the second disk of the machine: `history` waits for the disk at each write, and the system disk is slow to answer.
 - `windows-build` makes the `.zip` and opens the window from it. Its captures are the artifact `windows-captures`.
+
+The Windows jobs fetch the commit with git itself, because `actions/checkout` starts dozens of processes and Windows is slow to start them.
 
 The four files are artifacts of the run, ready to download and try. A new package is tested on both systems without changing a list, in the group `rest` unless `tools/packages.sh` puts it in another. If it has nothing to test on Windows, name it in `tools/ci-windows.ps1` next to `access` and `reader`.
 

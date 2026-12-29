@@ -21,7 +21,7 @@ function Assert-Clean([string]$Program) {
     $latin = [Text.Encoding]::Latin1
     $text = $latin.GetString([IO.File]::ReadAllBytes($Program))
     if ($text -match '(?i)(vcruntime|msvcp)\d+\w*\.dll') { throw "CleanX needs $($Matches[0]), which Windows does not always have" }
-    foreach ($place in $HOME, $PWD.Path) {
+    foreach ($place in $HOME, $PWD.Path, $env:BLOOD_CACHE_DIR | Where-Object { $_ }) {
         foreach ($path in $place, $place.Replace('\', '/')) {
             foreach ($encoding in [Text.Encoding]::UTF8, [Text.Encoding]::Unicode) {
                 $written = $latin.GetString($encoding.GetBytes($path))
