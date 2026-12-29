@@ -27,6 +27,21 @@ test "a block of entries is read to its end and not further" {
     assert batch.next() is .None
 }
 
+test "a size Windows gives as a negative number counts for nothing, and any other is kept" {
+    let largest = std.i64.MAX.to_u64()
+    let cases = [((largest, 5u64), (largest, 5u64)), ((largest + 1, 5), (0, 5)), ((5, std.u64.MAX), (5, 0)), ((std.u64.MAX - 4095, std.u64.MAX), (0, 0))]
+    for (given, expected) in cases {
+        let room: Vec<u8> = []
+        room.push_u64_le(given.0)
+        room.push_u64_le(given.1)
+        room.push_bytes(record(2, "f", false)[16..])
+        let len = room.len()
+        let batch = Batch { room, len }
+        let .Some(found) = batch.next() else { fail std.os.Errno { code: 1 } }
+        assert (found.stat.disk, found.stat.apparent) == expected && found.stat.ino == 9 && found.name == b"f".to_vec()
+    }
+}
+
 test "a link Windows keeps at a former place is a link like the others, and is told apart" {
     for (raw_kind, is_former) in [(3u32, false), (5, true)] {
         let stat = Stat { raw_kind, ..no_stat() }

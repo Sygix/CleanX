@@ -15,6 +15,10 @@ pub fn Stat.kind(s: Stat) -> Kind {
 /// Whether it is a link Windows keeps where a folder used to be, such as `Application Data`.
 pub fn Stat.is_former_place(s: Stat) -> bool { s.raw_kind == 5 }
 
+priv fn possible_size(given: u64) -> u64 { if given > std.i64.MAX.to_u64() { 0 } else { given } }
+
+priv fn Stat.with_possible_sizes(s: Stat) -> Stat { Stat { disk: possible_size(s.disk), apparent: possible_size(s.apparent), ..s } }
+
 pub linear struct Handle { priv raw: i32 }
 
 pub fn Handle.into_raw(move h: Handle) -> i32 {
@@ -55,7 +59,7 @@ priv fn open_folder(path: [u8], follows: u32) -> Opened needs { Calls } fails { 
         let (raw, stat) = (0i32, no_stat())
         let answer = Calls.open_folder(path, follows, mut raw, mut stat, mut room)
         let real = path_in(room, answer)?
-        Opened { handle: Handle { raw }, stat, path: real }
+        Opened { handle: Handle { raw }, stat: stat.with_possible_sizes(), path: real }
     } else { fail std.os.Errno { code: std.os.ENOSYS } }
 }
 
@@ -71,7 +75,7 @@ pub fn locate(path: [u8]) -> Found needs { Calls } fails { std.os.Errno } {
         let stat = no_stat()
         let answer = Calls.locate(path, mut stat, mut room)
         let real = path_in(room, answer)?
-        Found { stat, path: real }
+        Found { stat: stat.with_possible_sizes(), path: real }
     } else { fail std.os.Errno { code: std.os.ENOSYS } }
 }
 
@@ -82,7 +86,7 @@ pub fn Handle.open(parent: Handle, name: [u8], purpose: Purpose) -> (Handle, Sta
         let how: u32 = match purpose { .Look => 0, .List => 1, .Remove => 2, .Empty => 3 }
         let errno = Calls.open(parent.raw, name, how, mut raw, mut stat)
         if errno != 0 { fail std.os.Errno { code: errno } }
-        (Handle { raw }, stat)
+        (Handle { raw }, stat.with_possible_sizes())
     } else { fail std.os.Errno { code: std.os.ENOSYS } }
 }
 
@@ -145,7 +149,7 @@ pub fn Batch.next(mut b: Batch) -> Option<Record> {
     let is_kept = std.bytes.load_u32_le(head, 44) != 0
     let name = b.room[name_at..name_end].to_vec()
     b.at = name_end
-    .Some(Record { stat, is_kept, name })
+    .Some(Record { stat: stat.with_possible_sizes(), is_kept, name })
 }
 
 /// Every folder that leads to a disk: `C:/`, and the real path of each folder where a disk is mounted.

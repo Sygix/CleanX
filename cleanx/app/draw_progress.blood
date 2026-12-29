@@ -36,7 +36,8 @@ priv fn scan_total(s: State, a: Analysis) -> cleanx.look.ScanProgress {
     let title = cleanx.core.format_bytes(size)
     if s.home.volumes is .Ready(volumes) && volume_holding(volumes, a.tree.path(root)) is .Some(at) {
         let whole = volumes[at].space.total
-        let part = "${cleanx.look.percent(size, whole)} d’un disque de ${cleanx.core.format_bytes(whole)}"
+        let disk = "un disque de ${cleanx.core.format_bytes(whole)}"
+        let part = if a.mode == .Disk && size <= whole { "${cleanx.look.percent(size, whole)} d’$disk" } else { "sur $disk" }
         return cleanx.look.ScanProgress { title, detail: part, hint: files, level: part_of(size, whole), flow: .Still }
     }
     cleanx.look.ScanProgress { title, detail: files, hint: "", level: FULLEST, flow: .Still }

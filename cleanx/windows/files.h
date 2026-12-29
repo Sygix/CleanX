@@ -19,7 +19,8 @@
 #define CX_WEIGH_RIGHTS 2u
 
 typedef struct {
-    uint64_t disk, apparent, dev, ino;
+    int64_t  disk, apparent;
+    uint64_t dev, ino;
     uint32_t links, kind;
 } CxStat;
 

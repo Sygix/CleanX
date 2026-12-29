@@ -116,14 +116,15 @@ priv fn draw_past(s: State, width: f32, look: cleanx.look.Look, mut v: ui.View<M
     }
 }
 
+priv fn past_line(s: State, scan: cleanx.history.ScanRecord, date: str) -> cleanx.look.PlaceLine {
+    cleanx.look.PlaceLine { title: place_name(s.os, s.personal, scan.path), fact: .Words(date.clone()), value: past_size(scan.bytes) }
+}
+
 priv fn draw_scans(s: State, events: [PastEvent], scans: [u64], width: f32, look: cleanx.look.Look, mut v: ui.View<Msg>) {
     v.col("lines", ui.Box { h: .Hug }) { mut v =>
         for at in scans {
             let .Scan(record) = events[at].event else { continue }
-            let line = cleanx.look.PlaceLine {
-                title: place_name(s.os, s.personal, record.path), fact: .Words(events[at].date.clone()), value: cleanx.core.format_bytes(record.bytes)
-            }
-            cleanx.look.place_line(mut v, "scan $at", line, "Relancer", button_state(s.can_scan()), width, look, .ScanRecent { at })
+            cleanx.look.place_line(mut v, "scan $at", past_line(s, record, events[at].date), "Relancer", button_state(s.can_scan()), width, look, .ScanRecent { at })
         }
     }
 }

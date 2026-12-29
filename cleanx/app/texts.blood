@@ -187,11 +187,14 @@ pub fn outcome_text(os: std.os.Os, entry: cleanx.cleanup.ItemReport) -> str {
 
 pub fn is_done(outcome: cleanx.cleanup.Outcome) -> bool { outcome is .Trashed { .. } | .Deleted }
 
+/// A size read from the history, where CleanX 2.0.0 could record one that no disk can hold.
+pub fn past_size(bytes: u64) -> str { if bytes > std.i64.MAX.to_u64() { "taille inconnue" } else { cleanx.core.format_bytes(bytes) } }
+
 pub fn last_cleanup_words(record: cleanx.history.CleanupRecord) -> str {
     if record.mode == .Trash {
-        return "Dernier nettoyage : ${amount(record.counts.trashed, "élément", "éléments")} à la corbeille, ${cleanx.core.format_bytes(record.bytes_trashed)}"
+        return "Dernier nettoyage : ${amount(record.counts.trashed, "élément", "éléments")} à la corbeille, ${past_size(record.bytes_trashed)}"
     }
-    "Dernier nettoyage : ${amount(record.counts.deleted, "élément supprimé", "éléments supprimés")}, ${cleanx.core.format_bytes(record.bytes_freed)}"
+    "Dernier nettoyage : ${amount(record.counts.deleted, "élément supprimé", "éléments supprimés")}, ${past_size(record.bytes_freed)}"
 }
 
 pub fn report_title(report: cleanx.cleanup.Report) -> str {

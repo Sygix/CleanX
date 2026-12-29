@@ -63,6 +63,21 @@ test "the last analyses are three different places that could be read" {
     assert recent_scans(events) == [1, 4, 5]
 }
 
+test "a size no disk can hold, left in the history by an older version, is never shown as a size" {
+    let largest = std.i64.MAX.to_u64()
+    let state = State.new(.Some(b"/home/me"))
+    let .Scan(scan) = scan_event("/a", .Complete).event else { fail std.Malformed { at: 0 } }
+    for (bytes, words) in [(largest, "9,2\u{a0}Eo"), (largest + 1, "taille inconnue"), (std.u64.MAX, "taille inconnue"), (0, "0\u{a0}o")] {
+        assert past_line(state, cleanx.history.ScanRecord { bytes, ..scan.clone() }, "hier").value == words
+        for mode in [cleanx.history.DeleteMode.Trash, .Permanent] {
+            let cleanup = cleanx.history.CleanupRecord {
+                at: scan.started_at, mode, counts: cleanx.history.CleanupCounts {}, bytes_freed: bytes, bytes_trashed: bytes
+            }
+            assert last_cleanup_words(cleanup).ends_with(", $words")
+        }
+    }
+}
+
 test "a date is told the way one says it" {
     let now: i64 = 1_796_724_000_000_000_000
     provide { std.sys.Clock.Test } {
